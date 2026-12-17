@@ -4,6 +4,18 @@ import { z } from 'zod';
 
 export const BOS_ENDPOINT = 'https://costrict.imedway.com:1443/mediway-mcphub/mcp/6fc63f35-ebef-4ce9-8e3c-0f1768ed0d7b';
 export const BOS_TOOL_NAME = 'post_imedway_ylxt_bosdata';
+export {
+  BOS_FILE_ORIGIN,
+  BOS_FILE_PREFIX,
+  BOS_MATERIAL_LIMITS,
+  BosMaterialError,
+  buildBosRawRecordSnapshot,
+  collectBosMaterials,
+  downloadBosMaterial,
+  extractBosMaterials,
+  safeAttachmentFilename,
+  validateTrustedBosFileUrl,
+} from './bos-materials.mjs';
 export const BOS_DEFAULT_EXPLAIN = '源码导入插件查询需求';
 export const BOS_QUERY_FIELDS = Object.freeze([
   'cgroup', 'content', 'cuser', 'date', 'date2', 'datetype', 'explain', 'id', 'mod',
@@ -163,14 +175,18 @@ function parseResponse(response, limit) {
   if (!isRecord(payload) || typeof payload.code !== 'number') fail('MALFORMED');
   if (payload.code !== 200) fail('BUSINESS');
   if (typeof payload.msg !== 'string' || !Array.isArray(payload.data)) fail('MALFORMED');
-  const state = { truncated: payload.data.length > limit };
+  const trimmedItems = [];
   const items = payload.data.slice(0, limit).map(record => {
     if (!isRecord(record)) fail('MALFORMED');
+    const state = { truncated: false };
     const sanitized = sanitizeValue(record, state);
+    trimmedItems.push(state.truncated);
     if (Buffer.byteLength(JSON.stringify(sanitized)) > 200_000) fail('TOO_LARGE');
     return sanitized;
   });
-  return { items, count: items.length, total: payload.data.length, truncated: state.truncated };
+  const result = { items, count: items.length, total: payload.data.length, truncated: payload.data.length > limit || trimmedItems.some(Boolean) };
+  if (items.length) result.truncated_items = trimmedItems;
+  return result;
 }
 
 export function createBosClient({

@@ -7,7 +7,7 @@ import { fixture, createNative, previewArgs, readJson, writeLegacySettings } fro
 
 const APP_ONLY = ['panel_state', 'panel_choose_directory', 'panel_choose_files', 'panel_clipboard',
   'panel_preview', 'panel_import', 'panel_save_settings', 'panel_screenshot', 'panel_list_requirements', 'panel_add_image', 'panel_image_preview',
-  'panel_bos_status', 'panel_bos_query'];
+  'panel_bos_status', 'panel_bos_query', 'panel_bos_collect'];
 
 test('real MCP initialize/tools/resources expose the panel resource and app-only tools', async t => {
   const { client, call } = await fixture(t);
@@ -41,7 +41,9 @@ test('real MCP initialize/tools/resources expose the panel resource and app-only
     'requirement-description', 'requirement-url', 'profile', 'route-csp', 'route-js', 'route-css', 'route-cls',
     'collect-clipboard', 'choose-files', 'paste-code', 'source-list', 'preview', 'import', 'conflict',
     'preview-summary', 'result', 'status', 'bos-id', 'bos-tuser', 'bos-tgroup', 'bos-date', 'bos-date2', 'bos-title',
-    'bos-query', 'bos-cancel', 'bos-results', 'bos-apply', 'bos-query-status', 'bos-connection', 'requirement-source', 'switch-manual']) {
+    'bos-query', 'bos-cancel', 'bos-results', 'bos-apply', 'bos-append', 'bos-query-status', 'bos-connection', 'requirement-source', 'switch-manual',
+    'bos-linked', 'bos-linked-count', 'bos-linked-list',
+    'clear-panel', 'bos-material-status']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   assert.match(html, /默认跳过/);

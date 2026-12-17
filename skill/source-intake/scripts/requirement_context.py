@@ -16,6 +16,7 @@ from typing import Any
 
 SCHEMA_VERSION = 2
 MAX_BODY_BYTES = 1024 * 1024
+MAX_PACKAGE_BYTES = 4 * 1024 * 1024
 MAX_ATTACHMENTS = 200
 MAX_HASH_BYTES = 64 * 1024 * 1024
 MAX_SCAN_ENTRIES = 4000
@@ -116,13 +117,13 @@ def _read_limited_file(
     return data, False
 
 
-def _read_requirement(path: Path, root: Path, warnings: list[str]) -> tuple[dict[str, Any], str | None]:
-    result = _read_limited_file(path, REQUIREMENT_NAME, root, MAX_BODY_BYTES, warnings)
+def _read_requirement(path: Path, root: Path, warnings: list[str], owners: dict[str, str]) -> tuple[dict[str, Any], str | None]:
+    result = _read_limited_file(path, REQUIREMENT_NAME, root, MAX_PACKAGE_BYTES, warnings)
     if result is None:
         return {}, None
     data, truncated = result
     if truncated:
-        warnings.append(f"{REQUIREMENT_NAME} 超过 1 MiB，未解析")
+        warnings.append(f"{REQUIREMENT_NAME} 超过 4 MiB，未解析")
         return {}, None
     try:
         text = data.decode("utf-8-sig")
@@ -138,6 +139,11 @@ def _read_requirement(path: Path, root: Path, warnings: list[str]) -> tuple[dict
         warnings.append(f"{REQUIREMENT_NAME} 顶层不是对象，requirement 视为空对象")
         return {}, None
     nested = value.get("requirement")
+    entries = value.get("attachments")
+    if isinstance(entries, list):
+        for item in entries[:MAX_ATTACHMENTS]:
+            if isinstance(item, dict) and isinstance(item.get("relative_path"), str) and isinstance(item.get("requirement_id"), str):
+                owners[item["relative_path"]] = item["requirement_id"]
     return (nested if isinstance(nested, dict) else value), None
 
 
@@ -328,11 +334,12 @@ def read_context(directory: str | Path, *, include_handoffs: bool = True) -> dic
     except OSError as exc:
         return _error(package, "DirectoryUnavailable", f"无法解析工作包目录：{exc}")
 
-    requirement, fatal = _read_requirement(root / REQUIREMENT_NAME, root, warnings)
+    owners: dict[str, str] = {}
+    requirement, fatal = _read_requirement(root / REQUIREMENT_NAME, root, warnings, owners)
     if fatal is not None:
         return _error(root, "InvalidRequirementJson", fatal, warnings)
 
-    readme_result = _read_limited_file(root / README_NAME, README_NAME, root, MAX_BODY_BYTES, warnings)
+    readme_result = _read_limited_file(root / README_NAME, README_NAME, root, MAX_PACKAGE_BYTES, warnings)
     readme = _decode_utf8(readme_result[0], README_NAME, warnings) if readme_result else ""
     prompt_result = _read_limited_file(root / PROMPT_NAME, PROMPT_NAME, root, MAX_BODY_BYTES, warnings)
     prompt = _decode_utf8(prompt_result[0], PROMPT_NAME, warnings) if prompt_result else ""
@@ -346,6 +353,9 @@ def read_context(directory: str | Path, *, include_handoffs: bool = True) -> dic
         "attachments": _attachment_context(root, warnings),
         "warnings": warnings,
     }
+    for item in payload["attachments"]:
+        if item["relative_path"] in owners:
+            item["requirement_id"] = owners[item["relative_path"]]
     if include_handoffs:
         from handoff_store import read_handoffs
         try:

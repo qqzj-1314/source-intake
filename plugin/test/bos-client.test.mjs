@@ -81,6 +81,52 @@ test('BOS stays optional and status does not confuse configured with connected',
   assert.deepEqual(configured.bos.status(), { configured: true, connected: false });
 });
 
+test('清屏后旧下载迟到时，保留新需求的暂存文件', async t => {
+  const { readFile } = await import('node:fs/promises');
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const panel = await fixture(t, { server: { bosMaterials: {
+    fetchImpl() { started.resolve(); return finish.promise; },
+  } } });
+  const collect = record => panel.call('panel_bos_collect', { session_id: 'test-session', record });
+  const old = collect({ 需求号: 1, 描述: '<img src="https://xt.imedway.com/ylxt/FtpFile/test.png">' });
+  await started.promise;
+  const current = await collect({ 需求号: 2 });
+  finish.resolve(new Response('file'));
+  assert.equal((await old).isError, true);
+  const json = await readFile(current.structuredContent.snapshot.path, 'utf8');
+  assert.equal(JSON.parse(json).record.需求号, 2);
+});
+
+test('BOS 同名长文件保留序号与扩展名，忽略空文件和登录页', async () => {
+  const { collectBosMaterials } = await import('../bos-materials.mjs');
+  const prefix = 'https://xt.imedway.com/ylxt/FtpFile/Demand/';
+  const record = { 附件: [1, 2, 3, 4].map(n => ({
+    附件: '报'.repeat(130) + '.docx', 链接: prefix + n + '.docx',
+  })) };
+  const { items, failures } = await collectBosMaterials(record, {
+    async fetchImpl(url) {
+      if (url.endsWith('/3.docx')) return new Response('');
+      if (url.endsWith('/4.docx')) return new Response('<html>登录</html>', { headers: { 'Content-Type': 'text/html' } });
+      return new Response('test');
+    },
+  });
+  assert.equal(items.length, 2);
+  assert.equal(items[1].filename.length, 120);
+  assert.match(items[1].filename, /-2\.docx$/);
+  assert.deepEqual(failures.map(f => f.code), ['UNSUPPORTED', 'UNSUPPORTED']);
+});
+
+test('BOS 标记每条被截断的记录，不影响同批其他需求', async () => {
+  const long = 'x'.repeat(20_001);
+  const { bos } = syntheticClient({
+    response: envelope({ code: 200, msg: '测试', data: [{ 描述: long }, { 描述: '完整' }, { 备注: long }] }),
+  });
+  const result = await bos.query({ cgroup: '合成组' });
+  assert.deepEqual(result.truncated_items, [true, false, true]);
+  await bos.close();
+});
+
 test('BOS fills required strings, enforces scoped queries and applies result limits', async () => {
   const longTitle = '合成字段'.repeat(6000);
   const { bos, calls } = syntheticClient({

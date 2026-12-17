@@ -36819,6 +36819,7 @@ async function appendRequirementHandoff({ python, directory, record: record2 }) 
 // plugin/contracts.mjs
 var sourceSchema = external_exports.object({
   role: external_exports.enum(["source", "attachment"]).optional(),
+  requirement_id: external_exports.string().regex(/^[0-9]{1,20}$/).optional(),
   path: external_exports.string().trim().min(1).max(4096).optional(),
   text: external_exports.string().max(4e6).optional(),
   filename: external_exports.string().trim().max(255).optional(),
@@ -36830,15 +36831,24 @@ var routesSchema = external_exports.object({
   css: external_exports.string().max(512).optional(),
   cls: external_exports.string().max(512).optional()
 }).strict();
-var requirementSchema = external_exports.object({
+var requirementFields = external_exports.object({
   system: external_exports.enum(["manual", "BOS"]).optional(),
-  id: external_exports.string().max(200).optional(),
+  id: external_exports.string().max(420).optional(),
+  // 20 linked IDs of up to 20 digits, with separators
   title: external_exports.string().max(500).optional(),
   description: external_exports.string().max(2e4).optional(),
   prompt: external_exports.string().max(1e5).optional(),
   url: external_exports.string().max(2e3).optional(),
   updated_at: external_exports.string().max(100).optional()
 }).strict();
+var linkedRequirement = requirementFields.omit({ prompt: true }).extend({
+  system: external_exports.literal("BOS"),
+  id: external_exports.string().regex(/^[0-9]{1,20}$/),
+  title: external_exports.string().trim().min(1).max(500)
+});
+var requirementSchema = requirementFields.extend({
+  linked_requirements: external_exports.array(linkedRequirement).min(1).max(20).optional()
+});
 var previewSchema = external_exports.object({
   session_id: external_exports.string().min(8).max(128).optional(),
   root: external_exports.string().trim().min(1).max(4096),
@@ -36872,6 +36882,7 @@ function buildRequest(input2) {
     }
     const spec = {};
     if (source.role) spec.role = source.role;
+    if (source.requirement_id) spec.requirement_id = source.requirement_id;
     if (source.path) spec.path = source.path.trim();
     else spec.text = source.text;
     if (source.filename?.trim()) spec.filename = source.filename.trim();
@@ -36891,7 +36902,8 @@ function buildRequest(input2) {
       description: input2.requirement?.description ?? "",
       prompt: input2.requirement?.prompt ?? "",
       url: input2.requirement?.url?.trim() || "",
-      updated_at: input2.requirement?.updated_at?.trim() || ""
+      updated_at: input2.requirement?.updated_at?.trim() || "",
+      ...input2.requirement?.linked_requirements ? { linked_requirements: input2.requirement.linked_requirements } : {}
     },
     sources,
     ...input2.work_package ? { work_package: { token: randomUUID().replaceAll("-", "") } } : {}
@@ -39162,6 +39174,39 @@ var StreamableHTTPClientTransport = class {
   }
 };
 
+// plugin/bos-materials.mjs
+var BOS_MATERIAL_LIMITS = Object.freeze({
+  maxFiles: 20,
+  maxFileBytes: 20 * 1024 * 1024,
+  maxTotalBytes: 64 * 1024 * 1024,
+  timeoutMs: 15e3,
+  maxRecordBytes: 2e5,
+  maxSnapshotBytes: 512 * 1024
+});
+var BOS_MATERIAL_ERRORS = Object.freeze({
+  INVALID_URL: "BOS 文件链接格式无效，已跳过。",
+  UNTRUSTED_URL: "仅允许下载 https://xt.imedway.com/ylxt/FtpFile/ 下的文件，已跳过。",
+  MISSING_URL: "BOS 附件项缺少可下载的可信链接，已跳过。",
+  INVALID_RECORD: "BOS 原始记录格式无效。",
+  RECORD_TOO_LARGE: "BOS 原始记录超过保存大小上限。",
+  TOO_MANY: "BOS 附件/图片数量超过上限，超出部分已跳过。",
+  TOO_LARGE: "BOS 附件超过单文件大小上限，已跳过。",
+  TOTAL_TOO_LARGE: "BOS 附件总大小超过上限，剩余部分已跳过。",
+  TIMEOUT: "BOS 附件下载超时，已跳过。",
+  REDIRECT: "BOS 附件下载遇到跳转，已拒绝。",
+  HTTP_STATUS: "BOS 附件下载失败（HTTP 状态异常）。",
+  CONNECTION: "BOS 附件下载失败，请检查网络或服务状态。",
+  UNSUPPORTED: "BOS 附件响应格式无效，已跳过。"
+});
+var WINDOWS_RESERVED = /* @__PURE__ */ new Set([
+  "con",
+  "prn",
+  "aux",
+  "nul",
+  ...Array.from({ length: 9 }, (_, index) => `com${index + 1}`),
+  ...Array.from({ length: 9 }, (_, index) => `lpt${index + 1}`)
+]);
+
 // plugin/bos-client.mjs
 var BOS_ENDPOINT = "https://costrict.imedway.com:1443/mediway-mcphub/mcp/6fc63f35-ebef-4ce9-8e3c-0f1768ed0d7b";
 var BOS_TOOL_NAME = "post_imedway_ylxt_bosdata";
@@ -39318,14 +39363,18 @@ function parseResponse(response, limit) {
   if (!isRecord(payload) || typeof payload.code !== "number") fail("MALFORMED");
   if (payload.code !== 200) fail("BUSINESS");
   if (typeof payload.msg !== "string" || !Array.isArray(payload.data)) fail("MALFORMED");
-  const state = { truncated: payload.data.length > limit };
+  const trimmedItems = [];
   const items = payload.data.slice(0, limit).map((record2) => {
     if (!isRecord(record2)) fail("MALFORMED");
+    const state = { truncated: false };
     const sanitized = sanitizeValue(record2, state);
+    trimmedItems.push(state.truncated);
     if (Buffer.byteLength(JSON.stringify(sanitized)) > 2e5) fail("TOO_LARGE");
     return sanitized;
   });
-  return { items, count: items.length, total: payload.data.length, truncated: state.truncated };
+  const result2 = { items, count: items.length, total: payload.data.length, truncated: payload.data.length > limit || trimmedItems.some(Boolean) };
+  if (items.length) result2.truncated_items = trimmedItems;
+  return result2;
 }
 function createBosClient({
   env = process.env,

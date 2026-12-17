@@ -15,6 +15,8 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -90,6 +92,7 @@ class Requirement:
     url: str = ""
     updated_at: str = ""
     prompt: str = ""
+    linked_requirements: list[dict[str, str]] = field(default_factory=list)
 
     @classmethod
     def from_value(cls, value: Any) -> "Requirement":
@@ -112,9 +115,30 @@ class Requirement:
             if not isinstance(raw, str):
                 raise ValidationError(f"requirement.{name} 必须是字符串")
             setattr(result, name, raw)
+        if "linked_requirements" in value:
+            entries = value["linked_requirements"]
+            if system != "BOS" or not isinstance(entries, list) or not 1 <= len(entries) <= 20:
+                raise ValidationError("并列关联需要 1 至 20 条 BOS 需求")
+            ids = set()
+            for entry in entries:
+                if not isinstance(entry, dict) or "linked_requirements" in entry or "prompt" in entry:
+                    raise ValidationError("关联项应为单条需求，补充说明请填写在工作包中")
+                child = cls.from_value(entry)
+                if child.system != "BOS" or not re.fullmatch(r"[0-9]{1,20}", child.id) or not child.title.strip():
+                    raise ValidationError("每条关联需求必须提供 BOS 数字编号和标题")
+                if child.id in ids:
+                    raise ValidationError(f"重复关联需求 {child.id}")
+                ids.add(child.id)
+                record = child.to_dict()
+                del record["prompt"]
+                result.linked_requirements.append(record)
+            # A combined identifier keeps older readers useful without making the first item primary.
+            result.id = ",".join(entry["id"] for entry in result.linked_requirements)
+            if not result.title.strip():
+                result.title = f"共同关联的 {len(entries)} 条需求"
         return result
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "system": self.system,
             "id": self.id,
@@ -123,6 +147,7 @@ class Requirement:
             "url": self.url,
             "updated_at": self.updated_at,
             "prompt": self.prompt,
+            **({"linked_requirements": self.linked_requirements} if self.linked_requirements else {}),
         }
 
 
@@ -190,6 +215,7 @@ class PreparedSource:
     original_sha256: str = ""
     imported_sha256: str = ""
     role: str = SOURCE_ROLE
+    requirement_id: str = ""
 
     @property
     def source_name(self) -> str:
@@ -334,6 +360,11 @@ def _normalize_work_package(value: Any, requirement: Requirement) -> WorkPackage
         token = token.strip()
     token = token or secrets.token_hex(4)
     base = _safe_package_base(requirement.id)
+    if requirement.linked_requirements:
+        ids = [entry["id"] for entry in requirement.linked_requirements]
+        base = "+".join(ids)
+        if len(base) > 60:
+            base = f"{ids[0]}-等{len(ids)}条"
     name = f"{base}-{token}" if base else f"req-{token}"
     _validate_segment(name, context="work_package.name")
     return WorkPackageSpec(name=name, token=token)
@@ -411,6 +442,14 @@ def normalize_request(request: Any) -> NormalizedRequest:
     if not isinstance(sources, list):
         raise ValidationError("sources 必须是数组")
     work_package = _normalize_work_package(request.get("work_package"), requirement)
+    if requirement.linked_requirements and not work_package:
+        raise ValidationError("关联需求必须启用需求工作包")
+    linked_ids = {entry["id"] for entry in requirement.linked_requirements}
+    for source in sources:
+        if isinstance(source, dict) and "requirement_id" in source:
+            owner = source["requirement_id"]
+            if source.get("role") != ATTACHMENT_ROLE or not isinstance(owner, str) or owner not in linked_ids:
+                raise ValidationError("仅需求附件可以指定归属，且编号必须在已关联需求中")
     return NormalizedRequest(
         root=root,
         project_name=project_name,
@@ -814,6 +853,7 @@ def _prepare_sources(request: NormalizedRequest) -> list[PreparedSource]:
     package_spec = request.work_package
     for item in items:
         if item.role == ATTACHMENT_ROLE:
+            item.requirement_id = request.sources[item.index].get("requirement_id", "")
             _resolve_attachment_identity(request, item, package_spec)
         else:
             _resolve_identity(request, item)
@@ -1133,6 +1173,7 @@ def _usage_summary() -> dict[str, int]:
 def _plan_item(item: PreparedSource) -> dict[str, Any]:
     return {
         "index": item.index,
+        **({"requirement_id": item.requirement_id} if item.requirement_id else {}),
         "role": item.role,
         "size": len(item.imported_bytes),
         "source_kind": item.source_kind,
@@ -1226,6 +1267,10 @@ def _expected_plan_items(expected: Any) -> list[dict[str, Any]]:
 
 def verify_expected_plan(plan: dict[str, Any], expected: Any) -> None:
     expected_items = _expected_plan_items(expected)
+    previous = expected.get("requirement")
+    if plan["requirement"].get("linked_requirements") or (isinstance(previous, dict) and previous.get("linked_requirements")):
+        if previous != plan["requirement"]:
+            raise PlanMismatchError("关联需求在预览后发生变化，请重新预览")
     expected_root = expected.get("root")
     if isinstance(expected_root, str) and expected_root:
         try:
@@ -1249,6 +1294,8 @@ def verify_expected_plan(plan: dict[str, Any], expected: Any) -> None:
         raise PlanMismatchError("来源清单在预览后发生变化，请重新预览")
     for expected_item, current_item in zip(expected_items, current_items):
         index = current_item["index"] + 1
+        if expected_item.get("requirement_id") != current_item.get("requirement_id"):
+            raise PlanMismatchError(f"来源 #{index} 的需求归属已变化，请重新预览")
         for hash_field in ("original_sha256", "imported_sha256", "target_sha256"):
             if hash_field in expected_item and expected_item.get(hash_field) != current_item.get(hash_field):
                 raise PlanMismatchError(
@@ -1388,6 +1435,7 @@ def _blank_result(plan: dict[str, Any], status: str, message: str | None = None)
 def _manifest_item(item: PreparedSource, snapshot_rel: str | None) -> dict[str, Any]:
     return {
         "index": item.index,
+        **({"requirement_id": item.requirement_id} if item.requirement_id else {}),
         "source": {
             "kind": item.source_kind,
             "path": item.source_path,
@@ -1497,6 +1545,43 @@ def _work_package_info(package_dir: Path, spec: WorkPackageSpec) -> dict[str, An
     }
 
 
+class _BosText(HTMLParser):
+    """Render visible paragraphs for the reading entry. JSON keeps the original HTML."""
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("br", "p", "li", "tr", "div"):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def _linked_sections(requirement: Requirement, attachments: list[PreparedSource]) -> list[str]:
+    entries = requirement.linked_requirements
+    lines = [f"## 并列需求（{len(entries)} 条）", "",
+             "以下需求共用本包的源码和补充说明。请按编号分别核对需求、材料和验收结果。", ""]
+    for entry in entries:
+        number = entry["id"]
+        title = " ".join(entry["title"].splitlines())
+        lines.extend([f"### {number} · {escape(title)}", ""])
+        parser = _BosText()
+        parser.feed(entry["description"])
+        parser.close()
+        # Indent the text so Markdown cannot render remote images or active links.
+        paragraphs = [part.strip() for part in "".join(parser.parts).splitlines() if part.strip()]
+        lines.extend("    " + part for part in paragraphs or ["（无文字描述）"])
+        lines.append("")
+        for item in attachments:
+            if item.requirement_id == number:
+                name = item.filename or item.source_name
+                lines.append("- " + _markdown_link(name, "attachments/" + quote(name, safe="")))
+        lines.append("")
+    return lines
+
+
 def _package_documents(
     request: NormalizedRequest, prepared: list[PreparedSource], batch_id: str, created_at: str,
 ) -> dict[str, bytes]:
@@ -1511,7 +1596,8 @@ def _package_documents(
         item for item in prepared
         if item.role == ATTACHMENT_ROLE and item.status in ("ready", "same", "exists")
     ]
-    title = requirement.title.strip() or requirement.id.strip() or spec.name
+    title = (f"{request.project_name} · {len(requirement.linked_requirements)} 条关联需求"
+             if requirement.linked_requirements else requirement.title.strip() or requirement.id.strip() or spec.name)
     lines = [
         f"# 需求工作包：{title}",
         "",
@@ -1520,18 +1606,22 @@ def _package_documents(
         "## 基本信息",
         "",
         f"- 需求编号：{requirement.id.strip() or '（未填写）'}",
-        f"- 需求标题：{requirement.title.strip() or '（未填写）'}",
-        f"- 需求链接：{requirement.url.strip() or '（未填写）'}",
+        *([] if requirement.linked_requirements else [
+            f"- 需求标题：{requirement.title.strip() or '（未填写）'}",
+            f"- 需求链接：{requirement.url.strip() or '（未填写）'}",
+        ]),
         f"- 项目名称：{request.project_name}",
         f"- 项目根目录：`{request.root}`",
         f"- 工作包目录：`{spec.relative_dir}`（相对项目根目录）",
         f"- 状态批次：{batch_id}",
         f"- 生成时间：{created_at}",
         "",
-        "## 需求描述",
-        "",
-        requirement.description if requirement.description.strip() else "（未填写需求描述）",
-        "",
+    ]
+    if requirement.linked_requirements:
+        lines.extend(_linked_sections(requirement, attachments))
+    else:
+        lines.extend(["## 需求描述", "", requirement.description if requirement.description.strip() else "（未填写需求描述）", ""])
+    lines.extend([
         "## 修改提示词 / 补充说明",
         "",
         f"- 用户原始输入保存在 {_markdown_link(WORK_PACKAGE_PROMPT, _quoted_relative(WORK_PACKAGE_PROMPT))}，内容未改写。",
@@ -1539,7 +1629,7 @@ def _package_documents(
         "",
         "## 源码位置",
         "",
-    ]
+    ])
     if sources:
         lines.append("本批次已导入或关联的源码（链接相对本 README）：")
         lines.append("")
@@ -1553,17 +1643,20 @@ def _package_documents(
             )
     else:
         lines.append("本批次未导入源码。需要改动源码时，请在项目根目录内按需求自行定位。")
-    lines.extend(["", "## 需求附件", ""])
-    if attachments:
+    shared = [item for item in attachments if not item.requirement_id]
+    lines.extend(["", "## 公共附件" if requirement.linked_requirements else "## 需求附件", ""])
+    if shared:
         lines.append("附件是该需求的补充资料，链接相对本 README：")
         lines.append("")
-        for item in attachments:
+        for item in shared:
             name = item.filename or item.source_name
             link = "attachments/" + quote(name, safe="")
             lines.append(
                 f"- {_markdown_link(name, link)}"
                 f"（{len(item.imported_bytes)} 字节，sha256: {item.imported_sha256}）"
             )
+    elif requirement.linked_requirements:
+        lines.append("无公共附件。各条需求的材料见对应编号下的链接。")
     else:
         lines.append("暂无附件。用户可自行把文件放入 attachments/ 目录。")
     lines.extend([
@@ -1616,6 +1709,7 @@ def _package_documents(
                 "name": item.filename,
                 "original_path": item.source_path,
                 "relative_path": f"{WORK_PACKAGE_ATTACHMENTS}/{(item.filename or '')}",
+                **({"requirement_id": item.requirement_id} if item.requirement_id else {}),
                 "size": len(item.imported_bytes),
                 "sha256": item.imported_sha256,
                 "status": item.status,

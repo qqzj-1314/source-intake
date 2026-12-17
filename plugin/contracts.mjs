@@ -4,6 +4,7 @@ import { EngineError } from './engine.mjs';
 
 const sourceSchema = z.object({
   role: z.enum(['source', 'attachment']).optional(),
+  requirement_id: z.string().regex(/^[0-9]{1,20}$/).optional(),
   path: z.string().trim().min(1).max(4096).optional(),
   text: z.string().max(4_000_000).optional(),
   filename: z.string().trim().max(255).optional(),
@@ -17,15 +18,24 @@ const routesSchema = z.object({
   cls: z.string().max(512).optional(),
 }).strict();
 
-const requirementSchema = z.object({
+const requirementFields = z.object({
   system: z.enum(['manual', 'BOS']).optional(),
-  id: z.string().max(200).optional(),
+  id: z.string().max(420).optional(), // 20 linked IDs of up to 20 digits, with separators
   title: z.string().max(500).optional(),
   description: z.string().max(20000).optional(),
   prompt: z.string().max(100000).optional(),
   url: z.string().max(2000).optional(),
   updated_at: z.string().max(100).optional(),
 }).strict();
+
+const linkedRequirement = requirementFields.omit({ prompt: true }).extend({
+  system: z.literal('BOS'),
+  id: z.string().regex(/^[0-9]{1,20}$/),
+  title: z.string().trim().min(1).max(500),
+});
+const requirementSchema = requirementFields.extend({
+  linked_requirements: z.array(linkedRequirement).min(1).max(20).optional(),
+});
 
 export const previewSchema = z.object({
   session_id: z.string().min(8).max(128).optional(),
@@ -63,6 +73,7 @@ export function buildRequest(input) {
     }
     const spec = {};
     if (source.role) spec.role = source.role;
+    if (source.requirement_id) spec.requirement_id = source.requirement_id;
     if (source.path) spec.path = source.path.trim();
     else spec.text = source.text;
     if (source.filename?.trim()) spec.filename = source.filename.trim();
@@ -83,6 +94,7 @@ export function buildRequest(input) {
       prompt: input.requirement?.prompt ?? '',
       url: input.requirement?.url?.trim() || '',
       updated_at: input.requirement?.updated_at?.trim() || '',
+      ...(input.requirement?.linked_requirements ? { linked_requirements: input.requirement.linked_requirements } : {}),
     },
     sources,
     ...(input.work_package ? { work_package: { token: randomUUID().replaceAll('-', '') } } : {}),

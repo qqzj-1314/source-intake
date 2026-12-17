@@ -117,6 +117,7 @@ function createSyntheticBosClient() {
     '产品': '合成产品',
     '产品名': '合成产品名',
     '模块': '合成模块',
+    '审批意见': '合成审批意见：仅用于本地验收，不包含真实业务内容。',
     '附件': [],
   };
   return {
@@ -135,7 +136,7 @@ function createSyntheticBosClient() {
   };
 }
 
-export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '127.0.0.1', port = 0, bos } = {}) {
+export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '127.0.0.1', port = 0, bos, bosMaterials } = {}) {
   const pythonPath = python || await detectPython();
   const root = await mkdtemp(join(tmpdir(), HARNESS_PREFIX));
   const settingsDir = join(root, 'settings');
@@ -147,7 +148,7 @@ export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '12
     chooseFiles: async (initial, purpose) => ({ ok: true, canceled: false, paths: purpose === 'attachment' ? [demo.files.image, demo.files.document] : [demo.files.js, demo.files.css, demo.files.csp] }),
     screenshot: async () => ({ ok: true, png_base64: (await readFile(demo.files.image)).toString('base64') }),
   };
-  const mcp = await createServer({ python: pythonPath, engine, settingsDir, native, serverName: 'source_intake_harness', bos: bos || createSyntheticBosClient() });
+  const mcp = await createServer({ python: pythonPath, engine, settingsDir, native, serverName: 'source_intake_harness', bos: bos || createSyntheticBosClient(), ...(bosMaterials ? { bosMaterials } : {}) });
   const client = new Client({ name: 'source-intake-harness', version: '0.1.0' });
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   await mcp.connect(serverTransport);
@@ -155,7 +156,7 @@ export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '12
 
   const allowedTools = new Set(['open_panel', 'panel_state', 'panel_choose_directory', 'panel_choose_files',
     'panel_clipboard', 'panel_preview', 'panel_import', 'panel_save_settings', 'panel_screenshot', 'panel_list_requirements', 'panel_add_image', 'panel_image_preview',
-    'panel_bos_status', 'panel_bos_query']);
+    'panel_bos_status', 'panel_bos_query', 'panel_bos_collect']);
   const screenshotPaths = new Set();
 
   async function restrictedCall(name, args) {
@@ -179,7 +180,15 @@ export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '12
     if (['panel_save_settings', 'panel_list_requirements'].includes(name) && !within(args.root, root)) {
       throw new Error('Harness 只允许保存临时演示目录。');
     }
-    return client.callTool({ name, arguments: args });
+    const response = await client.callTool({ name, arguments: args });
+    if (name === 'panel_bos_collect' && response.structuredContent) {
+      const staged = [response.structuredContent.snapshot, ...(response.structuredContent.materials || [])];
+      for (const item of staged) {
+        if (typeof item?.path !== 'string') continue;
+        try { screenshotPaths.add(await realpath(item.path)); } catch { /* staging failure leaves no path */ }
+      }
+    }
+    return response;
   }
 
   const panel = await panelHtml();

@@ -18,10 +18,11 @@
     blocked: '整批阻塞', completed: '完成', 'no-write': '无写入', 'tracking-failed': '清单保存失败',
   };
   const state = {
-    ready: false, busy: false, settings: null, defaults: { profile: 'hisui', routes: DEFAULT_ROUTES.hisui, cls_layout: 'package' },
+    ready: false, busy: false, busyToken: 0, epoch: 0, settings: null, defaults: { profile: 'hisui', routes: DEFAULT_ROUTES.hisui, cls_layout: 'package' },
     root: '', projectName: '', profile: 'hisui', routes: { ...DEFAULT_ROUTES.hisui }, clsLayout: 'package',
     requirement: { system: 'manual', id: '', title: '', description: '', url: '', prompt: '', updated_at: '' },
-    requirementOrigin: null, bosResults: [], bosSelected: -1, bosRevision: 0, bosBusy: false,
+    requirementOrigin: null, bosResults: [], bosSelected: -1, bosRevision: 0, bosBusy: false, bosApplyRevision: 0,
+    bosMultiMode: false, linkedRequirements: [],
     sources: [], nextSourceId: 1, sessionId: randomId(), preview: null, previewBlocked: false, revision: 0,
   };
   const rowRefs = new Map();
@@ -123,6 +124,11 @@
   const bosQueryButton = $('bos-query');
   const bosCancelButton = $('bos-cancel');
   const bosApplyButton = $('bos-apply');
+  const bosAppendButton = $('bos-append');
+  const bosLinked = $('bos-linked');
+  const bosLinkedList = $('bos-linked-list');
+  const bosLinkedCount = $('bos-linked-count');
+  const clearPanelButton = $('clear-panel');
   const bosResults = $('bos-results');
   const conflictSelect = $('conflict');
   const sourceList = $('source-list');
@@ -144,6 +150,23 @@
     $('connection-label').textContent = text;
   }
 
+  function beginBusy() {
+    const token = ++state.busyToken;
+    state.busy = true;
+    updateControls();
+    return token;
+  }
+
+  function endBusy(token) {
+    if (token !== state.busyToken) return;
+    state.busy = false;
+    updateControls();
+  }
+
+  function isCurrent(token, epoch) {
+    return token === state.busyToken && epoch === state.epoch;
+  }
+
   function setStatus(text, error = false) {
     statusLine.textContent = text || '';
     statusLine.className = `status-line${error ? ' error' : ''}`;
@@ -159,13 +182,143 @@
     $('bos-query-status').className = `status-line${error ? ' error' : ''}`;
   }
 
+  function linkedMode() {
+    return state.linkedRequirements.length > 0;
+  }
+
+  function unlockRequirementFields() {
+    for (const name of ['id', 'title', 'description', 'url']) requirementInputs[name].disabled = false;
+  }
+
+  function linkedTitle(linked) {
+    return linked.map(item => `${item.id} · ${item.title}`).join('；').slice(0, 500);
+  }
+
+  function linkedDescription(linked) {
+    const lines = linked.map(item => `${item.id} · ${item.title}（操作时间：${item.updated_at || '未提供'}）`);
+    return [`并列关联 ${linked.length} 条 BOS 需求：`, ...lines].join('\n').slice(0, 20000);
+  }
+
+  function linkedUpdatedAt(linked) {
+    return linked.map(item => String(item.updated_at || '')).filter(Boolean).sort().at(-1) || '';
+  }
+
+  function linkedRequirementPayload(linked) {
+    return linked.map(item => ({
+      system: 'BOS', id: item.id, title: item.title, description: item.description,
+      updated_at: item.updated_at, url: item.url || '',
+    }));
+  }
+
+  function syncLinkedRequirementState() {
+    if (!linkedMode()) return;
+    const linked = state.linkedRequirements.map(item => item.requirement);
+    state.requirement = {
+      ...state.requirement,
+      system: 'BOS',
+      id: linked.map(item => item.id).join(','),
+      title: linkedTitle(linked),
+      description: linkedDescription(linked),
+      url: '',
+      updated_at: linkedUpdatedAt(linked),
+    };
+    state.requirementOrigin = { system: 'BOS', id: state.requirement.id };
+    for (const [name, input] of Object.entries(requirementInputs)) input.value = state.requirement[name] ?? '';
+    for (const name of ['id', 'title', 'description', 'url']) requirementInputs[name].disabled = true;
+    renderRequirementOrigin();
+  }
+
+  function renderLinkedRequirements() {
+    clear(bosLinkedList);
+    const items = state.linkedRequirements;
+    bosLinked.hidden = items.length === 0;
+    bosLinkedCount.textContent = items.length ? `${items.length} 条并列` : '';
+    if (!items.length) return;
+    for (const item of items) {
+      const requirement = item.requirement;
+      const article = el('article', 'source-item');
+      article.setAttribute('data-linked-id', requirement.id);
+      const head = el('div', 'source-head');
+      head.appendChild(el('span', 'source-name', `${requirement.id} · ${requirement.title}`));
+      if (item.collecting) head.appendChild(el('span', 'badge pending', '收集材料中'));
+      else if (item.collectError) head.appendChild(el('span', 'badge invalid', '材料收集失败'));
+      else if ((item.materialFailures || []).length) head.appendChild(el('span', 'badge exists', '部分材料未收集'));
+      const remove = el('button', 'btn small danger', '解除');
+      remove.type = 'button';
+      remove.setAttribute('data-requirement-id', requirement.id);
+      remove.addEventListener('click', () => removeLinkedRequirement(requirement.id));
+      head.appendChild(remove);
+      article.appendChild(head);
+      article.appendChild(el('p', 'source-notes', `操作时间：${requirement.updated_at || '未提供'}`));
+      if (item.collectError) article.appendChild(el('p', 'source-notes error', `材料收集失败：${item.collectError}`));
+      if ((item.materialFailures || []).length) {
+        const failures = item.materialFailures;
+        const details = failures.slice(0, 3).map(failure => `${failure.filename || failure.url || '附件'}：${failure.message || '下载失败'}`).join('；');
+        article.appendChild(el('p', 'source-notes error', `${failures.length} 项材料未收集：${details}${failures.length > 3 ? ' 等' : ''}`));
+      }
+      if (item.record) article.appendChild(renderBosRecordDetails(item));
+      bosLinkedList.appendChild(article);
+    }
+  }
+
+  function removeLinkedRequirement(requirementId) {
+    if (state.busy) return;
+    const index = state.linkedRequirements.findIndex(item => item.requirement.id === requirementId);
+    if (index < 0) return;
+    state.bosApplyRevision++;
+    state.linkedRequirements.splice(index, 1);
+    $('bos-material-status').textContent = '';
+    if (!state.bosBusy && !state.bosResults.length) {
+      setBosStatus(`已解除需求 ${requirementId}，当前关联 ${state.linkedRequirements.length} 条。`);
+    }
+    const removedItems = state.sources.filter(item => item.bosAuto && item.bosRequirementId === requirementId);
+    state.sources = state.sources.filter(item => !(item.bosAuto && item.bosRequirementId === requirementId));
+    for (const item of removedItems) rowRefs.delete(item.id);
+    if (removedItems.some(item => item.id === activeContentId)) $('content-preview').close();
+    if (linkedMode()) {
+      syncLinkedRequirementState();
+      if (state.bosMultiMode && state.bosResults.length) renderMultiBosResults();
+      invalidatePreview(`已解除 BOS 需求 ${requirementId}，原预览已失效，请重新预览。`);
+      renderLinkedRequirements();
+      renderSources();
+      setStatus(`已解除 BOS 需求 ${requirementId}，移除 ${removedItems.length} 项自动材料；其余关联需求、公共提示词和手工材料保持不变。`);
+      return;
+    }
+    state.bosMultiMode = false;
+    state.bosResults = [];
+    state.bosSelected = -1;
+    clear(bosResults);
+    unlockRequirementFields();
+    state.requirement = { ...state.requirement, system: 'manual', id: '', title: '', description: '', url: '', updated_at: '' };
+    state.requirementOrigin = null;
+    for (const [name, input] of Object.entries(requirementInputs)) input.value = state.requirement[name] ?? '';
+    renderRequirementOrigin('已解除全部关联 BOS 需求，已切换为手工；公共补充提示词保留。');
+    invalidatePreview('已解除全部关联 BOS 需求，原预览已失效，请重新预览。');
+    renderLinkedRequirements();
+    renderSources();
+    setStatus(`已解除 BOS 需求 ${requirementId}，移除 ${removedItems.length} 项自动材料；已无关联需求，切换为手工，公共提示词保留。`);
+  }
+
   function renderRequirementOrigin(note = '') {
+    if (linkedMode()) {
+      const ids = state.linkedRequirements.map(item => item.requirement.id).join('、');
+      $('requirement-source').textContent = `BOS · 并列 ${state.linkedRequirements.length} 条`;
+      $('switch-manual').hidden = false;
+      $('requirement-source-detail').textContent = note || `来源：BOS 只读查询；并列编号：${ids}；编号、标题和描述由关联列表组合，公共补充提示词可继续编辑。`;
+      return;
+    }
     const origin = state.requirementOrigin;
     $('requirement-source').textContent = origin ? `BOS · ${origin.id}` : '手工填写';
     $('switch-manual').hidden = !origin;
     $('requirement-source-detail').textContent = note || (origin
       ? `来源：BOS 只读查询；操作时间：${state.requirement.updated_at}。`
       : '当前内容按手工需求保存。');
+  }
+
+  function selectedBosEntries() {
+    if (state.bosMultiMode) return state.bosResults.filter(entry => entry.checked && !entry.error && entry.requirement);
+    const entry = state.bosResults[state.bosSelected];
+    return entry && !entry.error && entry.requirement ? [entry] : [];
   }
 
   function updateControls() {
@@ -177,7 +330,13 @@
     bosQueryButton.textContent = state.bosBusy ? '重新查询 BOS' : '查询 BOS';
     bosCancelButton.hidden = !state.bosBusy;
     bosCancelButton.disabled = !state.ready;
-    bosApplyButton.disabled = disabled || state.bosBusy || state.bosSelected < 0 || Boolean(state.bosResults[state.bosSelected]?.error);
+    const hasSelection = selectedBosEntries().length > 0;
+    const linkedControls = state.bosMultiMode || linkedMode();
+    bosApplyButton.disabled = disabled || state.bosBusy || !hasSelection;
+    bosApplyButton.textContent = linkedControls ? '关联所选需求' : '带入需求';
+    bosAppendButton.hidden = linkedControls || state.bosResults.length === 0;
+    bosAppendButton.disabled = disabled || state.bosBusy || !hasSelection;
+    clearPanelButton.disabled = !state.ready;
   }
 
   function normalizeRoot(value) {
@@ -278,11 +437,27 @@
     }
   }
 
+  function parseBosIds(raw) {
+    const tokens = String(raw || '').split(/[\s,，、;；]+/).map(token => token.trim()).filter(Boolean);
+    const ids = [];
+    const seen = new Set();
+    for (const token of tokens) {
+      if (!/^-?\d+$/.test(token)) throw new Error('BOS 需求序号必须为整数；多个序号可用中英文逗号、空格、顿号或分号分隔。');
+      if (seen.has(token)) continue;
+      seen.add(token);
+      ids.push(token);
+    }
+    if (ids.length > 20) throw new Error('一次最多查询 20 个 BOS 需求序号，请分批查询或减少重复。');
+    return ids;
+  }
+
   function buildBosQuery() {
-    const id = bosInputs.id.value.trim();
-    if (id) {
-      if (!/^-?\d+$/.test(id)) throw new Error('BOS 需求序号必须为整数。');
-      return { id, limit: 20 };
+    const rawId = bosInputs.id.value.trim();
+    if (rawId) {
+      const ids = parseBosIds(rawId);
+      if (!ids.length) throw new Error('请至少输入一个需求序号。');
+      if (ids.length === 1) return { kind: 'single', ids, args: { id: ids[0], limit: 20 } };
+      return { kind: 'multi', ids };
     }
     const tuser = bosInputs.tuser.value.trim();
     const tgroup = bosInputs.tgroup.value.trim();
@@ -294,7 +469,35 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}-\d{2}$/.test(date2) || date > date2) {
       throw new Error('请输入有效的 YYYY-MM-DD 日期范围，且开始日期不晚于截止日期。');
     }
-    return { tuser, tgroup, title: bosInputs.title.value.trim(), date, date2, datetype: '创建时间', limit: 20 };
+    return { kind: 'filter', ids: [], args: { tuser, tgroup, title: bosInputs.title.value.trim(), date, date2, datetype: '创建时间', limit: 20 } };
+  }
+
+  function formatBosFieldValue(value) {
+    if (typeof value === 'string') return value || '（空字符串）';
+    if (value === null) return 'null';
+    if (typeof value === 'object') {
+      try { return JSON.stringify(value, null, 2); }
+      catch { return String(value); }
+    }
+    return String(value);
+  }
+
+  function renderBosRecordDetails(entry) {
+    const record = entry.record && typeof entry.record === 'object' && !Array.isArray(entry.record) ? entry.record : {};
+    const keys = Object.keys(record);
+    const details = el('details', 'bos-record-details');
+    details.appendChild(el('summary', '', `查看全部字段（${keys.length} 项）${entry.truncated ? ' · 已截断' : ''}`));
+    if (entry.truncated) {
+      details.appendChild(el('p', 'source-notes warning', '此记录部分字段或列表因上游/大小限制被截断；随包快照会标注 truncated=true，原始内容请以 BOS 系统为准。'));
+    }
+    const list = el('dl', 'bos-record-fields');
+    if (!keys.length) list.appendChild(el('p', 'hint', '无字段'));
+    for (const key of keys) {
+      list.appendChild(el('dt', '', key));
+      list.appendChild(el('dd', '', formatBosFieldValue(record[key])));
+    }
+    details.appendChild(list);
+    return details;
   }
 
   function renderBosResults(response) {
@@ -322,6 +525,7 @@
       radio.setAttribute('aria-label', `选择 BOS 需求 ${id}`);
       radio.addEventListener('change', () => {
         state.bosSelected = index;
+        entry.checked = true;
         setBosStatus(`已选择需求 ${id}；尚未带入，当前需求和预览保持有效。`);
         updateControls();
       });
@@ -334,6 +538,7 @@
       }
       label.append(radio, content);
       article.appendChild(label);
+      article.appendChild(renderBosRecordDetails(entry));
       bosResults.appendChild(article);
     });
     const total = typeof response.total === 'number' ? response.total : items.length;
@@ -341,35 +546,171 @@
     setBosStatus(`BOS 查询完成：显示 ${items.length} 条。${truncation}${invalid ? ` ${invalid} 条缺少有效核心字段。` : ''} 请选择后显式带入。`, invalid > 0);
   }
 
+  function renderMultiBosResults() {
+    clear(bosResults);
+    const items = state.bosResults;
+    if (!items.length) {
+      bosResults.appendChild(el('p', 'hint', '查询成功，但没有匹配记录；当前需求未修改。'));
+      return;
+    }
+    items.forEach((entry, index) => {
+      const record = entry.record;
+      const rawId = record?.['需求号'];
+      const id = (typeof rawId === 'number' || typeof rawId === 'string') && String(rawId).trim()
+        ? String(rawId)
+        : (entry.queryId || '缺少需求号');
+      const title = entry.queryFailed
+        ? '查询失败'
+        : entry.missing
+          ? '未找到记录'
+          : (typeof record?.['标题'] === 'string' && record['标题'].trim() ? record['标题'] : '缺少标题');
+      const status = typeof record?.['状态'] === 'string' && record['状态'].trim() ? record['状态'] : '未提供状态';
+      const article = el('article', 'source-item');
+      article.setAttribute('data-requirement-id', id);
+      if (!entry.requirement) {
+        const content = el('div');
+        content.appendChild(el('div', 'bos-result-title', `${id} · ${title}`));
+        if (record) content.appendChild(el('p', 'source-notes', `状态：${status}`));
+        content.appendChild(el('p', 'source-notes error', entry.error || '无法关联该记录。'));
+        article.appendChild(content);
+        if (record) article.appendChild(renderBosRecordDetails(entry));
+        bosResults.appendChild(article);
+        return;
+      }
+      const alreadyLinked = linkedMode() && state.linkedRequirements.some(item => item.requirement.id === entry.requirement.id);
+      const label = el('label', 'bos-result-select');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.name = 'bos-result-multi';
+      checkbox.value = String(index);
+      checkbox.checked = Boolean(entry.checked);
+      checkbox.setAttribute('aria-label', `关联 BOS 需求 ${id}`);
+      checkbox.addEventListener('change', () => {
+        entry.checked = Boolean(checkbox.checked);
+        const count = selectedBosEntries().length;
+        setBosStatus(count ? `已勾选 ${count} 条 BOS 需求；尚未关联，当前需求和预览保持有效。` : '未勾选有效 BOS 需求。');
+        updateControls();
+      });
+      const content = el('div');
+      content.appendChild(el('div', 'bos-result-title', `${id} · ${title}`));
+      content.appendChild(el('p', 'source-notes', `状态：${status}${alreadyLinked ? ' · 已关联' : ''}${entry.truncated ? ' · 已截断' : ''}`));
+      if (entry.error) content.appendChild(el('p', 'source-notes error', `无法关联：${entry.error}`));
+      label.append(checkbox, content);
+      article.appendChild(label);
+      article.appendChild(renderBosRecordDetails(entry));
+      bosResults.appendChild(article);
+    });
+  }
+
   async function runBosQuery() {
     if (state.busy || !state.ready) return;
-    let args;
-    try { args = buildBosQuery(); }
+    let query;
+    try { query = buildBosQuery(); }
     catch (error) { setBosStatus(error.message, true); return; }
     const revision = ++state.bosRevision;
+    const epoch = state.epoch;
+    state.bosMultiMode = query.kind === 'multi' || linkedMode();
     state.bosBusy = true;
     state.bosResults = [];
     state.bosSelected = -1;
     clear(bosResults);
-    setBosStatus('正在查询 BOS…首次连接包含初始化与工具核对，面板最长等待 40 秒。');
+    setBosStatus(query.kind === 'multi'
+      ? `正在查询 BOS（1/${query.ids.length}）：${query.ids[0]}…首次连接包含初始化与工具核对，单次最长等待 40 秒。`
+      : '正在查询 BOS…首次连接包含初始化与工具核对，面板最长等待 40 秒。');
     updateControls();
     try {
-      const response = await hostCall('panel_bos_query', args);
-      if (revision !== state.bosRevision || !state.ready) return;
+      if (query.kind === 'multi') {
+        const entries = [];
+        for (let index = 0; index < query.ids.length; index++) {
+          if (revision !== state.bosRevision || epoch !== state.epoch || !state.ready) return;
+          const id = query.ids[index];
+          setBosStatus(`正在查询 BOS（${index + 1}/${query.ids.length}）：${id}…首次连接包含初始化与工具核对，单次最长等待 40 秒。`);
+          let response;
+          try {
+            response = await hostCall('panel_bos_query', { id, limit: 20 });
+          } catch (error) {
+            if (revision !== state.bosRevision || epoch !== state.epoch || !state.ready) return;
+            entries.push({
+              queryId: id, record: null, requirement: null, error: `查询失败：${error.code === 'ETIMEDOUT' ? '等待超时，服务端或上游可能仍在执行' : error.message}`,
+              queryFailed: true, truncated: false, checked: false,
+            });
+            continue;
+          }
+          if (revision !== state.bosRevision || epoch !== state.epoch || !state.ready) return;
+          if (!Array.isArray(response?.items)) throw new Error('BOS 返回缺少结果列表。');
+          const truncatedFlags = Array.isArray(response.truncated_items) ? response.truncated_items : null;
+          if (!response.items.length) {
+            entries.push({
+              queryId: id, record: null, requirement: null, error: `未找到 BOS 需求 ${id}。`,
+              missing: true, truncated: false, checked: false,
+            });
+            continue;
+          }
+          if (response.items.length !== 1 || String(response.items[0]?.['需求号']) !== id) {
+            entries.push({ queryId: id, queryFailed: true, checked: false, error: '返回结果与查询编号不一致，已跳过。' });
+            continue;
+          }
+          const record = response.items[0];
+          try {
+            entries.push({
+              queryId: id, record, requirement: normalizeBosRequirement(record),
+              truncated: Boolean(truncatedFlags?.[0] ?? response.truncated), checked: true,
+            });
+          } catch (error) {
+            entries.push({ queryId: id, record, checked: false, error: error.message });
+          }
+        }
+        if (revision !== state.bosRevision || epoch !== state.epoch || !state.ready) return;
+        state.bosResults = entries;
+        renderMultiBosResults();
+        const failures = entries.filter(entry => entry.error);
+        const success = entries.filter(entry => !entry.error).length;
+        const truncatedCount = entries.filter(entry => entry.truncated).length;
+        const truncationNote = truncatedCount ? ` 有 ${truncatedCount} 条记录被截断，快照中会标注 truncated=true。` : '';
+        if (failures.length) {
+          const details = failures.slice(0, 5).map(entry => `${entry.queryId || '未知'}（${entry.error}）`).join('；');
+          const more = failures.length > 5 ? ` 等共 ${failures.length} 项` : '';
+          setBosStatus(`BOS 多号查询完成：请求 ${query.ids.length} 个序号，成功 ${success} 条，失败 ${failures.length} 项：${details}${more}。已默认勾选成功项，请核对后点击“关联所选需求”。${truncationNote}`, true);
+        } else {
+          setBosStatus(`BOS 多号查询完成：请求 ${query.ids.length} 个序号，成功 ${success} 条，已默认勾选；请核对后点击“关联所选需求”。${truncationNote}`);
+        }
+        if (success) $('bos-connection').textContent = 'BOS 已连接；仅执行只读查询。';
+        else void refreshBosStatus();
+        return;
+      }
+      const response = await hostCall('panel_bos_query', query.args);
+      if (revision !== state.bosRevision || epoch !== state.epoch || !state.ready) return;
       if (!Array.isArray(response?.items)) throw new Error('BOS 返回缺少结果列表。');
-      state.bosResults = response.items.map(record => {
-        try { return { record, requirement: normalizeBosRequirement(record), error: '' }; }
-        catch (error) { return { record, requirement: null, error: error.message }; }
+      const truncatedFlags = Array.isArray(response.truncated_items) ? response.truncated_items : null;
+      state.bosResults = response.items.map((record, index) => {
+        let requirement = null;
+        let error = '';
+        try { requirement = normalizeBosRequirement(record); }
+        catch (caught) { error = caught.message; }
+        return {
+          record, requirement, error,
+          truncated: truncatedFlags ? Boolean(truncatedFlags[index]) : false,
+          checked: !error && state.bosMultiMode,
+        };
       });
-      renderBosResults(response);
+      if (state.bosMultiMode) {
+        renderMultiBosResults();
+        const total = typeof response.total === 'number' ? response.total : state.bosResults.length;
+        const success = state.bosResults.filter(entry => !entry.error).length;
+        const failures = state.bosResults.filter(entry => entry.error).length;
+        const truncation = response.truncated ? ` 结果已截断（可能含超长字段），仅显示 ${state.bosResults.length}/${total} 条。` : '';
+        setBosStatus(`BOS 查询完成：显示 ${state.bosResults.length} 条，成功 ${success} 条，已默认勾选成功项。${truncation}${failures ? ` ${failures} 条缺少有效核心字段。` : ''}`, failures > 0);
+      } else {
+        renderBosResults(response);
+      }
       $('bos-connection').textContent = 'BOS 已连接；仅执行只读查询。';
     } catch (error) {
-      if (revision !== state.bosRevision || !state.ready) return;
+      if (revision !== state.bosRevision || epoch !== state.epoch || !state.ready) return;
       setBosStatus(error.code === 'ETIMEDOUT'
         ? 'BOS 查询等待超时，已停止等待；服务端或上游查询可能仍在执行。当前需求未修改。'
         : `BOS 查询失败：${error.message} 当前需求未修改。`, true);
     } finally {
-      if (revision === state.bosRevision) {
+      if (revision === state.bosRevision && epoch === state.epoch) {
         state.bosBusy = false;
         updateControls();
       }
@@ -382,25 +723,321 @@
     state.bosBusy = false;
     state.bosResults = [];
     state.bosSelected = -1;
+    state.bosMultiMode = false;
     clear(bosResults);
     setBosStatus('已取消等待并丢弃后续响应；仅停止本页面等待，未中断服务端或上游查询。当前需求未修改。');
     updateControls();
   }
 
-  function applySelectedBosRequirement() {
+  function uniqueAttachmentFilename(baseName, used) {
+    const cleaned = String(baseName || '').trim() || 'BOS附件';
+    const dot = cleaned.lastIndexOf('.');
+    const stem = dot > 0 ? cleaned.slice(0, dot) : cleaned;
+    const ext = dot > 0 ? cleaned.slice(dot) : '';
+    let candidate = cleaned;
+    let index = 2;
+    while (used.has(candidate.normalize('NFC').toLowerCase())) {
+      candidate = `${stem}-${index}${ext}`;
+      index++;
+    }
+    used.add(candidate.normalize('NFC').toLowerCase());
+    return candidate;
+  }
+
+  function prefixedMaterialFilename(requirementId, filename) {
+    const base = String(filename || '').trim() || 'BOS附件';
+    const prefix = `${requirementId}-`;
+    return base.startsWith(prefix) ? base : `${prefix}${base}`;
+  }
+
+  function bosSessionId(requirementId) {
+    return `${state.sessionId}:${requirementId}`.slice(0, 128);
+  }
+
+  function addBosMaterialEntries(response, entry, { linked = false, defer = false } = {}) {
+    const used = new Set();
+    for (const item of state.sources) {
+      if (item.role === 'attachment') used.add((item.filename.trim() || basename(item.path)).normalize('NFC').toLowerCase());
+    }
+    const staged = [];
+    const snapshot = response?.snapshot;
+    if (snapshot && typeof snapshot.path === 'string' && snapshot.path.trim()) {
+      staged.push({
+        path: snapshot.path.trim(),
+        filename: uniqueAttachmentFilename(snapshot.filename || basename(snapshot.path), used),
+        bosKind: 'snapshot',
+        bosSourceUrl: '',
+      });
+    }
+    for (const material of Array.isArray(response?.materials) ? response.materials : []) {
+      if (!material || typeof material.path !== 'string' || !material.path.trim()) continue;
+      const rawName = material.filename || basename(material.path);
+      const localName = linked ? prefixedMaterialFilename(entry.requirement.id, rawName) : rawName;
+      staged.push({
+        path: material.path.trim(),
+        filename: uniqueAttachmentFilename(localName, used),
+        bosKind: 'material',
+        bosSourceUrl: typeof material.source_url === 'string' ? material.source_url : '',
+      });
+    }
+    for (const item of staged) {
+      state.sources.push({
+        id: `src-${state.nextSourceId}`, number: state.nextSourceId++, kind: 'path',
+        path: item.path, role: 'attachment', text: '', filename: item.filename,
+        destination: '', preview: null, bosAuto: true, bosKind: item.bosKind,
+        bosRequirementId: entry.requirement.id, bosSourceUrl: item.bosSourceUrl,
+        bosLinked: linked,
+      });
+    }
+    if (staged.length && !defer) {
+      invalidatePreview(linked ? 'BOS 关联需求已更新，原预览已失效，请重新预览。' : 'BOS 需求已带入，原预览已失效，请重新预览。');
+      renderSources();
+    }
+    return {
+      added: staged.length,
+      failures: Array.isArray(response?.failures) ? response.failures : [],
+    };
+  }
+
+  function dropBosMaterials(keepRequirementId = null) {
+    const before = state.sources.length;
+    state.sources = state.sources.filter(item => !item.bosAuto ||
+      (keepRequirementId !== null && item.bosRequirementId === keepRequirementId));
+    const removed = before - state.sources.length;
+    if (removed) {
+      invalidatePreview('已移除旧 BOS 自动收集材料，请重新预览。');
+      renderSources();
+    }
+    return removed;
+  }
+
+  function adoptLegacyBosRequirement() {
+    const origin = state.requirementOrigin;
+    if (origin?.system !== 'BOS' || !origin.id) return null;
+    if (state.linkedRequirements.some(item => item.requirement.id === origin.id)) return null;
+    const requirement = {
+      system: 'BOS',
+      id: origin.id,
+      title: String(state.requirement.title || '').trim() || `BOS 需求 ${origin.id}`,
+      description: state.requirement.description || '',
+      updated_at: state.requirement.updated_at || '',
+      url: state.requirement.url || '',
+    };
+    const used = new Set();
+    for (const item of state.sources) {
+      if (item.role === 'attachment' && !(item.bosAuto && item.bosRequirementId === origin.id)) {
+        used.add((item.filename.trim() || basename(item.path)).normalize('NFC').toLowerCase());
+      }
+    }
+    for (const item of state.sources) {
+      if (!item.bosAuto || item.bosRequirementId !== origin.id) continue;
+      item.bosLinked = true;
+      if (item.bosKind === 'material') {
+        item.filename = uniqueAttachmentFilename(prefixedMaterialFilename(origin.id, item.filename || basename(item.path)), used);
+      } else {
+        used.add((item.filename.trim() || basename(item.path)).normalize('NFC').toLowerCase());
+      }
+    }
+    return {
+      requirement, record: null, truncated: false, inherited: true,
+      collectError: '', materialFailures: [], added: 0,
+    };
+  }
+
+  async function applyLinkedBosRequirements() {
+    if (state.busy || state.bosBusy) return;
+    const selected = selectedBosEntries();
+    if (!selected.length) {
+      setBosStatus(state.bosMultiMode ? '请先勾选至少一条有效的 BOS 结果。' : '请先选择一条有效的 BOS 结果。', true);
+      return;
+    }
+    const seen = new Set(state.linkedRequirements.map(item => item.requirement.id));
+    const currentId = !linkedMode() && state.requirementOrigin?.system === 'BOS' ? state.requirementOrigin.id : '';
+    if (currentId) seen.add(currentId);
+    const existingCount = seen.size;
+    const additions = [];
+    for (const entry of selected) {
+      if (seen.has(entry.requirement.id)) continue;
+      seen.add(entry.requirement.id);
+      additions.push({
+        requirement: { ...entry.requirement },
+        record: entry.record,
+        truncated: Boolean(entry.truncated),
+        inherited: false,
+        collectError: '',
+        materialFailures: [],
+        added: 0,
+        collecting: true,
+      });
+    }
+    if (!additions.length) {
+      if (currentId) setBosStatus(`BOS 需求 ${currentId} 已是当前需求，无需重复追加。`);
+      else setBosStatus('所选 BOS 需求已在关联列表中，未重复添加。');
+      return;
+    }
+    if (existingCount + additions.length > 20) {
+      setBosStatus(`最多关联 20 条 BOS 需求；当前已有 ${existingCount} 条，请减少勾选或先解除部分需求。`, true);
+      return;
+    }
+    const candidateIds = [
+      ...state.linkedRequirements.map(item => item.requirement.id),
+      ...(currentId ? [currentId] : []),
+      ...additions.map(item => item.requirement.id),
+    ];
+    const invalidId = candidateIds.find(id => !/^[0-9]{1,20}$/.test(id));
+    if (invalidId) {
+      setBosStatus(`BOS 关联编号“${invalidId}”不符合 1-20 位数字要求，无法关联。`, true);
+      return;
+    }
+    const epoch = state.epoch;
+    const applyRevision = ++state.bosApplyRevision;
+    // Only rename the original materials when the new links have passed validation.
+    if (currentId) state.linkedRequirements.push(adoptLegacyBosRequirement());
+    for (const entry of additions) state.linkedRequirements.push(entry);
+    syncLinkedRequirementState();
+    invalidatePreview('BOS 关联需求已变化，原预览已失效，请重新预览。');
+    renderLinkedRequirements();
+    renderSources();
+    $('bos-material-status').textContent = '';
+    $('bos-material-status').className = 'status-line';
+    const totalLinked = state.linkedRequirements.length;
+    const idsText = state.linkedRequirements.map(item => item.requirement.id).join('、');
+    setBosStatus(`正在关联 ${totalLinked} 条 BOS 需求（${idsText}），正在收集原始记录与附件…`);
+    const token = beginBusy();
+    let addedCount = 0;
+    let current = true;
+    try {
+      for (let index = 0; index < additions.length; index++) {
+        if (!isCurrent(token, epoch) || applyRevision !== state.bosApplyRevision) { current = false; break; }
+        const item = additions[index];
+        setBosStatus(`正在关联 ${totalLinked} 条 BOS 需求（${idsText}），正在收集第 ${index + 1}/${additions.length} 条：${item.requirement.id}…`);
+        let response = null;
+        let failure = null;
+        try {
+          response = await hostCall('panel_bos_collect', {
+            record: item.record,
+            truncated: Boolean(item.truncated),
+            session_id: bosSessionId(item.requirement.id),
+          });
+        } catch (error) { failure = error; }
+        if (!isCurrent(token, epoch) || applyRevision !== state.bosApplyRevision) { current = false; break; }
+        item.collecting = false;
+        if (failure) {
+          item.collectError = failure.message;
+        } else {
+          const result = addBosMaterialEntries(response, { requirement: item.requirement }, { linked: true, defer: true });
+          item.added = result.added;
+          item.materialFailures = result.failures;
+          addedCount += result.added;
+        }
+      }
+      if (current && isCurrent(token, epoch) && applyRevision === state.bosApplyRevision) {
+        for (const item of state.linkedRequirements) item.collecting = false;
+        invalidatePreview('BOS 关联需求已更新，原预览已失效，请重新预览。');
+        renderSources();
+        renderLinkedRequirements();
+        const failureParts = [];
+        for (const item of additions) {
+          if (item.collectError) {
+            failureParts.push(`${item.requirement.id}：材料收集失败（${item.collectError}）`);
+          } else if (item.materialFailures.length) {
+            const failures = item.materialFailures;
+            const details = failures.slice(0, 3).map(failure => `${failure.filename || failure.url || '附件'}：${failure.message || '下载失败'}`).join('；');
+            failureParts.push(`${item.requirement.id}：${failures.length} 项未收集（${details}${failures.length > 3 ? ' 等' : ''}）`);
+          }
+        }
+        const truncatedNote = additions.some(item => item.truncated) ? ' 部分原始记录已截断，JSON 快照中已标注 truncated=true。' : '';
+        const statusElement = $('bos-material-status');
+        if (failureParts.length) {
+          statusElement.textContent = `已关联 ${totalLinked} 条 BOS 需求，新增 ${addedCount} 项 BOS 材料；部分失败：${failureParts.slice(0, 5).join('；')}${failureParts.length > 5 ? ` 等共 ${failureParts.length} 条需求` : ''}。可继续使用已有材料预览导入。${truncatedNote}`;
+          statusElement.className = 'status-line error';
+        } else {
+          statusElement.textContent = `已关联 ${totalLinked} 条 BOS 需求，新增 ${addedCount} 项 BOS 材料（含每条原始记录 JSON）；公共提示词、源码和手工材料保持不变。${truncatedNote}`;
+          statusElement.className = 'status-line';
+        }
+        const failureSuffix = failureParts.length ? `；${failureParts.length} 条需求存在未收集材料，详见提示` : '';
+        setBosStatus(`已关联 ${totalLinked} 条 BOS 需求（${idsText}）；公共提示词、源码和手工材料保持不变${failureSuffix}；请重新预览。`);
+        setStatus(`已关联 ${totalLinked} 条 BOS 需求，新增 ${addedCount} 项 BOS 材料${failureParts.length ? '（部分失败，详见提示）' : ''}；请重新预览。`, failureParts.length > 0);
+        state.bosResults = [];
+        state.bosSelected = -1;
+        state.bosMultiMode = false;
+        clear(bosResults);
+        updateControls();
+      }
+    } finally {
+      endBusy(token);
+    }
+  }
+
+  async function applySelectedBosRequirement() {
     if (state.busy || state.bosBusy) return;
     const entry = state.bosResults[state.bosSelected];
     if (!entry) { setBosStatus('请先选择一条有效的 BOS 结果。', true); return; }
     if (entry.error || !entry.requirement) { setBosStatus(entry.error || 'BOS 结果缺少核心字段。', true); return; }
+    const epoch = state.epoch;
+    const applyRevision = ++state.bosApplyRevision;
+    const hadBosMaterials = state.sources.some(item => item.bosAuto);
+    if (hadBosMaterials) state.sources = state.sources.filter(item => !item.bosAuto);
     state.requirement = { ...state.requirement, ...entry.requirement };
     state.requirementOrigin = { system: 'BOS', id: entry.requirement.id };
     for (const [name, input] of Object.entries(requirementInputs)) input.value = state.requirement[name] ?? '';
     renderRequirementOrigin();
     invalidatePreview('BOS 需求已带入，原预览已失效，请重新预览。');
-    setBosStatus(`已带入 BOS 需求 ${entry.requirement.id}；补充提示词和来源清单保持不变，请重新预览。`);
+    renderSources();
+    $('bos-material-status').textContent = '';
+    $('bos-material-status').className = 'status-line';
+    setBosStatus(`已带入 BOS 需求 ${entry.requirement.id}，正在收集原始记录与附件…`);
+    const token = beginBusy();
+    let response = null;
+    let failure = null;
+    try {
+      response = await hostCall('panel_bos_collect', {
+        record: entry.record,
+        truncated: Boolean(entry.truncated),
+        session_id: bosSessionId(entry.requirement.id),
+      });
+    } catch (error) {
+      failure = error;
+    }
+    const current = isCurrent(token, epoch) && applyRevision === state.bosApplyRevision &&
+      state.requirementOrigin?.system === 'BOS' && state.requirementOrigin.id === entry.requirement.id;
+    if (current) {
+      const statusElement = $('bos-material-status');
+      if (failure) {
+        statusElement.textContent = `BOS 原始记录/附件收集失败：${failure.message} 需求字段已带入，可继续使用已有材料预览导入。`;
+        statusElement.className = 'status-line error';
+        setBosStatus(`已带入 BOS 需求 ${entry.requirement.id}，但原始记录/附件收集失败：${failure.message}`, true);
+        setStatus(`BOS 附件收集失败：${failure.message} 已保留需求字段和已有材料，可继续预览导入。`, true);
+      } else {
+        const result = addBosMaterialEntries(response, entry);
+        const failures = result.failures;
+        const details = failures.slice(0, 5).map(item => {
+          const label = item.filename || item.url || '附件';
+          return `${label}：${item.message || '下载失败'}`;
+        });
+        const more = failures.length > 5 ? ` 等共 ${failures.length} 项` : '';
+        const truncatedNote = entry.truncated ? ' 所选原始记录已截断，JSON 快照中已标注 truncated=true。' : '';
+        if (failures.length) {
+          statusElement.textContent = `已加入 ${result.added} 项 BOS 材料；${failures.length} 项未收集：${details.join('；')}${more}。可继续使用已有材料预览导入。${truncatedNote}`;
+          statusElement.className = 'status-line error';
+        } else {
+          statusElement.textContent = `已加入 ${result.added} 项 BOS 材料（含原始记录 JSON）；补充提示词和手工材料保持不变。${truncatedNote}`;
+          statusElement.className = 'status-line';
+        }
+        const suffix = failures.length ? `；${failures.length} 项未收集，详见提示` : '';
+        setBosStatus(`已带入 BOS 需求 ${entry.requirement.id}；补充提示词和手工材料保持不变，请重新预览。`);
+        setStatus(`已带入 BOS 需求 ${entry.requirement.id}，${result.added} 项 BOS 材料已加入附件${suffix}；请重新预览。`, failures.length > 0);
+      }
+    }
+    endBusy(token);
   }
 
   function sourceLabel(entry) {
+    if (entry.bosAuto) {
+      const kind = entry.bosKind === 'snapshot' ? 'BOS 原始记录' : 'BOS 附件';
+      const tag = entry.bosLinked ? `（需求 ${entry.bosRequirementId}）` : '';
+      return `${kind}${tag} · ${entry.filename || basename(entry.path)}`;
+    }
     if (entry.pastedImage) return `粘贴图片 #${entry.number} · ${basename(entry.path)}`;
     return entry.kind === 'path'
       ? entry.path
@@ -535,15 +1172,89 @@
     return true;
   }
 
+  function clearPanel() {
+    if (!state.ready) return;
+    state.epoch++;
+    state.busyToken++;
+    state.busy = false;
+    state.bosBusy = false;
+    state.revision++;
+    state.bosRevision++;
+    state.bosApplyRevision++;
+    contentPreviewRevision++;
+    state.preview = null;
+    state.previewBlocked = false;
+    state.bosResults = [];
+    state.bosSelected = -1;
+    state.bosMultiMode = false;
+    state.linkedRequirements = [];
+    clear(bosResults);
+    $('requirement-search').value = '';
+    clear($('requirement-results'));
+    $('bos-advanced').open = false;
+    for (const input of Object.values(bosInputs)) input.value = '';
+    bosInputs.date.value = hongKongDate(0);
+    bosInputs.date2.value = hongKongDate(1);
+    state.requirement = { system: 'manual', id: '', title: '', description: '', url: '', prompt: '', updated_at: '' };
+    state.requirementOrigin = null;
+    unlockRequirementFields();
+    for (const [name, input] of Object.entries(requirementInputs)) input.value = state.requirement[name] ?? '';
+    renderRequirementOrigin();
+    renderLinkedRequirements();
+    state.sources = [];
+    rowRefs.clear();
+    state.nextSourceId = 1;
+    pasteText.value = '';
+    pasteFilename.value = '';
+    pasteBox.hidden = true;
+    const dropped = imagePasteQueue.reduce((count, batch) => count + batch.files.length, 0);
+    imagePasteQueue.length = 0;
+    queuedImages = Math.max(0, queuedImages - dropped);
+    if ($('content-preview').open) $('content-preview').close();
+    activeContentId = null;
+    $('content-code').textContent = '';
+    $('content-image').removeAttribute('src');
+    $('content-image').onload = null;
+    $('content-image').onerror = null;
+    setSummary('尚未预览。');
+    clear(resultBox);
+    resultBox.hidden = true;
+    $('bos-query-status').textContent = '';
+    $('bos-query-status').className = 'status-line';
+    $('bos-material-status').textContent = '';
+    $('bos-material-status').className = 'status-line';
+    renderSources();
+    setStatus('已清屏，可开始下一次导入；项目路径、配置和已导入文件保持不变。');
+    updateControls();
+  }
+
   function buildRequest(empty = false) {
     if (!state.root.trim()) throw new Error('请先选择或输入项目目录。');
+    const linkedActive = linkedMode();
     const sources = (empty ? [] : state.sources).map(entry => {
       const spec = entry.kind === 'path' ? { path: entry.path } : { text: entry.text };
       spec.role = entry.role || 'source';
       if (entry.filename.trim()) spec.filename = entry.filename.trim();
       if (entry.destination.trim()) spec.destination = entry.destination.trim();
+      if (linkedActive && entry.bosAuto && entry.bosRequirementId) spec.requirement_id = String(entry.bosRequirementId);
       return spec;
     });
+    let requirement;
+    if (linkedActive) {
+      const linked = linkedRequirementPayload(state.linkedRequirements.map(item => item.requirement));
+      requirement = {
+        system: 'BOS',
+        id: linked.map(item => item.id).join(','),
+        title: linkedTitle(linked),
+        description: linkedDescription(linked),
+        url: '',
+        updated_at: linkedUpdatedAt(linked),
+        prompt: state.requirement.prompt || '',
+        linked_requirements: linked,
+      };
+    } else {
+      requirement = { ...state.requirement };
+    }
     return {
       session_id: state.sessionId,
       root: state.root.trim(),
@@ -551,7 +1262,7 @@
       profile: state.profile,
       routes: Object.fromEntries(KINDS.map(kind => [kind, state.routes[kind] ?? ''])),
       cls_layout: state.clsLayout,
-      requirement: { ...state.requirement },
+      requirement,
       sources,
       work_package: true,
     };
@@ -661,12 +1372,13 @@
       setStatus(error.message, true);
       return;
     }
-    state.busy = true;
-    updateControls();
-    setStatus('正在生成预览…');
+    const epoch = state.epoch;
     const revision = state.revision;
+    const token = beginBusy();
+    setStatus('正在生成预览…');
     try {
       const response = await hostCall('panel_preview', request);
+      if (!isCurrent(token, epoch)) return;
       if (revision !== state.revision) {
         setSummary('预览期间配置已变化，请重新预览。', 'warn');
         setStatus('预览结果已作废。');
@@ -676,11 +1388,11 @@
       setStatus('预览完成；确认后点击“导入”。');
       void saveSettings();
     } catch (error) {
+      if (!isCurrent(token, epoch)) return;
       setSummary(`预览失败：${error.message}`, 'error');
       setStatus(`预览失败：${error.message}`, true);
     } finally {
-      state.busy = false;
-      updateControls();
+      endBusy(token);
     }
   }
 
@@ -690,11 +1402,12 @@
       return;
     }
     const previewId = state.preview.preview_id;
-    state.busy = true;
-    updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     setStatus('正在导入…');
     try {
       const payload = await hostCall('panel_import', { preview_id: previewId, conflict: conflictSelect.value });
+      if (!isCurrent(token, epoch)) return;
       state.preview = null;
       state.previewBlocked = false;
       for (let index = 0; index < state.sources.length; index++) {
@@ -716,6 +1429,7 @@
       }
       void saveSettings();
     } catch (error) {
+      if (!isCurrent(token, epoch)) return;
       state.preview = null;
       state.previewBlocked = false;
       for (const entry of state.sources) {
@@ -725,10 +1439,9 @@
         }
       }
       setStatus(`导入失败：${error.message} 请重新预览后再导入。`, true);
-      setSummary('导入了未完成或已被拒绝，请重新预览。', 'error');
+      setSummary('导入未完成或已被拒绝，请重新预览。', 'error');
     } finally {
-      state.busy = false;
-      updateControls();
+      endBusy(token);
     }
   }
 
@@ -789,12 +1502,19 @@
   }
   for (const [name, input] of Object.entries(requirementInputs)) {
     input.addEventListener('input', () => {
+      if (linkedMode() && name !== 'prompt') {
+        input.value = state.requirement[name] ?? '';
+        return;
+      }
       state.requirement[name] = input.value;
       if (name === 'id' && state.requirementOrigin && input.value.trim() !== state.requirementOrigin.id) {
         state.requirementOrigin = null;
         state.requirement.system = 'manual';
         state.requirement.updated_at = '';
         renderRequirementOrigin('需求编号已修改，已自动切换为手工；原 BOS 操作时间已清除。');
+        dropBosMaterials();
+      } else if (name === 'id' && state.sources.some(item => item.bosAuto && item.bosRequirementId !== input.value.trim())) {
+        dropBosMaterials(input.value.trim());
       }
       invalidatePreview();
     });
@@ -805,29 +1525,51 @@
       state.bosBusy = false;
       state.bosResults = [];
       state.bosSelected = -1;
+      state.bosMultiMode = false;
       clear(bosResults);
+      $('bos-material-status').textContent = '';
+      $('bos-material-status').className = 'status-line';
       setBosStatus('查询条件已变化，请重新查询；当前需求未修改。');
       updateControls();
     });
   }
   bosQueryButton.addEventListener('click', runBosQuery);
   bosCancelButton.addEventListener('click', cancelBosWait);
-  bosApplyButton.addEventListener('click', applySelectedBosRequirement);
+  bosApplyButton.addEventListener('click', () => {
+    if (state.bosMultiMode || linkedMode()) return applyLinkedBosRequirements();
+    return applySelectedBosRequirement();
+  });
+  bosAppendButton.addEventListener('click', () => applyLinkedBosRequirements());
+  clearPanelButton.addEventListener('click', clearPanel);
   $('switch-manual').addEventListener('click', () => {
     if (state.busy || !state.requirementOrigin) return;
+    const wasLinked = linkedMode();
     state.requirementOrigin = null;
     state.requirement.system = 'manual';
     state.requirement.updated_at = '';
+    state.bosApplyRevision++;
+    if (wasLinked) {
+      state.linkedRequirements = [];
+      state.bosMultiMode = false;
+      state.bosResults = [];
+      state.bosSelected = -1;
+      clear(bosResults);
+      unlockRequirementFields();
+      renderLinkedRequirements();
+    }
+    dropBosMaterials();
+    $('bos-material-status').textContent = '';
     renderRequirementOrigin('已切换为手工；当前字段保留，原 BOS 操作时间已清除。');
     invalidatePreview('需求来源已切换为手工，请重新预览。');
   });
 
   $('choose-directory').addEventListener('click', async () => {
     if (state.busy) return;
-    state.busy = true;
-    updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     try {
       const value = await hostCall('panel_choose_directory', { initial: state.root.trim() });
+      if (!isCurrent(token, epoch)) return;
       if (value?.canceled || !value?.path) {
         setStatus('已取消目录选择，未做任何更改。');
         return;
@@ -835,19 +1577,20 @@
       applyDirectory(value.path);
       setStatus(`已选择目录：${value.path}`);
     } catch (error) {
+      if (!isCurrent(token, epoch)) return;
       setStatus(`选择目录失败：${error.message}`, true);
     } finally {
-      state.busy = false;
-      updateControls();
+      endBusy(token);
     }
   });
 
   $('choose-files').addEventListener('click', async () => {
     if (state.busy) return;
-    state.busy = true;
-    updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     try {
       const value = await hostCall('panel_choose_files', { initial: state.root.trim() });
+      if (!isCurrent(token, epoch)) return;
       if (value?.canceled || !value?.paths?.length) {
         setStatus('已取消文件选择，未添加任何来源。');
         return;
@@ -855,19 +1598,20 @@
       const added = addPaths(value.paths);
       setStatus(`已添加 ${added} 个文件来源，共 ${state.sources.length} 项。`);
     } catch (error) {
+      if (!isCurrent(token, epoch)) return;
       setStatus(`选择文件失败：${error.message}`, true);
     } finally {
-      state.busy = false;
-      updateControls();
+      endBusy(token);
     }
   });
 
   $('collect-clipboard').addEventListener('click', async () => {
     if (state.busy) return;
-    state.busy = true;
-    updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     try {
       const value = await hostCall('panel_clipboard');
+      if (!isCurrent(token, epoch)) return;
       if (value?.kind === 'files' && value.files?.length) {
         const added = addPaths(value.files);
         setStatus(`已从剪贴板收集 ${added} 个文件来源。${value.note || ''}`);
@@ -878,10 +1622,10 @@
         setStatus(value?.note || '剪贴板中没有可用的文件列表或文本。');
       }
     } catch (error) {
+      if (!isCurrent(token, epoch)) return;
       setStatus(`读取剪贴板失败：${error.message}`, true);
     } finally {
-      state.busy = false;
-      updateControls();
+      endBusy(token);
     }
   });
 
@@ -913,35 +1657,47 @@
     if (!state.ready || state.busy && !processingImagePaste) { setStatus('当前操作尚未完成，请稍后重新粘贴图片。', true); return; }
     if (images.length > 20 || state.sources.length + queuedImages + images.length > 200) { setStatus('一次最多粘贴 20 张图片，清单最多 200 项。', true); return; }
     queuedImages += images.length;
-    imagePasteQueue.push(images);
+    imagePasteQueue.push({ epoch: state.epoch, files: images });
     void processImagePastes();
   });
 
   async function processImagePastes() {
     if (processingImagePaste) return;
     processingImagePaste = true;
-    state.busy = true;
-    updateControls();
+    const token = beginBusy();
     let added = 0;
     const failures = [];
+    let statusEpoch = null;
     try {
-      while (imagePasteQueue.length) for (const file of imagePasteQueue.shift()) {
-        try {
-          if (file.size > 20 * 1024 * 1024) throw new Error('图片超过 20 MiB，请选择文件导入。');
-          const url = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(new Error('无法读取本次粘贴的图片。'));
-            reader.readAsDataURL(file);
-          });
-          const value = await hostCall('panel_add_image', { image_base64: url.slice(url.indexOf(',') + 1), mime_type: file.type });
-          if (!value?.path) throw new Error('图片未暂存成功。');
-          added += addPaths([value.path], 'attachment', url);
-        } catch (error) { failures.push(error.message); }
-        finally { queuedImages--; }
+      while (imagePasteQueue.length) {
+        const batch = imagePasteQueue.shift();
+        for (const file of batch.files) {
+          try {
+            if (batch.epoch !== state.epoch || !state.ready) continue;
+            statusEpoch = batch.epoch;
+            if (file.size > 20 * 1024 * 1024) throw new Error('图片超过 20 MiB，请选择文件导入。');
+            const url = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(new Error('无法读取本次粘贴的图片。'));
+              reader.readAsDataURL(file);
+            });
+            if (batch.epoch !== state.epoch) continue;
+            const value = await hostCall('panel_add_image', { image_base64: url.slice(url.indexOf(',') + 1), mime_type: file.type });
+            if (batch.epoch !== state.epoch) continue;
+            if (!value?.path) throw new Error('图片未暂存成功。');
+            added += addPaths([value.path], 'attachment', url);
+          } catch (error) {
+            if (batch.epoch === state.epoch) failures.push(error.message);
+          } finally {
+            queuedImages = Math.max(0, queuedImages - 1);
+          }
+        }
       }
-      setStatus(`已将 ${added} 张图片加入需求附件，已有代码输入保持不变。${failures.length ? ` ${failures.length} 张未添加：${failures.join('；')}` : ''}`, !!failures.length);
-    } finally { state.busy = false; processingImagePaste = false; updateControls(); }
+      if (statusEpoch !== null && statusEpoch === state.epoch && state.ready) {
+        setStatus(`已将 ${added} 张图片加入需求附件，已有代码输入保持不变。${failures.length ? ` ${failures.length} 张未添加：${failures.join('；')}` : ''}`, !!failures.length);
+      }
+    } finally { processingImagePaste = false; endBusy(token); }
   }
   $('cancel-paste').addEventListener('click', () => {
     pasteBox.hidden = true;
@@ -967,15 +1723,19 @@
 
   async function collectAttachments(mode) {
     if (state.busy) return;
-    state.busy = true;
-    updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     try {
       const value = await hostCall(mode === 'files' ? 'panel_choose_files' : mode === 'screenshot' ? 'panel_screenshot' : 'panel_clipboard', mode === 'files' ? { initial: state.root.trim(), purpose: 'attachment' } : {});
+      if (!isCurrent(token, epoch)) return;
       const paths = mode === 'files' ? value.paths : mode === 'screenshot' ? (value.path ? [value.path] : []) : value.files;
       if (paths?.length) setStatus(`已收集 ${addPaths(paths, 'attachment')} 个需求附件。`);
       else setStatus(value.note || '未收集到附件。请复制文件、复制截图或选择已保存的文件。');
-    } catch (error) { setStatus(error.message, true); }
-    finally { state.busy = false; updateControls(); }
+    } catch (error) {
+      if (!isCurrent(token, epoch)) return;
+      setStatus(error.message, true);
+    }
+    finally { endBusy(token); }
   }
   $('choose-attachments').addEventListener('click', () => collectAttachments('files'));
   $('attachment-clipboard').addEventListener('click', () => collectAttachments('clipboard'));
@@ -983,13 +1743,15 @@
   $('search-requirements').addEventListener('click', async () => {
     if (state.busy) return;
     if (!state.root.trim()) { setStatus('请先选择或输入项目目录。', true); return; }
-    state.busy = true; updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     const output = $('requirement-results');
     clear(output);
     const searchedRoot = state.root.trim();
     const searchedQuery = $('requirement-search').value;
     try {
       const response = await hostCall('panel_list_requirements', { root: searchedRoot, query: searchedQuery });
+      if (!isCurrent(token, epoch)) return;
       if (searchedRoot !== state.root.trim() || searchedQuery !== $('requirement-search').value) {
         setStatus('项目目录或查询已变化，请重新查找。'); return;
       }
@@ -1004,24 +1766,32 @@
       }
       for (const warning of response.warnings || []) output.appendChild(el('p', 'source-notes', warning));
       setStatus(`找到 ${response.matches || 0} 个需求；材料归档状态不代表业务需求已实现。`);
-    } catch (error) { setStatus(`查找需求失败：${error.message}`, true); }
-    finally { state.busy = false; updateControls(); }
+    } catch (error) {
+      if (!isCurrent(token, epoch)) return;
+      setStatus(`查找需求失败：${error.message}`, true);
+    }
+    finally { endBusy(token); }
   });
   $('create-empty').addEventListener('click', async () => {
     if (state.busy) return;
     let request;
     try { request = buildRequest(true); } catch (error) { setStatus(error.message, true); return; }
     invalidatePreview();
-    state.busy = true;
-    updateControls();
+    const epoch = state.epoch;
+    const token = beginBusy();
     try {
       const preview = await hostCall('panel_preview', request);
+      if (!isCurrent(token, epoch)) return;
       const payload = await hostCall('panel_import', { preview_id: preview.preview_id, conflict: 'skip' });
+      if (!isCurrent(token, epoch)) return;
       showImportResult(payload);
       setStatus(payload.ok ? '空白需求目录已创建，可自行放入材料；当前清单尚未导入。' : '需求目录创建失败。', !payload.ok);
       void saveSettings();
-    } catch (error) { setStatus(error.message, true); }
-    finally { state.busy = false; updateControls(); }
+    } catch (error) {
+      if (!isCurrent(token, epoch)) return;
+      setStatus(error.message, true);
+    }
+    finally { endBusy(token); }
   });
 
   async function main() {
@@ -1030,13 +1800,18 @@
     bosInputs.date.value = hongKongDate(0);
     bosInputs.date2.value = hongKongDate(1);
     renderRequirementOrigin();
+    renderLinkedRequirements();
     updateRouteInputs();
     updateControls();
     if (window.sourceIntakeHost?.onClose) {
       window.sourceIntakeHost.onClose(() => {
         setConnection('error', '已关闭');
         state.ready = false;
+        state.epoch++;
+        state.busyToken++;
+        state.busy = false;
         state.bosRevision++;
+        state.bosApplyRevision++;
         state.bosBusy = false;
         updateControls();
         setStatus('面板已关闭。', true);

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_SCAN_ENTRIES = 1000
-MAX_METADATA_BYTES = 256 * 1024
+MAX_METADATA_BYTES = 4 * 1024 * 1024
 REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 
 
@@ -70,7 +70,7 @@ def list_requirements(root: str | Path, query: str = "", limit: int = 50) -> dic
                     with metadata.open('rb') as handle:
                         data = handle.read(MAX_METADATA_BYTES + 1)
                     if len(data) > MAX_METADATA_BYTES:
-                        raise ValueError("需求JSON超过256KiB，未解析")
+                        raise ValueError("需求JSON超过4 MiB，未解析")
                     decoded = json.loads(data.decode('utf-8-sig'))
                     if not isinstance(decoded, dict):
                         raise ValueError("需求JSON必须是对象")
@@ -85,9 +85,18 @@ def list_requirements(root: str | Path, query: str = "", limit: int = 50) -> dic
             if not isinstance(requirement, dict):
                 requirement = {}
                 item_warnings.append("requirement字段不是对象")
-            req_id = text(requirement.get("id"), 200)
+            req_id = text(requirement.get("id"), 420)
             title = text(requirement.get("title"), 500)
-            if query.casefold() not in f"{req_id}\n{title}\n{package.name}".casefold():
+            linked = requirement.get("linked_requirements", [])
+            if not isinstance(linked, list):
+                linked = []
+                item_warnings.append("linked_requirements 字段不是数组")
+            members = [{"id": text(entry.get("id"), 20), "title": text(entry.get("title"), 500)}
+                       for entry in linked[:20] if isinstance(entry, dict)]
+            terms = [req_id, title, package.name]
+            for member in members:
+                terms.extend((member["id"], member["title"]))
+            if not any(query.casefold() in term.casefold() for term in terms):
                 continue
             prompt = package / "修改说明.md"
             attachments = value.get("attachments")
@@ -98,6 +107,7 @@ def list_requirements(root: str | Path, query: str = "", limit: int = 50) -> dic
                 warnings.append(f"需求目录在读取时变化，已跳过：{package.name}")
                 continue
             items.append({"id": req_id, "title": title, "directory": str(package),
+                **({"linked_requirements": members} if members else {}),
                 "relative_dir": package.relative_to(project).as_posix(),
                 "description_excerpt": text(requirement.get("description"), 500),
                 "prompt_present": prompt_present,

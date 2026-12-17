@@ -4,7 +4,7 @@ import { readFile, mkdtemp, writeFile, rm, realpath, open, lstat } from 'node:fs
 import { decodeRaster, inspectRaster, MAX_IMAGE_BYTES } from './image-format.mjs';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { join, dirname, basename } from 'node:path';
+import { join, dirname, basename, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -15,6 +15,7 @@ import { NativeError, createNativeBridge } from './native.mjs';
 import { PreviewCache, PreviewError } from './preview-cache.mjs';
 import { SettingsStore } from './settings.mjs';
 import { bosQuerySchema, createBosClient, normalizeBosRequirement } from './bos-client.mjs';
+import { buildBosRawRecordSnapshot, collectBosMaterials, safeExtension } from './bos-materials.mjs';
 
 export const PANEL_URI = 'ui://source-intake/panel/v1';
 export const mimeType = 'text/html;profile=mcp-app';
@@ -48,9 +49,10 @@ function sanitizePaths(value, limit = 200) {
 }
 
 export async function createServer({
-  python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos,
+  python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos, bosMaterials,
 } = {}) {
   const bosClient = bos || createBosClient();
+  const bosMaterialOptions = { ...(bosMaterials || {}) };
   const pythonPath = python || await detectPython();
   const enginePath = engine || process.env.SOURCE_INTAKE_ENGINE || DEFAULT_ENGINE;
   const store = new SettingsStore(settingsDir ? { dir: settingsDir } : {});
@@ -59,6 +61,10 @@ export async function createServer({
   const screenshotDirs = new Set();
   const imageFiles = new Map();
   let stagedImageBytes = 0;
+  const bosMaterialDirs = new Map();
+  const bosSessionDirs = new Map();
+  const pendingCollections = new Map();
+  let stagedBosBytes = 0;
   async function authorizeImages(paths) {
     for (const path of paths) {
       try { imageFiles.set(resolve(path), await realpath(path)); } catch { /* Selection remains usable even if the file later disappears. */ }
@@ -76,7 +82,27 @@ export async function createServer({
   }
   const { version } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
   const server = new McpServer({ name: serverName, version });
-  const cleanupScreenshots = async () => {
+  async function removeTempDir(directory, prefix) {
+    try {
+      const actual = await realpath(directory);
+      const temp = await realpath(tmpdir());
+      if (dirname(actual).toLowerCase() !== temp.toLowerCase() || !basename(actual).startsWith(prefix)) return;
+      await rm(actual, { recursive: true, force: true });
+    } catch { /* Already removed or no longer safe to clean. */ }
+  }
+  async function cleanupBosDir(directory) {
+    const bytes = bosMaterialDirs.get(directory) || 0;
+    for (const [session, dir] of bosSessionDirs) {
+      if (dir === directory) bosSessionDirs.delete(session);
+    }
+    const prefix = `${resolve(directory)}${sep}`.toLowerCase();
+    for (const key of [...imageFiles.keys()]) {
+      if (key.toLowerCase().startsWith(prefix)) imageFiles.delete(key);
+    }
+    await removeTempDir(directory, 'source-intake-bos-');
+    if (bosMaterialDirs.delete(directory)) stagedBosBytes = Math.max(0, stagedBosBytes - bytes);
+  }
+  async function cleanupScreenshots() {
     const temp = await realpath(tmpdir());
     await Promise.allSettled([...screenshotDirs].map(async path => {
       const actual = await realpath(path);
@@ -84,14 +110,70 @@ export async function createServer({
       await rm(actual, { recursive: true, force: true });
       screenshotDirs.delete(path);
     }));
-  };
+  }
+  async function cleanupBosMaterials() {
+    pendingCollections.clear();
+    await Promise.allSettled([...bosMaterialDirs.keys()].map(path => cleanupBosDir(path)));
+  }
+  async function collectPanelBosMaterials({ record, truncated, session_id }, checkCurrent) {
+    const snapshot = buildBosRawRecordSnapshot(record, { truncated });
+    const collected = await collectBosMaterials(record, { ...bosMaterialOptions, truncated });
+    checkCurrent();
+    if (session_id) {
+      const previous = bosSessionDirs.get(session_id);
+      if (previous) await cleanupBosDir(previous);
+    }
+    const totalBytes = snapshot.bytes.length + collected.items.reduce((sum, item) => sum + item.bytes.length, 0);
+    if (bosMaterialDirs.size >= 50 || stagedBosBytes + totalBytes > 128 * 1024 * 1024) {
+      throw new Error('本连接暂存的 BOS 材料已达上限，请先导入已收集的材料，再重启插件连接。');
+    }
+    const dir = await mkdtemp(join(tmpdir(), 'source-intake-bos-'));
+    try {
+      const writeStaged = async (localName, bytes) => {
+        const target = join(dir, localName);
+        await writeFile(target, bytes);
+        await authorizeImages([target]);
+        return target;
+      };
+      const snapshotPath = await writeStaged(`0000-${randomUUID().slice(0, 8)}.json`, snapshot.bytes);
+      const materials = [];
+      for (let index = 0; index < collected.items.length; index++) {
+        const item = collected.items[index];
+        const localName = `${String(index + 1).padStart(4, '0')}-${randomUUID().slice(0, 8)}${safeExtension(item.filename)}`;
+        const path = await writeStaged(localName, item.bytes);
+        materials.push({
+          path,
+          filename: item.filename,
+          source: item.source,
+          source_url: item.url,
+          bytes: item.bytes.length,
+          ...(item.attachment_index !== undefined ? { attachment_index: item.attachment_index } : {}),
+        });
+      }
+      checkCurrent();
+      bosMaterialDirs.set(dir, totalBytes);
+      stagedBosBytes += totalBytes;
+      if (session_id) bosSessionDirs.set(session_id, dir);
+      return {
+        snapshot: { path: snapshotPath, filename: snapshot.filename, bytes: snapshot.bytes.length },
+        materials,
+        failures: collected.failures,
+        warnings: collected.warnings,
+        truncated: snapshot.truncated,
+      };
+    } catch (error) {
+      await cleanupBosDir(dir);
+      throw error;
+    }
+  }
   const close = server.close.bind(server);
   server.close = async () => {
     await close();
-    await Promise.all([cleanupScreenshots(), bosClient.close()]);
+    await Promise.all([cleanupScreenshots(), cleanupBosMaterials(), bosClient.close()]);
   };
   server.server.onclose = () => {
     void cleanupScreenshots();
+    void cleanupBosMaterials();
     void bosClient.close();
   };
 
@@ -232,6 +314,30 @@ export async function createServer({
   }, async (input, extra) => {
     try { return result(await bosClient.query(input, { signal: extra?.signal })); }
     catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_bos_collect', {
+    title: '收集 BOS 原始记录与附件',
+    description: '仅在用户显式带入 BOS 需求时调用：把所选原始记录暂存为 UTF-8 JSON 附件，并只从可信 https://xt.imedway.com/ylxt/FtpFile/ 路径下载描述 img src 与附件数组中的文件作为需求附件；拒绝跳转和越界路径，限制体积、数量与超时，不携带上游凭据。App-only；模型不可见。',
+    inputSchema: z.object({
+      record: z.record(z.string(), z.unknown()),
+      truncated: z.boolean().default(false),
+      session_id: z.string().min(8).max(128).optional(),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async input => {
+    // A response from before a clear must never remove the newer files.
+    const key = input.session_id || randomUUID();
+    pendingCollections.set(key, input);
+    const checkCurrent = () => {
+      if (pendingCollections.get(key) !== input) throw new Error('本次 BOS 材料收集已失效。');
+    };
+    try { return result(await collectPanelBosMaterials(input, checkCurrent)); }
+    catch (error) { return toolError(error); }
+    finally {
+      if (pendingCollections.get(key) === input) pendingCollections.delete(key);
+    }
   });
 
   server.registerTool('panel_choose_directory', {

@@ -50,6 +50,32 @@ python "<skill>/scripts/source_intake.py" history --root <项目目录>
 
 必填：`root`、`sources`。`sources` 每项必须且只能有 `path` 或 `text` 之一。
 `requirement.system` 只接受 `manual` 或 `BOS`；字段可空。
+
+### 多条 BOS 需求共用一份源码
+
+启用工作包后，在 `requirement.linked_requirements` 中按顺序提供 1 至 20 条并列记录。每项包含 `system: "BOS"`、数字字符串 `id` 和标题 `title`，还可包含 `description`、`updated_at`、`url`。编号不能重复。公共提示词放在外层 `requirement.prompt`，源码只传一次。示例中的文件路径和编号需换为实际值。
+
+```json
+{
+  "root": "D:/示例项目",
+  "work_package": {"enabled": true},
+  "requirement": {
+    "system": "BOS",
+    "title": "登记页面调整",
+    "prompt": "共用一个页面，分别列出每条需求的验收结果。",
+    "linked_requirements": [
+      {"system": "BOS", "id": "10001", "title": "调整登记项目"},
+      {"system": "BOS", "id": "10002", "title": "调整列表筛选"}
+    ]
+  },
+  "sources": [
+    {"path": "D:/材料/register.js"},
+    {"path": "D:/材料/10001-登记截图.png", "role": "attachment", "requirement_id": "10001"}
+  ]
+}
+```
+
+附件可用 `requirement_id` 指定归属。未指定编号的附件由整包共用。直接使用 CLI 时，请给同名材料指定不同的 `filename`。关联项或材料归属在预览后发生变化，必须重新预览。按任意一条的编号或标题查找都能返回同一工作包。
 `profile` 默认 `hisui`；`flat` 使用根目录平铺。`routes` 可覆盖各类型相对目录（允许空字符串）。
 `cls_layout` 为 `package`（默认，保留包层级目录）或 `fullname`（CLS 文件名带完整包名）。实际选择写入计划与批次清单。
 

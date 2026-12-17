@@ -24,6 +24,7 @@
     .sheet{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sheet);overflow:clip}
     .app-header{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px;padding:12px 24px;border-bottom:1px solid var(--rule)}
     .brand{display:flex;align-items:center;gap:10px;min-width:0}
+    .header-actions{display:flex;align-items:center;gap:10px;flex:none}
     .brand-mark{flex:none;width:20px;height:20px;color:var(--text)}
     h1{margin:0;font-size:16px;line-height:1.3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .connection{display:flex;align-items:center;gap:7px;flex:none;color:var(--muted);font-size:12px;white-space:nowrap}
@@ -78,10 +79,17 @@
     .source-notes.error{color:var(--negative)}
     .paste-box{margin-top:14px;padding:14px;border:1px dashed var(--control);border-radius:var(--radius-control);background:var(--raised)}
     .bos-query{padding:14px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised)}
+    .bos-linked{margin-top:12px;padding:14px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised)}
     .bos-query summary{cursor:pointer;color:var(--muted-strong);font-size:13px}
     .bos-result-select{display:flex;align-items:flex-start;gap:9px;min-width:0}
     .bos-result-select input{flex:none;margin-top:5px}
     .bos-result-title{font-weight:600;overflow-wrap:anywhere}
+    .bos-record-details{margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}
+    .bos-record-details summary{cursor:pointer;color:var(--muted-strong);font-size:12px;line-height:1.5}
+    .bos-record-fields{display:grid;grid-template-columns:minmax(70px,max-content) minmax(0,1fr);gap:4px 10px;margin:8px 0 0;font-size:12px;line-height:1.55}
+    .bos-record-fields dt{font-weight:600;color:var(--muted-strong);overflow-wrap:anywhere}
+    .bos-record-fields dd{margin:0;font-family:var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;color:var(--text)}
+    .source-notes.warning{color:var(--warning)}
     .paste-box textarea{min-height:170px}
     .paste-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
     .image-thumb{display:block;max-width:240px;max-height:140px;object-fit:contain;margin:10px 0;border:1px solid var(--border);background:var(--surface);cursor:zoom-in}
@@ -144,7 +152,10 @@
         <svg class="brand-mark" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 3.5h8l4 4v9H4z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 3.5v4h4M7 11h6M7 14h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
         <h1>源码导入</h1>
       </div>
-      <div class="connection" role="status" aria-live="polite"><i id="online-dot" class="dot" aria-hidden="true"></i><span id="connection-label">连接中</span></div>
+      <div class="header-actions">
+        <button id="clear-panel" class="btn small" type="button" title="清除本次需求、BOS 查询条件与结果、源码草稿、来源附件及预览结果；保留项目路径与配置，不删除已导入文件">一键清屏</button>
+        <div class="connection" role="status" aria-live="polite"><i id="online-dot" class="dot" aria-hidden="true"></i><span id="connection-label">连接中</span></div>
+      </div>
     </header>
     <div class="sheet-body">
       <section class="card" aria-label="项目目录">
@@ -166,8 +177,8 @@
         <div class="bos-query">
           <div class="toolbar" style="margin-top:0"><span class="badge">BOS 只读查询</span><span id="bos-connection" class="hint">正在读取配置状态…</span></div>
           <div class="grid two" style="margin-top:12px">
-            <label class="field" for="bos-id"><span class="field-label">需求序号</span><input id="bos-id" type="text" inputmode="numeric" maxlength="200" autocomplete="off" placeholder="数字序号；有值时忽略高级筛选"></label>
-            <div class="field"><span class="field-label">覆盖保护</span><p class="field-help">查询和选择只显示结果，不会修改当前需求；确认后点“带入需求”。</p></div>
+            <label class="field" for="bos-id"><span class="field-label">需求序号</span><textarea id="bos-id" rows="2" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="输入一个编号，或粘贴多个编号&#10;例如 10001、10002、10003"></textarea></label>
+            <div class="field"><span class="field-label">同一界面有多条需求？</span><p class="field-help">用逗号、空格、换行、顿号或分号分隔，最多 20 条。查询后勾选要一起处理的需求，点“关联所选需求”。源码只需添加一次。</p></div>
           </div>
           <details id="bos-advanced" style="margin-top:12px">
             <summary>高级筛选：接受人、接受组、创建日期与标题</summary>
@@ -180,10 +191,16 @@
             </div>
             <p class="field-help" style="margin-top:10px">非序号查询至少填写接受人或接受组。默认日期为 Asia/Hong_Kong 当日至次日；查询历史请先明确放宽日期范围。</p>
           </details>
-          <div class="toolbar"><button id="bos-query" class="btn" type="button">查询 BOS</button><button id="bos-cancel" class="btn" type="button" hidden>取消等待</button><span class="hint">最多显示 20 条；取消等待不代表上游已中断。</span></div>
+          <div class="toolbar"><button id="bos-query" class="btn" type="button">查询 BOS</button><button id="bos-cancel" class="btn" type="button" hidden>取消等待</button><span class="hint">按编号查询时忽略高级筛选。查询和勾选不会修改当前需求。</span></div>
           <p id="bos-query-status" class="status-line" role="status" aria-live="polite"></p>
           <div id="bos-results" class="sources"></div>
-          <div class="toolbar"><button id="bos-apply" class="btn primary" type="button" disabled>带入需求</button><span class="hint">保留补充提示词及源码/附件清单；带入后原预览失效。</span></div>
+          <div class="toolbar"><button id="bos-apply" class="btn primary" type="button" disabled>带入需求</button><button id="bos-append" class="btn" type="button" disabled hidden>追加关联</button><span class="hint">单条带入会替换原需求。追加关联会保留原需求，并下载新需求的图片和附件。</span></div>
+          <p id="bos-material-status" class="status-line" role="status" aria-live="polite"></p>
+        </div>
+        <div id="bos-linked" class="bos-linked" hidden>
+          <div class="toolbar" style="margin-top:0"><span class="badge">已关联 BOS 需求</span><span id="bos-linked-count" class="hint"></span></div>
+          <p class="hint" style="margin-top:8px">可继续查询并追加需求。解除关联只移除该条自动收集的材料。</p>
+          <div id="bos-linked-list" class="sources"></div>
         </div>
         <div class="toolbar"><span id="requirement-source" class="badge">手工填写</span><button id="switch-manual" class="btn small" type="button" hidden>切换为手工</button><span id="requirement-source-detail" class="hint">当前内容按手工需求保存。</span></div>
         <div class="grid two">
