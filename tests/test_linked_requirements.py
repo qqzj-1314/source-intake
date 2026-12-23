@@ -31,6 +31,7 @@ class LinkedRequirementsTests(IntakeTestCase):
         self.assertTrue(result["ok"], result)
         package, = (self.root / "requirements").iterdir()
         batch, = (self.root / ".source-intake/batches").iterdir()
+        expected_package = package.resolve(strict=True)
         doc = json.loads((package / "requirement.json").read_text(encoding="utf-8"))
         context = read_context(package)
         self.assertEqual(len(doc["sources"]), 1)
@@ -47,7 +48,7 @@ class LinkedRequirementsTests(IntakeTestCase):
             number = entry["id"]
             for query in (number, entry["title"]):
                 hit, = list_requirements(self.root, query)["items"]
-                self.assertEqual(Path(hit["directory"]), package)
+                self.assertEqual(Path(hit["directory"]), expected_package)
                 self.assertEqual(len(hit["linked_requirements"]), 4)
             attachment, = [item for item in context["attachments"] if item.get("requirement_id") == number]
             self.assertEqual((package / attachment["relative_path"]).read_bytes(), bytes([i, 2, 3]))
