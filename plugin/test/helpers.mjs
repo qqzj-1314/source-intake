@@ -10,6 +10,32 @@ import { DEFAULT_ENGINE, detectPython } from '../engine.mjs';
 export const PYTHON = process.env.SOURCE_INTAKE_PYTHON || await detectPython();
 export { DEFAULT_ENGINE };
 
+export async function waitFor(check, message = 'condition', { timeoutMs = 5000, intervalMs = 10, details } = {}) {
+  const start = Date.now();
+  for (;;) {
+    if (await check()) return;
+    const elapsed = Date.now() - start;
+    if (elapsed >= timeoutMs) {
+      const context = details ? `; ${details()}` : '';
+      throw new Error(`Timed out waiting for ${message} after ${elapsed}ms (limit ${timeoutMs}ms)${context}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  }
+}
+
+export async function waitForPanelReady(elements) {
+  const connectionDetails = () => [
+    `connection-label=${JSON.stringify(elements.get('connection-label').textContent)}`,
+    `bos-connection=${JSON.stringify(elements.get('bos-connection').textContent)}`,
+    `status=${JSON.stringify(elements.get('status').textContent)}`,
+  ].join(', ');
+  await waitFor(() => elements.get('connection-label').textContent === '已连接', 'panel initialization', { details: connectionDetails });
+  await waitFor(() => {
+    const text = elements.get('bos-connection').textContent;
+    return text !== '' && text !== '正在读取配置状态…';
+  }, 'BOS status', { details: connectionDetails });
+}
+
 export function createNative(overrides = {}) {
   const calls = [];
   return {

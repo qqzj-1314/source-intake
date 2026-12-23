@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import vm from 'node:vm';
 import { normalizeBosRequirement } from '../bos-client.mjs';
-import { fixture } from './helpers.mjs';
+import { fixture, waitFor, waitForPanelReady } from './helpers.mjs';
 
 const TRUSTED = 'https://xt.imedway.com/ylxt/FtpFile/';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6s8AAAAASUVORK5CYII=', 'base64');
@@ -58,14 +58,6 @@ class FakeElement {
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; void this.emit('close'); }
-}
-
-async function waitFor(check, message = 'condition') {
-  for (let index = 0; index < 200; index++) {
-    if (check()) return;
-    await new Promise(resolve => setTimeout(resolve, 1));
-  }
-  throw new Error(`Timed out waiting for ${message}`);
 }
 
 function recordA() {
@@ -168,8 +160,7 @@ async function createPanel(t, { bos, serverOptions = {}, intercept } = {}) {
   vm.runInNewContext(`${normalizeBosRequirement.toString()}\n${source}`, {
     window, document, Intl, Date, Math, JSON, console, setTimeout, clearTimeout,
   });
-  await waitFor(() => elements.get('connection-label').textContent === '已连接', 'panel initialization');
-  await waitFor(() => elements.get('bos-connection').textContent !== '正在读取配置状态…', 'BOS status');
+  await waitForPanelReady(elements);
   return {
     fixture: current,
     elements,
@@ -280,6 +271,7 @@ test('template selection, custom edits and history stay bound to the selected pa
   const field = id => elements.get(id);
   const preview = () => field('prompt-preview').value;
   const project = join(fixture.root, 'template-project');
+  const realProject = join(await realpath(fixture.root), 'template-project');
   await panel.input('root', project);
   await panel.input('requirement-id', '1234');
   await panel.input('requirement-title', '测试 {{executor}} $&');
@@ -289,6 +281,9 @@ test('template selection, custom edits and history stay bound to the selected pa
   await panel.click('import');
   const imported = calls.find(c => c.name === 'panel_import').response;
   const dir = imported.work_package.dir;
+  assert.equal(await realpath(project), realProject);
+  assert.equal(imported.root, realProject);
+  assert.ok(dir.startsWith(realProject + sep), dir);
   assert.ok(preview().includes(dir));
   const original = await readFile(join(dir, '修改说明.md'), 'utf8');
   for (const id of ['orca-standard', 'orca-review', 'orca-parallel', 'orca-team']) {
@@ -296,7 +291,9 @@ test('template selection, custom edits and history stay bound to the selected pa
     assert.ok(preview().includes('$orchestration') && preview().includes('--agent qoder'));
     assert.equal(preview().includes('--agent dsh'), ['orca-review', 'orca-team'].includes(id));
     assert.ok(preview().includes('1234 · 测试 {{executor}} $&'));
-    assert.ok(preview().includes(project));
+    const lines = preview().split('\n');
+    assert.ok(lines.includes('项目目录：' + realProject), preview());
+    assert.ok(lines.includes('需求目录：' + dir), preview());
   }
   await panel.click('prompt-edit');
   assert.ok(field('prompt-body').value.includes('{{requirement_dir}}'));
@@ -307,7 +304,7 @@ test('template selection, custom edits and history stay bound to the selected pa
   assert.equal(field('prompt-editor').open, false, field('prompt-editor-note').textContent);
   const custom = field('prompt-template').value;
   assert.match(custom, /^custom-/);
-  const first = '1234 / 测试 {{executor}} $& / ' + dir + ' / ' + project;
+  const first = '1234 / 测试 {{executor}} $& / ' + dir + ' / ' + realProject;
   assert.equal(preview(), first);
   await panel.click('clear-panel');
   assert.equal(preview(), '');

@@ -4,7 +4,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { normalizeBosRequirement } from '../bos-client.mjs';
-import { createNative, fixture } from './helpers.mjs';
+import { createNative, fixture, waitFor, waitForPanelReady } from './helpers.mjs';
 
 class FakeElement {
   constructor(tagName = 'div', id = '') {
@@ -55,14 +55,6 @@ class FakeElement {
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; void this.emit('close'); }
-}
-
-async function waitFor(check, message = 'condition') {
-  for (let index = 0; index < 100; index++) {
-    if (check()) return;
-    await new Promise(resolve => setImmediate(resolve));
-  }
-  throw new Error(`Timed out waiting for ${message}`);
 }
 
 function syntheticRecord(id = 1001) {
@@ -155,8 +147,7 @@ async function createPanel(t, bos, serverOptions = {}, panelOptions = {}) {
   vm.runInNewContext(`${normalizeBosRequirement.toString()}\n${source}`, {
     window, document, Intl, Date, Math, JSON, console, setTimeout, clearTimeout,
   });
-  await waitFor(() => elements.get('connection-label').textContent === '已连接', 'panel initialization');
-  await waitFor(() => elements.get('bos-connection').textContent !== '正在读取配置状态…', 'BOS status');
+  await waitForPanelReady(elements);
   return {
     fixture: current,
     elements,
@@ -170,6 +161,31 @@ async function createPanel(t, bos, serverOptions = {}, panelOptions = {}) {
 
 const bosResult = items => ({ items, count: items.length, total: items.length, truncated: false });
 const idleBos = query => ({ status: () => ({ configured: true, connected: false }), query, close: async () => {} });
+
+test('panel waits on slow initialization and fails unmet conditions within a time bound', async t => {
+  const delayed = new Set();
+  const panel = await createPanel(t, idleBos(async () => []), {}, {
+    intercept({ name, invoke }) {
+      if (name === 'panel_state' || name === 'panel_bos_status') {
+        delayed.add(name);
+        return new Promise(resolve => setTimeout(resolve, 85)).then(invoke);
+      }
+      return invoke();
+    },
+  });
+  assert.deepEqual([...delayed].sort(), ['panel_bos_status', 'panel_state']);
+  assert.equal(panel.elements.get('connection-label').textContent, '已连接');
+  assert.ok(panel.calls.some(c => c.name === 'panel_bos_status' && c.response?.configured === true));
+  assert.equal(panel.elements.get('bos-connection').textContent, 'BOS 已配置，尚未连接；首次查询才连接。');
+
+  const start = Date.now();
+  await assert.rejects(
+    panel.waitFor(() => false, 'unmet diagnostic condition', { timeoutMs: 60 }),
+    /Timed out waiting for unmet diagnostic condition after \d+ms \(limit 60ms\)/,
+  );
+  const elapsed = Date.now() - start;
+  assert.ok(elapsed >= 50 && elapsed < 3000, `unmet condition timeout took ${elapsed}ms`);
+});
 
 test('BOS query, selection and explicit apply preserve materials and persist system/updated_at', async t => {
   const queries = [];
