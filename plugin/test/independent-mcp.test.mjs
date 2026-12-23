@@ -44,7 +44,7 @@ test('independent MCP plugin acceptance using the real stdio server', async t =>
       assert.equal(open.annotations.readOnlyHint, true);
       assert.equal(open._meta.ui.resourceUri, 'ui://source-intake/panel/v1');
       assert.ok(open._meta['openai/ui'].entrypoints.some(item => item.type === 'global'));
-      for (const name of ['panel_state','panel_clipboard','panel_choose_files','panel_choose_directory','panel_preview','panel_import','panel_save_settings']) {
+      for (const name of ['panel_state','panel_clipboard','panel_choose_files','panel_choose_directory','panel_preview','panel_import','panel_save_settings','panel_save_prompts']) {
         const tool = tools.find(item => item.name === name);
         assert.ok(tool, name);
         assert.deepEqual(tool._meta.ui.visibility, ['app'], name);

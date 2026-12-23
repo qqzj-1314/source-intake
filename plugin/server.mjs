@@ -14,6 +14,7 @@ import { DEFAULT_ENGINE, EngineError, applyPlan, detectPython, planRequest, list
 import { NativeError, createNativeBridge } from './native.mjs';
 import { PreviewCache, PreviewError } from './preview-cache.mjs';
 import { SettingsStore } from './settings.mjs';
+import { createOrcaTargets } from './orca-targets.mjs';
 import { bosQuerySchema, createBosClient, normalizeBosRequirement } from './bos-client.mjs';
 import { buildBosRawRecordSnapshot, collectBosMaterials, safeExtension } from './bos-materials.mjs';
 
@@ -21,6 +22,16 @@ export const PANEL_URI = 'ui://source-intake/panel/v1';
 export const mimeType = 'text/html;profile=mcp-app';
 const ui = { prefersBorder: false, csp: {} };
 const KINDS = ['csp', 'js', 'css', 'cls'];
+const promptPreferencesSchema = z.object({
+  remember: z.boolean(),
+  selected: z.string(),
+  templates: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    body: z.string(),
+  }).strict()),
+  revision: z.string(),
+}).strict();
 const result = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
 const toolError = error => ({ isError: true, content: [{ type: 'text', text: error?.message || '操作失败，请重试。' }] });
 
@@ -50,7 +61,9 @@ function sanitizePaths(value, limit = 200) {
 
 export async function createServer({
   python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos, bosMaterials,
+  orcaLauncher = async input => (await import('./orca-launch.mjs')).launchOrca(input),
 } = {}) {
+  const orca = createOrcaTargets(orcaLauncher);
   const bosClient = bos || createBosClient();
   const bosMaterialOptions = { ...(bosMaterials || {}) };
   const pythonPath = python || await detectPython();
@@ -260,15 +273,16 @@ export async function createServer({
 
   server.registerTool('panel_state', {
     title: '读取面板设置',
-    description: '读取源码导入面板的最近项目目录与目录规则，合并旧桌面版设置中的导入偏好。只读，不读取剪贴板或项目文件。App-only；模型不可见。',
+    description: '读取源码导入面板的最近项目目录、目录规则与提示词模板偏好，合并旧桌面版设置中的导入偏好。只读，不读取剪贴板或项目文件。App-only；模型不可见。',
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
   }, async () => {
     try {
-      const settings = await store.load();
+      const [settings, promptPreferences] = await Promise.all([store.load(), store.loadPromptPreferences()]);
       return result({
         settings,
+        prompt_preferences: promptPreferences,
         defaults: {
           profile: 'hisui',
           routes: {
@@ -290,9 +304,23 @@ export async function createServer({
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
   }, async ({ root, query }) => {
-    try { return result(await listRequirementPackages({ python: pythonPath, root, query, limit: 30 })); }
+    try {
+      const response = await listRequirementPackages({ python: pythonPath, root, query, limit: 30 });
+      for (const item of response.items || []) {
+        item.orca_ticket = orca.issue(response.project_root, item.directory);
+      }
+      return result(response);
+    }
     catch (error) { return toolError(error); }
   });
+
+  server.registerTool('panel_send_orca', {
+    title: '发送到 Orca 并启动 Codex',
+    description: '仅供面板明确点击发送时调用。使用本连接已导入或查询的需求绑定项目路径，匹配本机工作区并向新 Codex 会话提交当前预览。未登记时按原路径添加项目。',
+    inputSchema: z.object({ ticket: z.string().uuid(), prompt: z.string() }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ ticket, prompt }) => result(await orca.send(ticket, prompt)));
 
   server.registerTool('panel_bos_status', {
     title: '读取 BOS 配置与连接状态',
@@ -425,6 +453,9 @@ export async function createServer({
           type: payload.error?.type || 'ImportError', payload,
         });
       }
+      if (payload.ok && payload.work_package?.dir) {
+        payload.work_package.orca_ticket = orca.issue(payload.root, payload.work_package.dir);
+      }
       return result(payload);
     } catch (error) {
       return toolError(error);
@@ -447,6 +478,19 @@ export async function createServer({
         cls_layout: input.cls_layout,
       });
       return result({ settings });
+    } catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_save_prompts', {
+    title: '保存提示词模板偏好',
+    description: '保存面板的提示词模板偏好（记忆开关、当前选择与自定义模板）到独立的个人设置文件，使用 revision 乐观并发控制防止旧面板覆盖；不修改项目偏好或需求内容。App-only；模型不可见。',
+    inputSchema: promptPreferencesSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async input => {
+    try {
+      const prompt_preferences = await store.savePromptPreferences(input);
+      return result({ prompt_preferences });
     } catch (error) { return toolError(error); }
   });
 

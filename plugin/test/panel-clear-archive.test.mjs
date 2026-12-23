@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { access, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { normalizeBosRequirement } from '../bos-client.mjs';
@@ -183,6 +183,171 @@ async function createPanel(t, { bos, serverOptions = {}, intercept } = {}) {
 }
 
 const idleBos = query => ({ status: () => ({ configured: true, connected: false }), query, close: async () => {} });
+
+test('Orca sends the displayed text once and keeps the server-selected project for history', async t => {
+  const launches = [];
+  let release;
+  const panel = await createPanel(t, { bos: idleBos(async () => []), serverOptions: {
+    orcaLauncher: async input => {
+      launches.push(input);
+      if (launches.length === 1) await new Promise(resolve => { release = resolve; });
+      return { session_id: 'chat-' + launches.length, worktree: 'path:demo', delivery: 'journaled', mode: 'structured', added: false };
+    },
+  } });
+  const field = id => panel.elements.get(id);
+  const project = join(panel.fixture.root, '测试 Orca');
+  await panel.input('root', project);
+  await panel.input('requirement-id', 'MIX-007');
+  await panel.input('requirement-title', '只在原项目执行');
+  await panel.click('choose-files');
+  await panel.click('preview');
+  await panel.click('import');
+  await panel.change('prompt-template', 'orca-standard');
+  const prompt = field('prompt-preview').value + '\n\n仅此一次 "quoted" & $value  ';
+  assert.ok(prompt.includes('--agent qoder'));
+  await panel.input('prompt-preview', prompt);
+  assert.equal(launches.length, 0);
+  assert.equal(field('orca-send').disabled, false);
+  const pending = panel.click('orca-send');
+  await panel.click('orca-send');
+  await waitFor(() => release, 'Orca receives launch');
+  assert.equal(launches.length, 1);
+  assert.equal(launches[0].prompt, prompt);
+  assert.equal(launches[0].root, await realpath(project));
+  release();
+  await pending;
+  assert.match(field('orca-status').textContent, /chat-1/);
+  await panel.click('orca-send');
+  assert.equal(launches.length, 1);
+
+  await panel.click('clear-panel');
+  assert.equal(field('orca-send-row').hidden, true);
+  await panel.input('requirement-title', '不要串用新标题');
+  await panel.click('search-requirements');
+  const row = field('requirement-results').children[0];
+  await row.children.find(e => e.textContent === '重新生成提示词').emit('click');
+  assert.equal(launches.length, 1);
+  await panel.input('prompt-preview', '  ');
+  assert.equal(field('orca-send').disabled, true);
+  await panel.click('prompt-reset');
+  await panel.click('orca-send');
+  assert.equal(launches[1].root, launches[0].root);
+  assert.match(launches[1].prompt, /只在原项目执行/);
+  assert.doesNotMatch(launches[1].prompt, /不要串用新标题/);
+  await panel.input('root', join(project, 'other'));
+  await panel.click('orca-send');
+  assert.equal(launches.length, 2);
+});
+
+test('Orca app-only ticket rejects forged paths, deleted packages and replay of uncertain launches', async t => {
+  const launches = [];
+  const panel = await createPanel(t, { bos: idleBos(async () => []), serverOptions: {
+    orcaLauncher: async input => {
+      launches.push(input);
+      if (launches.length === 1) throw new Error('Orca 未就绪');
+      throw Object.assign(new Error('回执丢失'), { uncertain: true });
+    },
+  } });
+  const { fixture, calls } = panel;
+  const send = args => fixture.call('panel_send_orca', args);
+  await panel.input('root', fixture.root);
+  await panel.click('create-empty');
+  const pkg = calls.find(c => c.name === 'panel_import').response.work_package;
+  const args = { ticket: pkg.orca_ticket, prompt: 'demo' };
+  assert.ok(args.ticket);
+  assert.equal((await send({ ...args, root: fixture.root })).isError, true);
+  assert.equal((await send({ ...args, ticket: 'dc0837e6-bdfc-435b-b589-083206ffec3b' })).structuredContent.status, 'failed');
+  for (const prompt of [' ', 'x\0y', 'z'.repeat(24001)]) {
+    assert.equal((await send({ ...args, prompt })).structuredContent.status, 'failed');
+  }
+  assert.equal(launches.length, 0);
+  await panel.click('orca-send');
+  assert.match(panel.elements.get('orca-status').textContent, /未就绪/);
+  assert.equal(panel.elements.get('orca-send').disabled, false);
+  await panel.click('orca-send');
+  assert.equal(panel.elements.get('orca-send').disabled, true);
+  assert.equal((await send(args)).structuredContent.status, 'unknown');
+  assert.equal(launches.length, 2);
+  const result = (await fixture.call('panel_list_requirements', { root: fixture.root })).structuredContent;
+  await rm(join(pkg.dir, 'requirement.json'));
+  assert.equal((await send({ ...args, ticket: result.items[0].orca_ticket })).structuredContent.status, 'failed');
+  assert.equal(launches.length, 2);
+});
+
+test('template selection, custom edits and history stay bound to the selected package', async t => {
+  const panel = await createPanel(t, { bos: idleBos(async () => []) });
+  const { elements, fixture, calls } = panel;
+  const field = id => elements.get(id);
+  const preview = () => field('prompt-preview').value;
+  const project = join(fixture.root, 'template-project');
+  await panel.input('root', project);
+  await panel.input('requirement-id', '1234');
+  await panel.input('requirement-title', '测试 {{executor}} $&');
+  await panel.input('requirement-prompt', '原始说明');
+  await panel.click('choose-files');
+  await panel.click('preview');
+  await panel.click('import');
+  const imported = calls.find(c => c.name === 'panel_import').response;
+  const dir = imported.work_package.dir;
+  assert.ok(preview().includes(dir));
+  const original = await readFile(join(dir, '修改说明.md'), 'utf8');
+  for (const id of ['orca-standard', 'orca-review', 'orca-parallel', 'orca-team']) {
+    await panel.change('prompt-template', id);
+    assert.ok(preview().includes('$orchestration') && preview().includes('--agent qoder'));
+    assert.equal(preview().includes('--agent dsh'), ['orca-review', 'orca-team'].includes(id));
+    assert.ok(preview().includes('1234 · 测试 {{executor}} $&'));
+    assert.ok(preview().includes(project));
+  }
+  await panel.click('prompt-edit');
+  assert.ok(field('prompt-body').value.includes('{{requirement_dir}}'));
+  assert.ok(!field('prompt-body').value.includes(dir));
+  await panel.input('prompt-name', '本地测试');
+  await panel.input('prompt-body', '{{requirement_id}} / {{requirement_title}} / {{requirement_dir}} / {{project_dir}}');
+  await panel.click('prompt-save');
+  assert.equal(field('prompt-editor').open, false, field('prompt-editor-note').textContent);
+  const custom = field('prompt-template').value;
+  assert.match(custom, /^custom-/);
+  const first = '1234 / 测试 {{executor}} $& / ' + dir + ' / ' + project;
+  assert.equal(preview(), first);
+  await panel.click('clear-panel');
+  assert.equal(preview(), '');
+  assert.equal(field('prompt-copy').disabled, true);
+  await panel.input('requirement-id', '9876');
+  await panel.input('requirement-title', '第二条');
+  await panel.click('create-empty');
+  assert.match(preview(), /^9876 \/ 第二条 /);
+  assert.ok(!preview().includes(dir));
+  await panel.input('requirement-search', '1234');
+  await panel.click('search-requirements');
+  const history = field('requirement-results').children[0];
+  await history.children.find(e => e.textContent === '重新生成提示词').emit('click');
+  assert.equal(preview(), first);
+  assert.equal(field('requirement-title').value, '第二条');
+  await panel.input('prompt-preview', '临时编辑');
+  const fieldPreview = field('prompt-preview');
+  let selection;
+  fieldPreview.select = () => { selection = fieldPreview.value; };
+  await panel.click('prompt-copy');
+  assert.equal(selection, '临时编辑');
+  assert.match(field('prompt-status').textContent, /Ctrl\+C/);
+  await panel.click('prompt-reset');
+  assert.equal(preview(), first);
+  await panel.click('prompt-edit');
+  await panel.input('prompt-body', '继续 {{requirement_dir}}');
+  await panel.click('prompt-save');
+  assert.equal(field('prompt-template').value, custom);
+  assert.equal(preview(), '继续 ' + dir);
+  await panel.click('prompt-edit');
+  await panel.click('prompt-delete');
+  assert.equal(field('prompt-editor').open, true);
+  await panel.click('prompt-delete');
+  assert.equal(field('prompt-template').value, 'general');
+  assert.equal(await readFile(join(dir, '修改说明.md'), 'utf8'), original);
+  assert.equal(calls.filter(c => c.name === 'panel_import').length, 2);
+  await panel.input('root', join(fixture.root, 'other'));
+  assert.equal(preview(), '');
+  assert.equal(field('requirement-results').children.length, 0);
+});
 
 test('panel clear removes drafts, BOS state, sources, preview and results while preserving project path and rules', async t => {
   const deferredQueries = new Map();

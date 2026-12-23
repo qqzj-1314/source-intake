@@ -136,7 +136,7 @@ function createSyntheticBosClient() {
   };
 }
 
-export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '127.0.0.1', port = 0, bos, bosMaterials } = {}) {
+export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '127.0.0.1', port = 0, bos, bosMaterials, orcaLauncher } = {}) {
   const pythonPath = python || await detectPython();
   const root = await mkdtemp(join(tmpdir(), HARNESS_PREFIX));
   const settingsDir = join(root, 'settings');
@@ -148,15 +148,20 @@ export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '12
     chooseFiles: async (initial, purpose) => ({ ok: true, canceled: false, paths: purpose === 'attachment' ? [demo.files.image, demo.files.document] : [demo.files.js, demo.files.css, demo.files.csp] }),
     screenshot: async () => ({ ok: true, png_base64: (await readFile(demo.files.image)).toString('base64') }),
   };
-  const mcp = await createServer({ python: pythonPath, engine, settingsDir, native, serverName: 'source_intake_harness', bos: bos || createSyntheticBosClient(), ...(bosMaterials ? { bosMaterials } : {}) });
+  const mcp = await createServer({
+    python: pythonPath, engine, settingsDir, native, serverName: 'source_intake_harness',
+    bos: bos || createSyntheticBosClient(), ...(bosMaterials ? { bosMaterials } : {}),
+    // Never launch agents in the public demo or normal automated test runs.
+    orcaLauncher: orcaLauncher || (async () => { throw new Error('演示模式未启用真实 Orca 派工。'); }),
+  });
   const client = new Client({ name: 'source-intake-harness', version: '0.1.0' });
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   await mcp.connect(serverTransport);
   await client.connect(clientTransport);
 
   const allowedTools = new Set(['open_panel', 'panel_state', 'panel_choose_directory', 'panel_choose_files',
-    'panel_clipboard', 'panel_preview', 'panel_import', 'panel_save_settings', 'panel_screenshot', 'panel_list_requirements', 'panel_add_image', 'panel_image_preview',
-    'panel_bos_status', 'panel_bos_query', 'panel_bos_collect']);
+    'panel_clipboard', 'panel_preview', 'panel_import', 'panel_save_settings', 'panel_save_prompts', 'panel_screenshot', 'panel_list_requirements', 'panel_add_image', 'panel_image_preview',
+    'panel_bos_status', 'panel_bos_query', 'panel_bos_collect', 'panel_send_orca']);
   const screenshotPaths = new Set();
 
   async function restrictedCall(name, args) {

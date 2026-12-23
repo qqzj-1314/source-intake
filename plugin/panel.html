@@ -113,6 +113,27 @@
     .import-row .spacer{flex:1 1 0}
     .status-line{min-height:1.6em;margin:12px 0 0;color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
     .status-line.error{color:var(--negative);font-size:13px}
+    .prompt-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+    .prompt-select{position:relative;flex:1 1 230px;min-width:0}
+    .prompt-select::after{content:"";position:absolute;right:16px;top:14px;width:7px;height:7px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);pointer-events:none}
+    #prompt-template{padding-right:34px;font-weight:500}
+    .prompt-choice{display:flex;align-items:center;gap:5px;cursor:pointer}
+    .prompt-choice input{accent-color:var(--primary);margin:0}
+    #prompt-target{font-size:13px;overflow-wrap:anywhere;margin:12px 0 2px;font-weight:600}
+    #prompt-preview{background:var(--raised);font:14px/1.65 var(--font)}
+    #prompt-editor{width:min(680px,94vw)}
+    #prompt-editor .field,#prompt-preview,.prompt-actions{margin-top:12px}
+    .prompt-actions{justify-content:flex-end}
+    .prompt-actions .status-line{margin:0;flex:1 1 120px}
+    #orca-send-row{margin-top:14px;border-top:1px solid var(--rule);padding-top:14px;gap:12px}
+    .orca-destination{flex:1 1 220px;min-width:0}
+    #orca-project{font-size:13px;font-weight:600;overflow-wrap:anywhere;margin:0 0 4px}
+    #orca-status{margin:0;white-space:pre-wrap;user-select:text;flex-basis:100%}
+    #orca-status.sent{color:var(--positive)}
+    @media(max-width:520px){#orca-send{width:100%}}
+    #prompt-variables{margin-top:6px;gap:6px}
+    #prompt-variables .btn{border-color:var(--border);background:var(--raised)}
+    #prompt-variables .btn:hover{border-color:var(--control-hover)}
     @media(max-width:760px){
       main{padding:12px}
       .app-header{padding:12px 16px}
@@ -215,7 +236,7 @@
         <div class="toolbar"><button id="create-empty" class="btn" type="button">创建空白需求目录</button><span class="hint">保存当前需求与补充说明，创建 attachments 空目录；可自行放入材料。</span></div>
       </section>
       <section class="card" aria-label="已有需求">
-        <div class="card-head"><h2>已有需求</h2><p class="hint">在当前项目中按编号或标题查找，获取交给 AI 继续处理的目录。</p></div>
+        <div class="card-head"><h2>已有需求</h2><p class="hint">查找需求后可重新生成提示词，无需再次导入。</p></div>
         <div class="toolbar"><input id="requirement-search" aria-label="需求搜索" type="text" maxlength="500" placeholder="编号、标题或目录名"><button id="search-requirements" class="btn" type="button">查找已有需求</button></div>
         <div id="requirement-results" class="sources" aria-live="polite"></div>
       </section>
@@ -268,10 +289,50 @@
         <div id="result" class="result" hidden></div>
         <p id="status" class="status-line" role="status"></p>
       </section>
+      <section id="prompt-card" class="card" aria-label="交给 AI 的提示词">
+        <div class="card-head">
+          <h2>交给 AI 的提示词</h2>
+          <label class="prompt-choice hint"><input type="checkbox" id="prompt-remember" checked>记住上次选择</label>
+        </div>
+        <div class="prompt-row">
+          <div class="prompt-select"><select id="prompt-template" aria-label="提示词模板"></select></div>
+          <button id="prompt-new" class="btn" type="button">新建模板</button>
+          <button id="prompt-edit" class="btn" type="button">另存为自定义</button>
+        </div>
+        <p id="prompt-target"></p>
+        <p class="hint" id="prompt-directory"></p>
+        <textarea id="prompt-preview" aria-label="提示词预览" rows="8" spellcheck="false" hidden></textarea>
+        <div class="prompt-row prompt-actions">
+          <p id="prompt-status" class="status-line" role="status"></p>
+          <button id="prompt-reset" class="btn" type="button" hidden>重新生成</button>
+          <button id="prompt-copy" class="btn" type="button" disabled>复制提示词</button>
+        </div>
+        <p id="prompt-warning" class="status-line error" role="alert" hidden></p>
+        <div id="orca-send-row" class="prompt-row" hidden>
+          <div class="orca-destination">
+            <p id="orca-project"></p>
+            <p class="hint" id="orca-hint">按完整路径匹配本机工作区，未登记时自动添加。点击后在新 Codex 会话中执行上方提示词。</p>
+          </div>
+          <button id="orca-send" class="btn primary" type="button" aria-describedby="orca-project orca-hint" disabled>发送到 Orca 并开始开发</button>
+          <p id="orca-status" class="status-line" role="status" hidden></p>
+        </div>
+      </section>
     </div>
-    <footer class="app-footer">源码以纯文本显示和导入，不会在面板中执行。导入数据保存在项目内的 .source-intake；面板只记住最近目录与目录规则。</footer>
+    <footer class="app-footer">导入、生成和复制不会自动派工。自定义模板与选择偏好保存在本机，独立于项目中的需求材料。</footer>
   </div>
 </main>
+<dialog id="prompt-editor" class="content-dialog" aria-labelledby="prompt-editor-title">
+  <div class="preview-heading"><h2 id="prompt-editor-title">新建模板</h2><button type="button" class="btn small" id="prompt-cancel">取消</button></div>
+  <label class="field"><span class="field-label">模板名称</span><input id="prompt-name" type="text" maxlength="50" autocomplete="off" placeholder="例如，Orca · 前端修复"></label>
+  <label class="field"><span class="field-label">模板正文</span><textarea id="prompt-body" rows="9" maxlength="12000" spellcheck="false" placeholder="请阅读 {{requirement_dir}} 中的需求材料…"></textarea></label>
+  <p class="hint">点击插入变量。模板会在本机跨项目复用，请勿填入密码或患者信息。</p>
+  <div id="prompt-variables" class="prompt-row"></div>
+  <p id="prompt-editor-note" class="status-line" role="status"></p>
+  <div class="prompt-row prompt-actions">
+    <button id="prompt-delete" type="button" class="btn danger" hidden>删除模板</button>
+    <button id="prompt-save" type="button" class="btn primary">保存并使用</button>
+  </div>
+</dialog>
 <dialog id="content-preview" class="content-dialog" aria-labelledby="content-preview-title">
   <div class="preview-heading"><h2 id="content-preview-title">内容预览</h2><button id="close-content-preview" class="btn small" type="button">关闭预览</button></div>
   <p id="content-preview-meta" class="hint" role="status"></p>

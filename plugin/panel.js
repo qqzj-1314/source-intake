@@ -337,6 +337,7 @@
     bosAppendButton.hidden = linkedControls || state.bosResults.length === 0;
     bosAppendButton.disabled = disabled || state.bosBusy || !hasSelection;
     clearPanelButton.disabled = !state.ready;
+    refreshOrca();
   }
 
   function normalizeRoot(value) {
@@ -1174,6 +1175,7 @@
 
   function clearPanel() {
     if (!state.ready) return;
+    showPrompt(null);
     state.epoch++;
     state.busyToken++;
     state.busy = false;
@@ -1290,6 +1292,7 @@
   function applyPlan(preview) {
     const plan = preview.plan || {};
     state.preview = preview;
+    showPrompt(null);
     for (let index = 0; index < state.sources.length; index++) {
       state.sources[index].preview = plan.items?.[index] || null;
       refreshEntry(state.sources[index]);
@@ -1324,6 +1327,280 @@
     }
   }
 
+  // Only the selected template and raw custom definitions are persisted.
+  // Request data and one-off preview edits stay in this panel instance.
+  function customId() {
+    // Sandboxed webviews may expose getRandomValues without randomUUID.
+    if (globalThis.crypto?.randomUUID) return 'custom-' + crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    if (globalThis.crypto?.getRandomValues) crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    return 'custom-' + Array.from(bytes, (n, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + n.toString(16).padStart(2, '0')).join('');
+  }
+  const promptFields = {
+    requirement_id: '需求编号', requirement_title: '需求标题', project_dir: '项目目录',
+    requirement_dir: '需求目录', coordinator: '主智能体', executor: '执行智能体',
+    reviewer: '审查智能体', execution_rules: '执行规则',
+  };
+  const readMaterials = '项目目录：{{project_dir}}\n需求：{{requirement_id}} · {{requirement_title}}\n需求目录：{{requirement_dir}}\n请先读需求目录中的 README.md、requirement.json 和修改说明.md，查看 attachments 当前材料及 handoffs 历史交接，核对材料变化和实际源码。';
+  const delivery = '按需求范围修改并验证，报告修改文件、验证结果和未验证项。完成后追加真实进度和下一步，保留原始修改说明。未获授权不提交、不推送、不部署。';
+  const orcaTemplate = (id, name, parallel, review) => ({
+    id, name,
+    body: [
+      '请在 Orca 中使用 $orchestration 技能。Codex 负责分析需求、拆分任务和最终验收。',
+      readMaterials,
+      '仅通过 Orca 原生 worker-start 在当前项目派工，使用 --environment local --worktree current。不要调用 Agents 协作台或用内置子智能体代替指定执行端。',
+      parallel
+        ? '先确定前后端接口，再并行启动两个 Qoder CLI（--agent qoder）Worker，分别负责前端和后端。明确各自可修改的文件，涉及同一文件时串行处理。'
+        : '启动一名 Qoder CLI（--agent qoder）Worker 实施代码修改及自测。',
+      '将需求目录、修改范围、约束和验收标准一并交给执行端。等待 worker_done 回执，检查实际差异和测试证据。派工失败时报告原因，不静默更换执行端。',
+      ...(review ? ['开发完成后，再启动 DeepSeek Harness（--agent dsh）只读审查实际改动，核对业务逻辑、兼容性和边界条件。收到审查回执后判断问题是否成立。'] : []),
+      '需要返工时将问题发回原 Qoder，修复后由 Codex 复核。仅主智能体追加工作交接。',
+      delivery,
+    ].join('\n\n'),
+  });
+  const builtInPrompts = [
+    { id: 'general', name: '通用 · 需求开发', body: '请读取“{{requirement_dir}}”中的 README.md、修改说明.md、attachments 当前材料和已有 handoffs 工作交接，复核材料变化及当前源码，接着实现需求并验证。完成后追加真实进度和下一步，保留原始修改说明。' },
+    { id: 'codex', name: 'Codex · 独立开发', body: '请由 Codex 自行实施，不要委派或自动派工。\n\n' + readMaterials + '\n\n' + delivery },
+    { id: 'qoder', name: 'Qoder · 独立开发', body: '请由 Qoder 在当前项目独立实施和自测。\n\n' + readMaterials + '\n\n' + delivery },
+    { id: 'board', name: 'Codex · Agents 协作台派工', body: '请由 Codex 规划并通过 Agents 协作台（开发版）按看板默认执行端和模型提交一份工单。跟进原工单并独立验收。\n\n' + readMaterials + '\n\n' + delivery },
+    orcaTemplate('orca-standard', 'Orca · Codex + Qoder', false, false),
+    orcaTemplate('orca-review', 'Orca · Qoder 开发 + DeepSeek 审查', false, true),
+    orcaTemplate('orca-parallel', 'Orca · 双 Qoder 前后端并行', true, false),
+    orcaTemplate('orca-team', 'Orca · 双 Qoder 并行 + DeepSeek 审查', true, true),
+    { id: 'analysis', name: '仅分析 · 不修改代码', body: readMaterials + '\n\n仅分析需求，列出影响范围、待确认事项、实施方案和验收标准。不要改动项目、追加交接、派工或部署。' },
+    { id: 'resume', name: '接续 · 上次开发', body: readMaterials + '\n\n先核对上次交接、当前差异与测试结果，从未完成事项继续，不重复已完成的工作。\n\n' + delivery },
+  ];
+  const picker = $('prompt-template');
+  const previewText = $('prompt-preview');
+  const remember = $('prompt-remember');
+  const editor = $('prompt-editor');
+  const bodyInput = $('prompt-body');
+  const nameInput = $('prompt-name');
+  let target = null;
+  let preferences = { templates: [], selected: 'general', remember: true, revision: '' };
+  let editingId = '';
+  let deleting = false;
+  let saving = false;
+  let targetRoot = '';
+
+  function chosenTemplate() {
+    return preferences.templates.find(t => t.id === picker.value)
+      || builtInPrompts.find(t => t.id === picker.value) || builtInPrompts[0];
+  }
+
+  function fillPicker(selected) {
+    clear(picker);
+    for (const [group, templates] of [['内置模板', builtInPrompts], ['自定义模板', preferences.templates]]) {
+      if (!templates.length) continue;
+      const list = el('optgroup');
+      list.label = group;
+      for (const template of templates) {
+        const option = el('option', '', template.name);
+        option.value = template.id;
+        list.appendChild(option);
+      }
+      picker.appendChild(list);
+    }
+    picker.value = selected;
+    remember.checked = preferences.remember;
+    updatePrompt();
+  }
+
+  function updatePrompt() {
+    const template = chosenTemplate();
+    $('prompt-edit').textContent = template.id.startsWith('custom-') ? '编辑模板' : '另存为自定义';
+    $('prompt-target').textContent = target ? target.requirement_id + ' · ' + target.requirement_title : '';
+    $('prompt-directory').textContent = target?.requirement_dir || '导入成功后自动生成，也可在“已有需求”中选择一条记录。';
+    previewText.hidden = !target;
+    $('prompt-reset').hidden = !target;
+    $('prompt-copy').disabled = !target;
+    $('prompt-status').textContent = target ? '可临时修改预览，切换模板会重新生成。' : '';
+    // Single pass: values can themselves contain braces, dollar signs or HTML.
+    previewText.value = target ? template.body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g,
+      (raw, key) => Object.hasOwn(target, key) ? target[key] : raw) : '';
+    refreshOrca();
+  }
+
+  function showPrompt(item, root, inputRoot = state.root.trim()) {
+    selectedTicket = item?.orca_ticket || null;
+    targetRoot = inputRoot;
+    target = item ? {
+      requirement_id: item.id || '未编号', requirement_title: item.title || '未填写标题',
+      requirement_dir: item.directory, project_dir: root,
+      coordinator: 'Codex', executor: 'Qoder CLI（qoder）', reviewer: 'Codex', execution_rules: delivery,
+    } : null;
+    updatePrompt();
+    if (target) $('prompt-card').scrollIntoView?.({ block: 'nearest' });
+  }
+
+  const sendButton = $('orca-send');
+  const launchStates = new Map();
+  let selectedTicket = null;
+  let sending = false;
+
+  function refreshOrca() {
+    const row = $('orca-send-row');
+    row.hidden = !target;
+    const receipt = launchStates.get(selectedTicket);
+    const pending = receipt?.status === 'pending';
+    const sent = receipt?.status === 'sent';
+    const unsure = receipt?.status === 'unknown';
+    const message = $('orca-status');
+    const current = target && target.requirement_dir;
+    const mismatch = target && targetRoot !== state.root.trim();
+    $('orca-project').textContent = target ? 'Orca 项目 · ' + target.project_dir : '';
+    const blocked = mismatch ? '项目目录已变化，请重新选择需求。'
+      : !selectedTicket ? '此需求缺少有效的项目目录，请重新查找。'
+      : !previewText.value.trim() ? '请先填写提示词。'
+      : previewText.value.length > 24000 ? '提示词超过 24000 个字符，请缩短后发送。' : '';
+    sendButton.disabled = !current || !state.ready || state.busy || sending || saving || Boolean(blocked || pending || sent || unsure);
+    sendButton.textContent = pending ? '正在启动 Codex…' : sent ? '已发送到 Orca'
+      : unsure ? '请先核对 Orca' : '发送到 Orca 并开始开发';
+    message.className = 'status-line' + (sent ? ' sent' : pending ? '' : ' error');
+    message.textContent = sent
+      ? (receipt.added ? '已添加项目。' : '') + '已提交给 Codex，开发进度请在 Orca 查看。\n会话：' + receipt.session_id
+      : unsure ? '发送结果未确认，请先在 Orca 核对会话，避免重复派工。' + (receipt.message || '')
+      : receipt?.message || blocked;
+    message.hidden = !message.textContent;
+  }
+
+  sendButton.addEventListener('click', async () => {
+    refreshOrca();
+    if (sendButton.disabled) return;
+    const ticket = selectedTicket;
+    const prompt = previewText.value;
+    sending = true;
+    launchStates.set(ticket, { status: 'pending', message: '正在匹配本机工作区并发送当前预览…' });
+    refreshOrca();
+    try {
+      const receipt = await hostCall('panel_send_orca', { ticket, prompt });
+      launchStates.set(ticket, receipt?.status ? receipt : { status: 'unknown' });
+    } catch (error) {
+      // A lost MCP reply does not imply that Orca rejected the launch.
+      launchStates.set(ticket, { status: 'unknown', message: error.message });
+    } finally {
+      sending = false;
+      refreshOrca();
+    }
+  });
+
+  function promptWarning(message) {
+    $('prompt-warning').textContent = message;
+    $('prompt-warning').hidden = !message;
+  }
+
+  async function savePrompts(templates, selected) {
+    if (saving) return false;
+    saving = true;
+    refreshOrca();
+    const controls = [picker, remember, $('prompt-edit'), $('prompt-new'), $('prompt-save'), $('prompt-delete'), $('prompt-cancel'), bodyInput, nameInput];
+    for (const control of controls) control.disabled = true;
+    try {
+      const response = await hostCall('panel_save_prompts', {
+        selected, templates, remember: remember.checked, revision: preferences.revision,
+      });
+      preferences = response.prompt_preferences;
+      promptWarning('');
+      if (editor.open) fillPicker(selected);
+      return true;
+    } catch (error) {
+      remember.checked = preferences.remember;
+      const message = '模板设置未保存。' + error.message;
+      promptWarning(message);
+      if (editor.open) $('prompt-editor-note').textContent = message;
+      return false;
+    } finally {
+      saving = false;
+      refreshOrca();
+      for (const control of controls) control.disabled = false;
+    }
+  }
+
+  picker.addEventListener('change', () => {
+    updatePrompt();
+    if (remember.checked) return savePrompts(preferences.templates, picker.value);
+  });
+  remember.addEventListener('change', () => savePrompts(preferences.templates, picker.value));
+  $('prompt-reset').addEventListener('click', updatePrompt);
+  previewText.addEventListener('input', () => {
+    $('prompt-copy').disabled = !previewText.value.trim();
+    refreshOrca();
+    $('prompt-status').textContent = '仅本次预览已修改，原模板不变。';
+  });
+  $('prompt-copy').addEventListener('click', () => {
+    if (!previewText.value.trim()) return;
+    // Keep the selection for keyboard copy when the embedded host blocks the command.
+    previewText.focus();
+    previewText.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch { /* Fall back to the selection. */ }
+    $('prompt-status').textContent = copied ? '已复制提示词。' : '已选中全部文字，请按 Ctrl+C 或 ⌘C 复制。';
+  });
+
+  function resetDeletion() {
+    deleting = false;
+    $('prompt-delete').textContent = '删除模板';
+    $('prompt-editor-note').textContent = '角色变量默认使用 Codex 规划和审查、Qoder 执行。其他分工可直接写入正文。';
+    $('prompt-editor-note').className = 'status-line';
+  }
+
+  function openEditor(template) {
+    editingId = template?.id.startsWith('custom-') ? template.id : '';
+    $('prompt-editor-title').textContent = editingId ? '编辑自定义模板' : template ? '另存为自定义模板' : '新建模板';
+    nameInput.value = editingId ? template.name : '';
+    bodyInput.value = template?.body || '';
+    $('prompt-delete').hidden = !editingId;
+    resetDeletion();
+    editor.showModal();
+    nameInput.focus();
+  }
+
+  for (const [key, label] of Object.entries(promptFields)) {
+    const button = el('button', 'btn small', label);
+    button.type = 'button';
+    button.title = '{{' + key + '}}';
+    button.addEventListener('click', () => {
+      if (saving) return;
+      bodyInput.setRangeText(button.title, bodyInput.selectionStart, bodyInput.selectionEnd, 'end');
+      bodyInput.focus();
+      resetDeletion();
+    });
+    $('prompt-variables').appendChild(button);
+  }
+  $('prompt-new').addEventListener('click', () => openEditor(null));
+  $('prompt-edit').addEventListener('click', () => openEditor(chosenTemplate()));
+  $('prompt-cancel').addEventListener('click', () => editor.close());
+  editor.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  for (const input of [bodyInput, nameInput]) input.addEventListener('input', resetDeletion);
+  $('prompt-delete').addEventListener('click', async () => {
+    if (!editingId) return;
+    if (!deleting) {
+      deleting = true;
+      $('prompt-editor-note').textContent = '再次点击确认删除此模板，已导入的需求不会改变。';
+      $('prompt-delete').textContent = '确认删除';
+      return;
+    }
+    if (await savePrompts(preferences.templates.filter(t => t.id !== editingId), 'general')) editor.close();
+  });
+  $('prompt-save').addEventListener('click', async () => {
+    const name = nameInput.value.trim();
+    const body = bodyInput.value;
+    const note = $('prompt-editor-note');
+    note.className = 'status-line error';
+    if (!name || !body.trim()) { note.textContent = '请填写模板名称和正文。'; return; }
+    if ([...builtInPrompts, ...preferences.templates].some(t => t.name.toLowerCase() === name.toLowerCase() && t.id !== editingId)) {
+      note.textContent = '模板名称已使用，请换一个名称。';
+      return;
+    }
+    const id = editingId || customId();
+    const entry = { id, name, body };
+    const templates = editingId ? preferences.templates.map(t => t.id === editingId ? entry : t) : [...preferences.templates, entry];
+    if (await savePrompts(templates, id)) editor.close();
+  });
+
   function addResultRow(label, value, { mono = false, error = false } = {}) {
     const row = el('div');
     if (label) {
@@ -1336,7 +1613,8 @@
     resultBox.appendChild(row);
   }
 
-  function showImportResult(payload) {
+  function showImportResult(payload, inputRoot) {
+    showPrompt(null);
     clear(resultBox);
     resultBox.hidden = false;
     const ok = payload?.ok === true;
@@ -1346,7 +1624,8 @@
     if (payload?.batch_dir) addResultRow('批次目录', payload.batch_dir, { mono: true });
     if (ok && payload?.work_package?.dir) {
       addResultRow('需求目录', payload.work_package.dir, { mono: true });
-      addResultRow('交给 AI 的提示词', `请读取“${payload.work_package.dir}”中的 README.md、修改说明.md、attachments 当前材料和已有 handoffs 工作交接，复核材料变化及当前源码，接着实现需求并验证。完成后追加真实进度和下一步，保留原始修改说明。`, { mono: true });
+      // Bind the prompt to the applied plan, never to editable form fields.
+      showPrompt({ ...payload.requirement, directory: payload.work_package.dir, orca_ticket: payload.work_package.orca_ticket }, payload.root, inputRoot);
     }
     const summary = payload?.summary || {};
     const counts = Object.entries(summary).filter(([, value]) => typeof value === 'number' && value > 0)
@@ -1402,6 +1681,7 @@
       return;
     }
     const previewId = state.preview.preview_id;
+    const inputRoot = state.root.trim();
     const epoch = state.epoch;
     const token = beginBusy();
     setStatus('正在导入…');
@@ -1417,7 +1697,7 @@
           refreshEntry(state.sources[index]);
         }
       }
-      showImportResult(payload);
+      showImportResult(payload, inputRoot);
       if (payload?.ok === true) {
         const summary = payload.summary || {};
         const skipped = (summary['skipped-same'] || 0) + (summary['skipped-existing'] || 0);
@@ -1447,6 +1727,8 @@
 
   function applyDirectory(root, { rememberRule = true } = {}) {
     if (!root) return;
+    showPrompt(null);
+    resultBox.hidden = true;
     clear($('requirement-results'));
     state.root = root;
     rootInput.value = root;
@@ -1463,6 +1745,8 @@
   }
 
   rootInput.addEventListener('input', () => {
+    showPrompt(null);
+    resultBox.hidden = true;
     state.root = rootInput.value;
     clear($('requirement-results'));
     recentSelect.value = '';
@@ -1760,7 +2044,14 @@
         const row = el('article', 'source-item');
         row.appendChild(el('strong', '', `${item.id || '未编号'} · ${item.title || '未填写标题'}`));
         row.appendChild(el('p', 'source-notes', item.directory));
-        row.appendChild(el('p', 'hint', `请读取“${item.directory}”中的 README.md、修改说明.md、attachments 当前材料和已有 handoffs 工作交接，复核材料变化及源码后继续处理；结束时追加进度和下一步。`));
+        const generate = el('button', 'btn small', '重新生成提示词');
+        generate.type = 'button';
+        generate.addEventListener('click', () => {
+          if (state.busy || searchedRoot !== state.root.trim()) return;
+          showPrompt(item, response.project_root || searchedRoot);
+          picker.focus();
+        });
+        row.appendChild(generate);
         if (item.warnings?.length) row.appendChild(el('p', 'source-notes error', item.warnings.join('；')));
         output.appendChild(row);
       }
@@ -1784,7 +2075,7 @@
       if (!isCurrent(token, epoch)) return;
       const payload = await hostCall('panel_import', { preview_id: preview.preview_id, conflict: 'skip' });
       if (!isCurrent(token, epoch)) return;
-      showImportResult(payload);
+      showImportResult(payload, request.root);
       setStatus(payload.ok ? '空白需求目录已创建，可自行放入材料；当前清单尚未导入。' : '需求目录创建失败。', !payload.ok);
       void saveSettings();
     } catch (error) {
@@ -1821,6 +2112,8 @@
       const data = await hostCall('panel_state');
       state.ready = true;
       applySettings(data);
+      preferences = data.prompt_preferences || preferences;
+      fillPicker(preferences.selected);
       applyProjectRule(findProject(rootInput.value));
       updateControls();
       setConnection('online', '已连接');
