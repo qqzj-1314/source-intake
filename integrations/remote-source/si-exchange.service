@@ -1,0 +1,35 @@
+[Unit]
+Description=Approved source snapshot exchange
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=si-exchange
+StateDirectoryMode=0700
+LoadCredential=roles.json:/opt/si-exchange/roles.json
+Environment=EXCHANGE_ROLES=%d/roles.json EXCHANGE_PORT=18794
+ExecStart=/usr/bin/python3 -IB /opt/si-exchange/relay.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+MemoryMax=256M
+MemorySwapMax=0
+LimitCORE=0
+CPUQuota=40%
+TasksMax=8
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,12 @@
 
 本项目以 [MIT License](LICENSE) 开源。独立 Skill 包同样附带许可证；预编译运行时的第三方许可见 [THIRD_PARTY_NOTICES](bin/THIRD_PARTY_NOTICES.md)。参与开发见 [贡献说明](CONTRIBUTING.md)。
 
+## 院内源码助手 1.2
+
+[下载 Windows 绿色版 ZIP](integrations/remote-source/院内源码助手-1.2-绿色版.zip) · [使用与绑定说明](integrations/remote-source/README.md)
+
+公开包不含设备绑定或数据库凭据。院内端可在本地读取和预览，接收需求清单或发布前需由管理员单独提供本机专属的 1.2 绑定文件。
+
 ## 安装
 
 通用 MCP / Claude Code / Qoder / Trae / WorkBuddy：下载完整发行包并解压，准备 Node.js 22.19+ 和 Python 3.10+，无需先安装 npm 依赖：

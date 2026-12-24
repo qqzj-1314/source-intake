@@ -678,6 +678,13 @@ def _load_source_spec(request: NormalizedRequest, index: int, spec: Any) -> Prep
     role_value = spec.get("role", SOURCE_ROLE)
     if role_value not in (SOURCE_ROLE, ATTACHMENT_ROLE):
         return _fatal_prepared(index, "来源 role 仅支持 source 或 attachment", explicit_filename, explicit_destination)
+    remote_utf8 = spec.get("remote_utf8", False)
+    if not isinstance(remote_utf8, bool):
+        return _fatal_prepared(index, "remote_utf8 必须是布尔值", explicit_filename, explicit_destination)
+    if remote_utf8 and role_value != SOURCE_ROLE:
+        return _fatal_prepared(index, "remote_utf8 仅支持远程源码路径，不支持附件", explicit_filename, explicit_destination)
+    if remote_utf8 and (path_value is None or path_value == ""):
+        return _fatal_prepared(index, "remote_utf8 仅支持路径来源，不支持粘贴文本", explicit_filename, explicit_destination)
     if role_value == ATTACHMENT_ROLE:
         return _load_attachment_spec(index, spec, explicit_filename, explicit_destination)
     has_path = path_value is not None and path_value != ""
@@ -712,6 +719,17 @@ def _load_source_spec(request: NormalizedRequest, index: int, spec: Any) -> Prep
         fence_filename = None
         fence_error = None
         extra_note = None
+        if remote_utf8:
+            if not bom and data.startswith((codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE, codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+                extra_note = "远程来源有 BOM 但正文解码失败，保留原始字节未转码，请核查原件"
+            elif (encoding in ("utf-16", "utf-32") and bom) or encoding == "gb18030":
+                source_encoding = encoding.upper()
+                imported_bytes = decoded.encode("utf-8")
+                encoding = "utf-8"
+                bom = False
+                extra_note = f"远程来源原编码 {source_encoding} 已转码为 UTF-8（无 BOM，保持原换行与正文），原始字节保留在原始快照"
+            elif encoding == "latin-1":
+                extra_note = "远程来源字节无法按 UTF-8 或 GB18030 完整解码，为避免损坏内容已保留原始字节未转码"
         source_kind = "path"
         source_path = str(path)
         source_label = path.name or str(path)

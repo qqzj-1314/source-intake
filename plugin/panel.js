@@ -24,6 +24,7 @@
     requirementOrigin: null, bosResults: [], bosSelected: -1, bosRevision: 0, bosBusy: false, bosApplyRevision: 0,
     bosMultiMode: false, linkedRequirements: [],
     sources: [], nextSourceId: 1, sessionId: randomId(), preview: null, previewBlocked: false, revision: 0,
+    remote: { manifest: null, selected: new Set() },
   };
   const rowRefs = new Map();
   const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -330,6 +331,7 @@
     bosQueryButton.textContent = state.bosBusy ? '重新查询 BOS' : '查询 BOS';
     bosCancelButton.hidden = !state.bosBusy;
     bosCancelButton.disabled = !state.ready;
+    updateRemoteSelectionUi();
     const hasSelection = selectedBosEntries().length > 0;
     const linkedControls = state.bosMultiMode || linkedMode();
     bosApplyButton.disabled = disabled || state.bosBusy || !hasSelection;
@@ -1034,6 +1036,7 @@
   }
 
   function sourceLabel(entry) {
+    if (entry.remoteName) return `远程拉取 · ${entry.remoteName}（${entry.remoteProject || '远程'} · 本机名：${entry.filename || basename(entry.path)}）`;
     if (entry.bosAuto) {
       const kind = entry.bosKind === 'snapshot' ? 'BOS 原始记录' : 'BOS 附件';
       const tag = entry.bosLinked ? `（需求 ${entry.bosRequirementId}）` : '';
@@ -1206,6 +1209,14 @@
     state.sources = [];
     rowRefs.clear();
     state.nextSourceId = 1;
+    state.remote.manifest = null;
+    state.remote.selected.clear();
+    $('remote-req-patterns').value = '';
+    setRemoteReqStatus('');
+    $('remote-search').value = '';
+    $('remote-match-input').value = '';
+    setRemoteStatus('');
+    renderRemoteFiles();
     pasteText.value = '';
     pasteFilename.value = '';
     pasteBox.hidden = true;
@@ -1238,6 +1249,7 @@
       spec.role = entry.role || 'source';
       if (entry.filename.trim()) spec.filename = entry.filename.trim();
       if (entry.destination.trim()) spec.destination = entry.destination.trim();
+      if (entry.kind === 'path' && (entry.remoteSession || entry.remoteName)) spec.remote_utf8 = true;
       if (linkedActive && entry.bosAuto && entry.bosRequirementId) spec.requirement_id = String(entry.bosRequirementId);
       return spec;
     });
@@ -1939,7 +1951,7 @@
     if (!images.length) return; // Leave ordinary text paste to the browser.
     event.preventDefault();
     if (!state.ready || state.busy && !processingImagePaste) { setStatus('当前操作尚未完成，请稍后重新粘贴图片。', true); return; }
-    if (images.length > 20 || state.sources.length + queuedImages + images.length > 200) { setStatus('一次最多粘贴 20 张图片，清单最多 200 项。', true); return; }
+    if (images.length > 20) { setStatus('一次最多粘贴 20 张图片。', true); return; }
     queuedImages += images.length;
     imagePasteQueue.push({ epoch: state.epoch, files: images });
     void processImagePastes();
@@ -2085,6 +2097,250 @@
     finally { endBusy(token); }
   });
 
+  function setRemoteStatus(text, error = false) {
+    const line = $('remote-status');
+    line.textContent = text || '';
+    line.className = `status-line${error ? ' error' : ''}`;
+  }
+
+  function formatRemoteSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
+  }
+
+  function formatRemoteExpiry(seconds) {
+    try { return new Date(seconds * 1000).toLocaleString('zh-CN', { hour12: false }); }
+    catch { return String(seconds); }
+  }
+
+  function remoteValidIds() {
+    return new Set((state.remote.manifest?.files || []).map(file => file.id));
+  }
+
+  function foreignRemoteSourceCount(session) {
+    return state.sources.filter(entry => entry.remoteSession && entry.remoteSession !== session).length;
+  }
+
+  function remoteBatchBlockReason(session, incomingCount) {
+    const foreignCount = foreignRemoteSourceCount(session);
+    if (foreignCount > 0) {
+      return `来源清单中仍有 ${foreignCount} 项其他批次的远程来源（会话不同），请先删除该批远程来源或完成导入后再拉取；不会删除手工来源。`;
+    }
+    if (incomingCount < 1) return '请先勾选或匹配要拉取的远程文件。';
+    return null;
+  }
+
+  function setRemoteReqStatus(text, error = false) {
+    const line = $('remote-req-status');
+    line.textContent = text || '';
+    line.className = `status-line${error ? ' error' : ''}`;
+  }
+
+  function filteredRemoteFiles() {
+    const files = state.remote.manifest?.files || [];
+    const query = $('remote-search').value.trim().toLowerCase();
+    if (!query) return files;
+    return files.filter(file => file.name.toLowerCase().includes(query));
+  }
+
+  function updateRemoteSelectionUi() {
+    const disabled = state.busy || !state.ready;
+    const manifest = state.remote.manifest;
+    const valid = remoteValidIds();
+    for (const id of [...state.remote.selected]) {
+      if (!valid.has(id)) state.remote.selected.delete(id);
+    }
+    const count = state.remote.selected.size;
+    $('remote-selected-count').textContent = `已选 ${count} 项`;
+    $('remote-pull').disabled = disabled || !manifest || count === 0;
+    $('remote-refresh').disabled = disabled;
+    $('remote-match').disabled = disabled || !manifest;
+    $('remote-select-filtered').disabled = disabled || !manifest;
+    $('remote-clear-selection').disabled = disabled || !manifest || count === 0;
+    $('remote-req-send').disabled = disabled;
+  }
+
+  function renderRemoteFiles() {
+    const container = $('remote-files');
+    const meta = $('remote-meta');
+    clear(container);
+    const manifest = state.remote.manifest;
+    meta.hidden = !manifest;
+    $('remote-controls').hidden = !manifest;
+    if (manifest) {
+      meta.textContent = `医院/项目：${manifest.project} ｜ 环境：${manifest.environment} ｜ 命名空间：${manifest.namespace} ｜ 有效期至：${formatRemoteExpiry(manifest.expires_at)}（共 ${manifest.files.length} 项）`;
+      const filtered = filteredRemoteFiles();
+      if (!filtered.length) container.appendChild(el('p', 'hint', manifest.files.length ? '没有符合当前搜索条件的远程文件。' : '当前远程清单为空。'));
+      for (const file of filtered) {
+        const row = el('label', 'source-item bos-result-select');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'remote-check';
+        checkbox.checked = state.remote.selected.has(file.id);
+        checkbox.setAttribute('data-remote-id', file.id);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) state.remote.selected.add(file.id);
+          else state.remote.selected.delete(file.id);
+          updateRemoteSelectionUi();
+        });
+        const textWrap = el('div');
+        textWrap.appendChild(el('div', 'source-name', file.name));
+        textWrap.appendChild(el('div', 'hint', `大小 ${formatRemoteSize(file.size)} · 本机文件名 ${file.filename}`));
+        row.append(checkbox, textWrap);
+        container.appendChild(row);
+      }
+    }
+    updateRemoteSelectionUi();
+  }
+
+  async function refreshRemoteStatus() {
+    try {
+      const info = await hostCall('panel_remote_status');
+      $('remote-config-hint').textContent = info?.message || (info?.configured ? '已找到本机远程拉取配置。' : '未配置远程拉取。');
+    } catch (error) {
+      $('remote-config-hint').textContent = `读取远程拉取配置状态失败：${error.message}`;
+    }
+  }
+
+  $('remote-refresh').addEventListener('click', async () => {
+    if (state.busy) return;
+    const epoch = state.epoch;
+    const token = beginBusy();
+    setRemoteStatus('正在获取远程清单…');
+    try {
+      const value = await hostCall('panel_remote_manifest', {});
+      if (!isCurrent(token, epoch)) return;
+      state.remote.manifest = null;
+      state.remote.selected.clear();
+      if (!value?.configured) {
+        renderRemoteFiles();
+        $('remote-config-hint').textContent = value?.message || '未配置远程拉取。';
+        setRemoteStatus('尚未配置远程拉取，请先按上方说明放置本机配置文件。');
+        return;
+      }
+      state.remote.manifest = value;
+      if (!$('remote-req-project').value.trim()) $('remote-req-project').value = value.project || '';
+      if (!$('remote-req-namespace').value.trim()) $('remote-req-namespace').value = value.namespace || '';
+      renderRemoteFiles();
+      const foreignCount = foreignRemoteSourceCount(value.session);
+      if (foreignCount > 0) {
+        setRemoteStatus(`已切换到新清单（医院/项目：${value.project}，${value.files.length} 项），但来源清单仍保留 ${foreignCount} 项其他批次的远程来源；请先删除该批远程来源或完成导入后再拉取，手工来源不会自动删除。`, true);
+      } else {
+        setRemoteStatus(`已获取远程清单（${value.files.length} 项），请搜索、多行匹配或勾选后拉取。`);
+      }
+    } catch (error) {
+      if (!isCurrent(token, epoch)) return;
+      state.remote.manifest = null;
+      state.remote.selected.clear();
+      renderRemoteFiles();
+      setRemoteStatus(`获取远程清单失败：${error.message}`, true);
+    } finally {
+      endBusy(token);
+    }
+  });
+
+  $('remote-search').addEventListener('input', () => renderRemoteFiles());
+  $('remote-match').addEventListener('click', () => {
+    if (state.busy || !state.remote.manifest) return;
+    const lines = [...new Set($('remote-match-input').value.split(/\r?\n/).map(line => line.trim().toLowerCase()).filter(Boolean))];
+    if (!lines.length) { setRemoteStatus('请输入多行匹配内容（每行一个名称或片段）。', true); return; }
+    const matched = state.remote.manifest.files.filter(file => lines.some(line => file.name.toLowerCase().includes(line)));
+    for (const file of matched) state.remote.selected.add(file.id);
+    renderRemoteFiles();
+    setRemoteStatus(`多行匹配命中 ${matched.length} 项，当前共选中 ${state.remote.selected.size} 项。`);
+  });
+  $('remote-select-filtered').addEventListener('click', () => {
+    if (state.busy || !state.remote.manifest) return;
+    for (const file of filteredRemoteFiles()) state.remote.selected.add(file.id);
+    renderRemoteFiles();
+    setRemoteStatus(`已勾选当前筛选结果，当前共选中 ${state.remote.selected.size} 项。`);
+  });
+  $('remote-clear-selection').addEventListener('click', () => {
+    state.remote.selected.clear();
+    renderRemoteFiles();
+    setRemoteStatus('已清空远程勾选。');
+  });
+
+  $('remote-pull').addEventListener('click', async () => {
+    const manifest = state.remote.manifest;
+    if (state.busy || !manifest) return;
+    const valid = remoteValidIds();
+    const ids = [...state.remote.selected].filter(id => valid.has(id));
+    if (!ids.length) { setRemoteStatus('请先勾选或匹配要拉取的远程文件。', true); return; }
+    const session = manifest.session;
+    const project = manifest.project;
+    const preBlock = remoteBatchBlockReason(session, ids.length);
+    if (preBlock) {
+      setRemoteStatus(preBlock, true);
+      setStatus(preBlock, true);
+      return;
+    }
+    const epoch = state.epoch;
+    const token = beginBusy();
+    setRemoteStatus(`正在拉取 ${ids.length} 个远程文件…`);
+    try {
+      const value = await hostCall('panel_remote_fetch', { session, ids });
+      if (!isCurrent(token, epoch)) return;
+      if (state.remote.manifest?.session !== session) {
+        throw new Error('拉取期间远程清单已切换，本批未加入来源清单。');
+      }
+      const items = Array.isArray(value?.items) ? value.items : [];
+      if (!items.length || items.length !== ids.length || items.some(item => !item?.path || !item?.filename)) {
+        throw new Error('远程返回文件数量或路径与所选不一致，整批未加入来源清单。');
+      }
+      const postBlock = remoteBatchBlockReason(session, items.length);
+      if (postBlock) throw new Error(`拉取后来源清单复核未通过，本批未加入：${postBlock}`);
+      for (const item of items) {
+        state.sources.push({
+          id: `src-${state.nextSourceId}`, number: state.nextSourceId++, kind: 'path',
+          path: item.path, role: 'source', text: '', filename: item.filename, destination: '',
+          preview: null, imageUrl: '', remoteName: item.name || item.filename,
+          remoteSession: session, remoteProject: project,
+        });
+      }
+      const added = items.length;
+      for (const id of ids) state.remote.selected.delete(id);
+      invalidatePreview('来源清单已变化，请重新预览。');
+      renderSources();
+      renderRemoteFiles();
+      setStatus(`已拉取 ${added} 个远程文件加入来源清单（原手动来源保留），请预览确认冲突与目录后再导入。`);
+      setRemoteStatus(`已成功拉取 ${added} 项并暂存到本机安全临时目录。`);
+    } catch (error) {
+      if (!isCurrent(token, epoch)) return;
+      setStatus(`远程拉取失败，整批未加入来源清单：${error.message}`, true);
+      setRemoteStatus(`远程拉取失败：${error.message}`, true);
+    } finally {
+      endBusy(token);
+    }
+  });
+
+  $('remote-req-send').addEventListener('click', async () => {
+    if (state.busy) return;
+    const project = $('remote-req-project').value.trim();
+    const namespace = $('remote-req-namespace').value.trim();
+    const patterns = [...new Set($('remote-req-patterns').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
+    if (!project || !namespace) { setRemoteReqStatus('请填写目标医院项目与命名空间。', true); return; }
+    if (!patterns.length) { setRemoteReqStatus('请填写至少一行源名称或前缀规则。', true); return; }
+    const epoch = state.epoch;
+    const token = beginBusy();
+    setRemoteReqStatus(`正在加密并发送 ${patterns.length} 行需求清单…`);
+    try {
+      const value = await hostCall('panel_remote_request', { project, namespace, patterns });
+      if (!isCurrent(token, epoch)) return;
+      if (!value?.sent) throw new Error(value?.message || '本机尚未配置远程读取配置，无法发送。');
+      const message = `已发送 ${value.count} 行名称到交换服务（有效期至 ${formatRemoteExpiry(value.expires_at)}）；请通知院内手动接收清单、预览后发布。`;
+      setRemoteReqStatus(message);
+      setStatus(message);
+    } catch (error) {
+      if (!isCurrent(token, epoch)) return;
+      setRemoteReqStatus(`发送需求清单失败：${error.message}`, true);
+      setStatus(`发送需求清单失败：${error.message}`, true);
+    } finally {
+      endBusy(token);
+    }
+  });
+
   async function main() {
     setConnection('', '连接中');
     setSummary('尚未预览。');
@@ -2118,6 +2374,7 @@
       updateControls();
       setConnection('online', '已连接');
       void refreshBosStatus();
+      void refreshRemoteStatus();
       const warnings = state.settings?.warnings || [];
       if (warnings.length) setStatus(warnings.join('；'));
       else setStatus('请选择项目目录并添加来源；预览不会写入文件。');

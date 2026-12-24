@@ -17,6 +17,7 @@ import { SettingsStore } from './settings.mjs';
 import { createOrcaTargets } from './orca-targets.mjs';
 import { bosQuerySchema, createBosClient, normalizeBosRequirement } from './bos-client.mjs';
 import { buildBosRawRecordSnapshot, collectBosMaterials, safeExtension } from './bos-materials.mjs';
+import { createRemoteReader } from './remote-reader.mjs';
 
 export const PANEL_URI = 'ui://source-intake/panel/v1';
 export const mimeType = 'text/html;profile=mcp-app';
@@ -53,17 +54,18 @@ function sanitizeNote(value) {
   return typeof value === 'string' && value.trim() ? value.trim().slice(0, 500) : undefined;
 }
 
-function sanitizePaths(value, limit = 200) {
+function sanitizePaths(value) {
   return Array.isArray(value)
-    ? value.filter(item => typeof item === 'string' && item.trim()).slice(0, limit).map(item => item.trim())
+    ? value.filter(item => typeof item === 'string' && item.trim()).map(item => item.trim())
     : [];
 }
 
 export async function createServer({
-  python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos, bosMaterials,
+  python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos, bosMaterials, remote,
   orcaLauncher = async input => (await import('./orca-launch.mjs')).launchOrca(input),
 } = {}) {
   const orca = createOrcaTargets(orcaLauncher);
+  const remoteReader = createRemoteReader({ ...(remote || {}), ...(now ? { now } : {}) });
   const bosClient = bos || createBosClient();
   const bosMaterialOptions = { ...(bosMaterials || {}) };
   const pythonPath = python || await detectPython();
@@ -182,11 +184,12 @@ export async function createServer({
   const close = server.close.bind(server);
   server.close = async () => {
     await close();
-    await Promise.all([cleanupScreenshots(), cleanupBosMaterials(), bosClient.close()]);
+    await Promise.all([cleanupScreenshots(), cleanupBosMaterials(), remoteReader.close(), bosClient.close()]);
   };
   server.server.onclose = () => {
     void cleanupScreenshots();
     void cleanupBosMaterials();
+    void remoteReader.close();
     void bosClient.close();
   };
 
@@ -366,6 +369,57 @@ export async function createServer({
     finally {
       if (pendingCollections.get(key) === input) pendingCollections.delete(key);
     }
+  });
+
+  server.registerTool('panel_remote_status', {
+    title: '读取远程拉取配置状态',
+    description: '只读检查本机 ~/.source-intake/remote-reader.json 是否已配置，返回说明与配置路径；不联网、不返回凭据或密钥。App-only；模型不可见。',
+    inputSchema: z.object({}).strict(),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async () => {
+    try { return result(await remoteReader.status()); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_manifest', {
+    title: '获取远程源码清单',
+    description: '从固定远程交换服务拉取并解密当前清单（AES-256-GCM + AAD），校验会话、有效期、字段长度、文件类型与数量/体积上限。凭据仅从本机配置文件读取。App-only；模型不可见。',
+    inputSchema: z.object({}).strict(),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async (_input, extra) => {
+    try { return result(await remoteReader.fetchManifest({ signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_fetch', {
+    title: '批量拉取所选远程源码',
+    description: '仅从当前已验证清单会话中拉取指定文件，校验密文长度、AES-256-GCM 认证标签、SHA-256 与原始大小后写入安全 basename 的隔离临时目录；任一项失败整批不返回并清理临时文件。App-only；模型不可见。',
+    inputSchema: z.object({
+      session: z.string().regex(/^[0-9a-f]{32}$/),
+      ids: z.array(z.string().regex(/^[0-9a-f]{32}$/)).min(1),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ session, ids }, extra) => {
+    try { return result(await remoteReader.fetchFiles({ session, ids }, { signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_request', {
+    title: '发送需求清单给院内',
+    description: '仅在用户显式点击发送时调用：把目标医院项目、命名空间及源名称/限定 Web 目录前缀规则按 AES-256-GCM 加密后 PUT 到 /request/{expiresAt}（expiresAt=当前 Unix 秒+900）。只发送名称，不含源码或命令；需院内手动接收清单、预览后发布。App-only；模型不可见。',
+    inputSchema: z.object({
+      project: z.string().min(1).max(100),
+      namespace: z.string().min(1).max(100),
+      patterns: z.array(z.string().min(1).max(500)).min(1),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ project, namespace, patterns }, extra) => {
+    try { return result(await remoteReader.sendRequest({ project, namespace, patterns }, { signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
   });
 
   server.registerTool('panel_choose_directory', {

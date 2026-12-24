@@ -261,6 +261,43 @@
           <button id="paste-code" class="btn" type="button">粘贴代码 / 图片</button>
           <span id="source-count" class="hint">0 项</span>
         </div>
+        <div id="remote-box" class="bos-query" style="margin-top:12px">
+          <div class="toolbar" style="margin-top:0"><span class="badge">远程拉取</span><span id="remote-config-hint" class="hint">正在读取本机远程拉取配置…</span></div>
+          <p class="field-help" style="margin-top:8px">从已授权医院端拉取获批的 .cls / .csp / .js / .css 文件；凭据只从本机配置文件读取，不在面板显示。拉取后仍按现有规则预览、处理冲突再导入。</p>
+          <div class="toolbar">
+            <button id="remote-refresh" class="btn small" type="button">获取远程清单</button>
+            <button id="remote-pull" class="btn small primary" type="button" disabled>拉取所选文件</button>
+            <span id="remote-selected-count" class="hint">已选 0 项</span>
+          </div>
+          <p id="remote-status" class="status-line" role="status" aria-live="polite"></p>
+          <div id="remote-meta" class="summary" hidden></div>
+          <div id="remote-controls" hidden>
+            <div class="grid two" style="margin-top:10px">
+              <label class="field" for="remote-search"><span class="field-label">按名称搜索</span><input id="remote-search" type="text" maxlength="500" autocomplete="off" placeholder="输入文件名或路径片段筛选"></label>
+              <label class="field" for="remote-match-input"><span class="field-label">多行匹配（每行一个名称或片段）</span><textarea id="remote-match-input" rows="2" maxlength="10000" spellcheck="false" placeholder="例如 web.Demo.cls&#10;/csp/his/"></textarea></label>
+            </div>
+            <div class="toolbar">
+              <button id="remote-match" class="btn small" type="button">匹配并勾选</button>
+              <button id="remote-select-filtered" class="btn small" type="button">勾选当前筛选</button>
+              <button id="remote-clear-selection" class="btn small" type="button">清空勾选</button>
+            </div>
+            <div id="remote-files" class="sources"></div>
+          </div>
+          <details id="remote-request-box" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--rule)">
+            <summary style="cursor:pointer;color:var(--muted-strong);font-size:13px">发送需求清单给院内（手动接收，按需展开）</summary>
+            <p class="field-help" style="margin-top:8px">只发送名称或限定 Web 目录的前缀规则（如 imedical/web/csp/dhcem*），不含源码或命令。院内需手动接收清单、预览后发布；服务端同一时刻仅保留一份请求，发送新请求会替换旧请求。</p>
+            <div class="grid two" style="margin-top:10px">
+              <label class="field" for="remote-req-project"><span class="field-label">目标医院项目（必填）</span><input id="remote-req-project" type="text" maxlength="100" autocomplete="off"></label>
+              <label class="field" for="remote-req-namespace"><span class="field-label">目标命名空间（必填）</span><input id="remote-req-namespace" type="text" maxlength="100" autocomplete="off" placeholder="例如 HIS 或 DHC-APP"></label>
+            </div>
+            <label class="field" for="remote-req-patterns" style="margin-top:10px"><span class="field-label">源名称（每行一个：精确 .cls .csp .js .css 或目录内前缀*）</span><textarea id="remote-req-patterns" rows="4" maxlength="60000" spellcheck="false" placeholder="web.Demo.cls&#10;/csp/his/test.csp&#10;imedical/web/csp/dhcem*"></textarea></label>
+            <div class="toolbar">
+              <button id="remote-req-send" class="btn small primary" type="button">发送需求清单</button>
+              <span class="hint">有效期 15 分钟，仅发名称</span>
+            </div>
+            <p id="remote-req-status" class="status-line" role="status" aria-live="polite"></p>
+          </details>
+        </div>
         <div id="paste-box" class="paste-box" hidden>
           <div class="grid two">
             <label class="field" for="paste-filename"><span class="field-label">文件名（可选）</span><input id="paste-filename" type="text" spellcheck="false" autocomplete="off" placeholder="例如 demo.js"></label>

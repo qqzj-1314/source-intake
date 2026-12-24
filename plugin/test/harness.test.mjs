@@ -32,6 +32,18 @@ test('local panel harness embeds the real panel, injects native demo data and co
   const denied = await fetch(new URL('/rpc', harness.url), { method: 'POST', body: '{}' });
   assert.equal(denied.status, 403);
 
+  for (const name of ['panel_remote_status', 'panel_remote_manifest', 'panel_remote_fetch', 'panel_remote_request']) {
+    const remoteDenied = await fetch(new URL('/rpc', harness.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-source-intake-harness': harness.token },
+      body: JSON.stringify({ name, arguments: {} }),
+    });
+    const body = await remoteDenied.json();
+    assert.equal(remoteDenied.status, 400, name);
+    assert.equal(body.ok, false, name);
+    assert.match(body.error, /不可用/, name);
+  }
+
   const state = await rpc('panel_state');
   assert.ok(Array.isArray(state.settings.recent_roots));
   assert.deepEqual(await rpc('panel_bos_status'), { configured: true, connected: false });

@@ -36823,7 +36823,8 @@ var sourceSchema = external_exports.object({
   path: external_exports.string().trim().min(1).max(4096).optional(),
   text: external_exports.string().max(4e6).optional(),
   filename: external_exports.string().trim().max(255).optional(),
-  destination: external_exports.string().trim().max(2048).optional()
+  destination: external_exports.string().trim().max(2048).optional(),
+  remote_utf8: external_exports.boolean().optional()
 }).strict();
 var routesSchema = external_exports.object({
   csp: external_exports.string().max(512).optional(),
@@ -36857,7 +36858,7 @@ var previewSchema = external_exports.object({
   routes: routesSchema.optional(),
   cls_layout: external_exports.enum(["package", "fullname"]).default("package"),
   requirement: requirementSchema.optional(),
-  sources: external_exports.array(sourceSchema).max(200),
+  sources: external_exports.array(sourceSchema),
   work_package: external_exports.boolean().default(false)
 }).strict();
 var importSchema = external_exports.object({
@@ -36887,6 +36888,10 @@ function buildRequest(input2) {
     else spec.text = source.text;
     if (source.filename?.trim()) spec.filename = source.filename.trim();
     if (source.destination?.trim()) spec.destination = source.destination.trim();
+    if (source.remote_utf8) {
+      if (!source.path || source.role === "attachment") throw new EngineError("remote_utf8 仅支持远程源码路径来源。");
+      spec.remote_utf8 = true;
+    }
     return spec;
   });
   return {

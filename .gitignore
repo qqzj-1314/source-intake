@@ -24,3 +24,20 @@
 **/panel-settings.json
 **/.env
 **/.env.*
+
+# Local site operations, publisher credentials and hospital profiles
+/integrations/remote-source/deploy.py
+/integrations/remote-source/install.sh
+/integrations/remote-source/upgrade-v12.py
+/integrations/remote-source/issue.py
+/integrations/remote-source/simulate-live-request.py
+/integrations/remote-source/*.json
+/integrations/remote-source/*.tmp
+/integrations/remote-source/*.zip
+!/integrations/remote-source/院内源码助手-1.2-绿色版.zip
+**/*.sib
+**/发布口令.txt
+**/remote-reader.json
+**/exchange-keys/
+**/院内连接.json
+**/导出模板.json

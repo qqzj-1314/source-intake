@@ -9,6 +9,7 @@ const sourceSchema = z.object({
   text: z.string().max(4_000_000).optional(),
   filename: z.string().trim().max(255).optional(),
   destination: z.string().trim().max(2048).optional(),
+  remote_utf8: z.boolean().optional(),
 }).strict();
 
 const routesSchema = z.object({
@@ -45,7 +46,7 @@ export const previewSchema = z.object({
   routes: routesSchema.optional(),
   cls_layout: z.enum(['package', 'fullname']).default('package'),
   requirement: requirementSchema.optional(),
-  sources: z.array(sourceSchema).max(200),
+  sources: z.array(sourceSchema),
   work_package: z.boolean().default(false),
 }).strict();
 
@@ -78,6 +79,10 @@ export function buildRequest(input) {
     else spec.text = source.text;
     if (source.filename?.trim()) spec.filename = source.filename.trim();
     if (source.destination?.trim()) spec.destination = source.destination.trim();
+    if (source.remote_utf8) {
+      if (!source.path || source.role === 'attachment') throw new EngineError('remote_utf8 仅支持远程源码路径来源。');
+      spec.remote_utf8 = true;
+    }
     return spec;
   });
   return {

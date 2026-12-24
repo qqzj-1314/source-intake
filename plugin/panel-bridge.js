@@ -66,7 +66,7 @@
     },
     async call(name, args = {}) {
       await ready;
-      const timeoutMs = name === 'panel_bos_query' ? 40000 : name === 'panel_bos_status' ? 10000 : name === 'panel_bos_collect' ? 300000 : 180000;
+      const timeoutMs = name === 'panel_bos_query' ? 40000 : name === 'panel_bos_status' ? 10000 : name === 'panel_bos_collect' || name === 'panel_remote_fetch' ? 300000 : 180000;
       const response = await call('tools/call', { name, arguments: args }, timeoutMs);
       if (response?.isError) throw new Error(response.content?.[0]?.text ?? '面板请求失败');
       if (response?.structuredContent) return response.structuredContent;

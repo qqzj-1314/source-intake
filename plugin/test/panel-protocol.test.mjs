@@ -7,7 +7,8 @@ import { fixture, createNative, previewArgs, readJson, writeLegacySettings } fro
 
 const APP_ONLY = ['panel_state', 'panel_choose_directory', 'panel_choose_files', 'panel_clipboard',
   'panel_preview', 'panel_import', 'panel_save_settings', 'panel_save_prompts', 'panel_screenshot', 'panel_list_requirements',
-  'panel_add_image', 'panel_image_preview', 'panel_bos_status', 'panel_bos_query', 'panel_bos_collect', 'panel_send_orca'];
+  'panel_add_image', 'panel_image_preview', 'panel_bos_status', 'panel_bos_query', 'panel_bos_collect', 'panel_send_orca',
+  'panel_remote_status', 'panel_remote_manifest', 'panel_remote_fetch', 'panel_remote_request'];
 
 test('real MCP initialize/tools/resources expose the panel resource and app-only tools', async t => {
   const { client, call } = await fixture(t);
@@ -51,7 +52,11 @@ test('real MCP initialize/tools/resources expose the panel resource and app-only
     'bos-query', 'bos-cancel', 'bos-results', 'bos-apply', 'bos-append', 'bos-query-status', 'bos-connection', 'requirement-source', 'switch-manual',
     'bos-linked', 'bos-linked-count', 'bos-linked-list',
     'clear-panel', 'bos-material-status', 'prompt-template', 'prompt-new', 'prompt-preview',
-    'prompt-editor', 'prompt-copy', 'prompt-remember', 'prompt-save', 'prompt-delete', 'orca-send', 'orca-status']) {
+    'prompt-editor', 'prompt-copy', 'prompt-remember', 'prompt-save', 'prompt-delete', 'orca-send', 'orca-status',
+    'remote-box', 'remote-config-hint', 'remote-refresh', 'remote-pull', 'remote-selected-count', 'remote-status',
+    'remote-meta', 'remote-controls', 'remote-search', 'remote-match-input', 'remote-match', 'remote-select-filtered',
+    'remote-clear-selection', 'remote-files', 'remote-request-box', 'remote-req-project', 'remote-req-namespace',
+    'remote-req-patterns', 'remote-req-send', 'remote-req-status']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   assert.match(html, /默认跳过/);
