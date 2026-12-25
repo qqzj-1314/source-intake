@@ -68,11 +68,13 @@ npm --prefix plugin ci --ignore-scripts
 npm run dev          # 开发模式（HMR）
 npm run build        # 构建主进程、preload 与 React 渲染层到 out/
 npm test             # 桌面端测试（tests/desktop/）
-npm run package      # 免安装目录打包到 release/win-unpacked/
+npm run build:engine # 用 PyInstaller 构建 4 个 Python 内核 exe 到 build/engine-bin/（按哈希复用缓存）
+npm run package      # 免安装目录打包到 release/win-unpacked/（自动先执行 build:engine）
 npm run dist         # NSIS 安装包与 ZIP 打包
 ```
 
-- 打包后通过 `extraResources` 携带 `plugin/`（含生产依赖）与 `skill/`，无需用户预装 Node.js，但仍需本机 Python 3.10+（可通过 `SOURCE_INTAKE_PYTHON` 指定解释器）；后续可将 Python 内核改为随包内嵌运行时。
+- 桌面版通过随包的 PyInstaller 单文件可执行文件（`source_intake`、`requirement_context`、`requirement_index`、`requirement_handoff`）直接运行内核，**最终用户无需安装 Node.js 或 Python**。构建脚本在 `build/pyinstaller-venv` 独立虚拟环境中安装 PyInstaller，不修改全局 Python 包。
+- 缺少任一随包可执行文件时自动回退到 `python script.py`（需本机 Python 3.10+，可用 `SOURCE_INTAKE_PYTHON` 指定解释器）。`plugin/engine.mjs` 通过 `SOURCE_INTAKE_ENGINE_BIN_DIR` 定位随包可执行文件目录，默认不设置，不影响原 MCP / Skill 入口。
 - 桌面窗口由 React 外壳 + 沙箱 iframe 承载现有面板（自定义协议 `si-panel://` 与哈希 CSP），面板工具调用经 `contextBridge` IPC 直连主进程内的 MCP Server（仅放行 `panel_*` app-only 工具）。后续可在 `src/renderer/` 中按功能块逐步替换为纯 React 页面。
 - 若 Electron 二进制从 GitHub 下载失败，可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，或在本机打包时使用 `npx electron-builder --dir --config.electronDist=node_modules/electron/dist`。
 

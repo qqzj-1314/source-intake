@@ -25,7 +25,11 @@ const desktopPaths = resolveDesktopPaths({
 function getBackend(): Promise<DesktopBackend> {
   if (!backendPromise) {
     const native = createElectronNativeBridge(() => mainWindow);
-    backendPromise = startDesktopBackend({ pluginDir: desktopPaths.pluginDir, native })
+    backendPromise = startDesktopBackend({
+      pluginDir: desktopPaths.pluginDir,
+      engineBinDir: desktopPaths.engineBinDir,
+      native,
+    })
       .then(backend => {
         lastBackendError = null;
         return backend;

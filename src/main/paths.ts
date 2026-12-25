@@ -12,5 +12,6 @@ export function resolveDesktopPaths({ isPackaged, appPath, resourcesPath }: Desk
     assetRoot,
     pluginDir: join(assetRoot, 'plugin'),
     skillDir: join(assetRoot, 'skill'),
+    engineBinDir: isPackaged ? join(assetRoot, 'engine-bin') : join(appPath, 'build', 'engine-bin'),
   };
 }

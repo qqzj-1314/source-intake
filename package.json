@@ -12,8 +12,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "test:plugin": "npm --prefix plugin test",
-    "package": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder"
+    "build:engine": "node scripts/build-engine-bin.mjs",
+    "package": "npm run build:engine && npm run build && electron-builder --dir",
+    "dist": "npm run build:engine && npm run build && electron-builder"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",

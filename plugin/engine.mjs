@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -43,7 +44,19 @@ function tail(text, limit = 1200) {
   return value.length > limit ? value.slice(-limit) : value;
 }
 
+const EXE_SUFFIX = process.platform === 'win32' ? '.exe' : '';
+
+export function resolveCliCommand({ python, script, args, binDir = process.env.SOURCE_INTAKE_ENGINE_BIN_DIR }) {
+  if (script.toLowerCase().endsWith('.exe')) return { command: script, argv: args };
+  if (binDir) {
+    const candidate = join(binDir, basename(script, '.py') + EXE_SUFFIX);
+    if (existsSync(candidate)) return { command: candidate, argv: args };
+  }
+  return { command: python, argv: [script, ...args] };
+}
+
 async function runCli({ python, engine, args, timeoutMs }) {
+  const { command, argv } = resolveCliCommand({ python, script: engine, args });
   const options = {
     windowsHide: true,
     shell: false,
@@ -57,7 +70,7 @@ async function runCli({ python, engine, args, timeoutMs }) {
   let stderr;
   let exitCode = 0;
   try {
-    ({ stdout, stderr } = await run(python, [engine, ...args], options));
+    ({ stdout, stderr } = await run(command, argv, options));
   } catch (error) {
     if (error.killed || error.signal) {
       throw new EngineError('源码导入内核执行超时，导入状态可能不完整，请检查批次记录后重新预览。', { type: 'EngineTimeoutError' });

@@ -21,6 +21,8 @@ extraResources:
       - "!@esbuild/**"
   - from: skill
     to: source-intake/skill
+  - from: build/engine-bin
+    to: source-intake/engine-bin
 win:
   target:
     - nsis

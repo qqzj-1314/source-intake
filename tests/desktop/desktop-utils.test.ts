@@ -11,11 +11,13 @@ describe('resolveDesktopPaths', () => {
     const paths = resolveDesktopPaths({ isPackaged: false, appPath: '/repo', resourcesPath: '/res' });
     expect(paths.pluginDir).toBe(join('/repo', 'plugin'));
     expect(paths.skillDir).toBe(join('/repo', 'skill'));
+    expect(paths.engineBinDir).toBe(join('/repo', 'build', 'engine-bin'));
   });
 
   it('uses resourcesPath/source-intake when packaged', () => {
     const paths = resolveDesktopPaths({ isPackaged: true, appPath: '/app.asar', resourcesPath: '/res' });
     expect(paths.pluginDir).toBe(join('/res', 'source-intake', 'plugin'));
+    expect(paths.engineBinDir).toBe(join('/res', 'source-intake', 'engine-bin'));
   });
 });
 

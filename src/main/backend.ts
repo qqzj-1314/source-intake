@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -44,6 +45,7 @@ export interface DesktopBackendOptions {
   native: NativeBridge;
   python?: string;
   settingsDir?: string;
+  engineBinDir?: string;
 }
 
 export interface DesktopBackend {
@@ -61,13 +63,41 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
     import(/* @vite-ignore */ engineUrl) as Promise<EngineModule>,
   ]);
 
-  const pythonPath = options.python || await engineModule.detectPython();
-  const server = await serverModule.createServer({
-    python: pythonPath,
-    native: options.native,
-    ...(options.settingsDir ? { settingsDir: options.settingsDir } : {}),
-    serverName: 'source_intake_desktop',
-  });
+  const exeSuffix = process.platform === 'win32' ? '.exe' : '';
+  const requiredExes = ['source_intake', 'requirement_context', 'requirement_index', 'requirement_handoff']
+    .map(name => name + exeSuffix);
+  const binDir = options.engineBinDir;
+  const hasBundledExes = Boolean(
+    binDir && requiredExes.every(name => existsSync(join(binDir, name))),
+  );
+  const previousBinDir = process.env.SOURCE_INTAKE_ENGINE_BIN_DIR;
+  if (hasBundledExes) process.env.SOURCE_INTAKE_ENGINE_BIN_DIR = binDir!;
+  else delete process.env.SOURCE_INTAKE_ENGINE_BIN_DIR;
+
+  let pythonPath = options.python || '';
+  if (!pythonPath) {
+    try {
+      pythonPath = await engineModule.detectPython();
+    } catch (error) {
+      if (!hasBundledExes) throw error;
+      // Python is optional when all engine CLIs run from bundled executables; native bridge is Electron's.
+      pythonPath = join(options.engineBinDir!, 'unused-python-fallback');
+    }
+  }
+
+  let server: McpServerHandle;
+  try {
+    server = await serverModule.createServer({
+      python: pythonPath,
+      native: options.native,
+      ...(options.settingsDir ? { settingsDir: options.settingsDir } : {}),
+      serverName: 'source_intake_desktop',
+    });
+  } catch (error) {
+    if (previousBinDir === undefined) delete process.env.SOURCE_INTAKE_ENGINE_BIN_DIR;
+    else process.env.SOURCE_INTAKE_ENGINE_BIN_DIR = previousBinDir;
+    throw error;
+  }
   const client = new Client({ name: 'source-intake-desktop', version: '1.0.0' });
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
 
@@ -110,6 +140,8 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
     pythonPath: () => pythonPath,
     close() {
       return (closing ??= (async () => {
+        if (previousBinDir === undefined) delete process.env.SOURCE_INTAKE_ENGINE_BIN_DIR;
+        else process.env.SOURCE_INTAKE_ENGINE_BIN_DIR = previousBinDir;
         await server.close().catch(() => {});
         await client.close().catch(() => {});
       })());

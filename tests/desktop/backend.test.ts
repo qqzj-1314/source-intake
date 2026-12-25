@@ -1,6 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startDesktopBackend, type DesktopBackend, type NativeBridge } from '../../src/main/backend';
 
@@ -54,4 +58,62 @@ describe('startDesktopBackend', () => {
     expect(html).toContain('<script type="module">');
     expect(html).not.toContain('<script src=');
   }, 30_000);
+
+  const engineBinDir = resolve(process.cwd(), 'build/engine-bin');
+  const exeSuffix = process.platform === 'win32' ? '.exe' : '';
+  const bundledReady = ['source_intake', 'requirement_index', 'requirement_handoff']
+    .every(name => existsSync(join(engineBinDir, name + exeSuffix)));
+
+  it.runIf(bundledReady)('runs preview, import, index and context through bundled exes with an invalid Python path', async () => {
+    settingsDir = await mkdtemp(join(tmpdir(), 'si-desktop-bundled-'));
+    const workRoot = join(settingsDir, 'workspace');
+    const projectRoot = join(workRoot, 'project');
+    const sourceFile = join(workRoot, 'demo.js');
+    await mkdir(workRoot, { recursive: true });
+    await writeFile(sourceFile, 'var bundled = 1;\n');
+
+    backend = await startDesktopBackend({
+      pluginDir,
+      settingsDir: join(settingsDir, 'prefs'),
+      engineBinDir,
+      python: join(settingsDir, 'nonexistent-python-must-not-run'),
+      native: fakeNative(),
+    });
+
+    const preview = await backend.callTool('panel_preview', {
+      session_id: randomUUID(),
+      root: projectRoot,
+      project_name: '打包内核测试',
+      profile: 'hisui',
+      routes: { csp: 'frontend/csp', js: 'frontend/scripts/dhcnewpro/dhcemc', css: 'frontend/scripts/dhcnewpro/dhcemc/css', cls: 'backend' },
+      cls_layout: 'package',
+      work_package: true,
+      requirement: { id: 'BUNDLED-1', title: '免Python导入', description: 'bundled exes only', url: '' },
+      sources: [{ path: sourceFile }],
+    }) as { isError?: boolean; structuredContent?: { preview_id: string } };
+    expect(preview.isError, JSON.stringify(preview)).not.toBe(true);
+
+    const imported = await backend.callTool('panel_import', {
+      preview_id: preview.structuredContent!.preview_id,
+      conflict: 'skip',
+    }) as { isError?: boolean; structuredContent?: { ok?: boolean } };
+    expect(imported.isError, JSON.stringify(imported)).not.toBe(true);
+    expect(imported.structuredContent?.ok).toBe(true);
+    expect(existsSync(join(projectRoot, 'frontend/scripts/dhcnewpro/dhcemc/demo.js'))).toBe(true);
+
+    const listed = await backend.callTool('panel_list_requirements', { root: projectRoot, query: '' }) as {
+      isError?: boolean;
+      structuredContent?: { items?: Array<{ directory: string }> };
+    };
+    expect(listed.isError).not.toBe(true);
+    const dir = listed.structuredContent?.items?.[0]?.directory;
+    expect(dir).toBeTruthy();
+
+    const engine = await import('../../plugin/engine.mjs');
+    const context = await engine.readRequirementContext({ python: 'nonexistent-python', directory: dir }) as { ok?: boolean };
+    expect(context.ok).not.toBe(false);
+
+    const { stdout } = await promisify(execFile)(join(engineBinDir, 'requirement_handoff' + exeSuffix), ['read', '--directory', dir!], { encoding: 'utf8' });
+    expect(JSON.parse(stdout).ok).toBe(true);
+  }, 90_000);
 });
