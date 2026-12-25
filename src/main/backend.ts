@@ -32,7 +32,6 @@ interface ToolDescriptor {
 
 interface ServerModule {
   createServer(options: Record<string, unknown>): Promise<McpServerHandle>;
-  panelHtml(): Promise<string>;
   PANEL_URI: string;
 }
 
@@ -45,12 +44,12 @@ export interface DesktopBackendOptions {
   native: NativeBridge;
   python?: string;
   settingsDir?: string;
+  remoteConfigPath?: string;
   engineBinDir?: string;
 }
 
 export interface DesktopBackend {
   callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
-  panelHtml(): Promise<string>;
   pythonPath(): string;
   close(): Promise<void>;
 }
@@ -91,6 +90,7 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
       python: pythonPath,
       native: options.native,
       ...(options.settingsDir ? { settingsDir: options.settingsDir } : {}),
+      ...(options.remoteConfigPath ? { remote: { configPath: options.remoteConfigPath } } : {}),
       serverName: 'source_intake_desktop',
     });
   } catch (error) {
@@ -136,7 +136,6 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
       saves = task.catch(() => {});
       return task;
     },
-    panelHtml: () => serverModule.panelHtml(),
     pythonPath: () => pythonPath,
     close() {
       return (closing ??= (async () => {

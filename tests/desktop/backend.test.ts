@@ -54,17 +54,18 @@ describe('startDesktopBackend', () => {
     await expect(backend.callTool('open_panel', {})).rejects.toThrow('该工具不属于面板');
     await expect(backend.callTool('panel_nonexistent', {})).rejects.toThrow('该工具不属于面板');
 
-    const html = await backend.panelHtml();
-    expect(html).toContain('<script type="module">');
-    expect(html).not.toContain('<script src=');
   }, 30_000);
 
   const engineBinDir = resolve(process.cwd(), 'build/engine-bin');
   const exeSuffix = process.platform === 'win32' ? '.exe' : '';
-  const bundledReady = ['source_intake', 'requirement_index', 'requirement_handoff']
+  const bundledReady = ['source_intake', 'requirement_context', 'requirement_index', 'requirement_handoff']
     .every(name => existsSync(join(engineBinDir, name + exeSuffix)));
 
-  it.runIf(bundledReady)('runs preview, import, index and context through bundled exes with an invalid Python path', async () => {
+  it('has all four bundled engine exes built so Python-free tests never silently skip', () => {
+    expect(bundledReady).toBe(true);
+  });
+
+  it('runs preview, import, index and context through bundled exes with an invalid Python path', async () => {
     settingsDir = await mkdtemp(join(tmpdir(), 'si-desktop-bundled-'));
     const workRoot = join(settingsDir, 'workspace');
     const projectRoot = join(workRoot, 'project');

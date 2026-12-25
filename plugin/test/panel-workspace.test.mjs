@@ -820,3 +820,62 @@ test('expired manifest and cleaned staged files show explicit refresh or re-pull
   await waitFor(() => /获取远程清单.*重拉|重拉.*获取远程清单/.test(ws.elements.get('remote-status').textContent), 'expired pull prompts manifest refresh before retry');
   assert.equal(ws.elements.get('source-count').textContent, '1 项', 'expired pull never adds partial sources');
 });
+
+
+test('plugin panel A→B→A draft keeps its own baseProjectRevision and never overwrites another window update to A', async t => {
+  const settingsDir = await mkdtemp(join(tmpdir(), 'ws-draft-base-'));
+  t.after(() => rm(settingsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const seed = new SettingsStore({ dir: settingsDir });
+  const rootA = join(settingsDir, 'projA');
+  const rootB = join(settingsDir, 'projB');
+  await seed.saveProject({ root: rootB, project_name: 'B-orig', profile: 'hisui', routes: { js: 'b/orig' } });
+  await seed.saveProject({ root: rootA, project_name: 'A-orig', profile: 'hisui', routes: { js: 'a/orig' } });
+  const otherStore = new SettingsStore({ dir: settingsDir });
+
+  const ws = await createWorkspace(t, {
+    serverOptions: { settingsDir },
+    intercept: async ({ name, args, invoke }) => {
+      if (name === 'panel_preview') {
+        return { preview_id: '00000000-0000-4000-8000-000000000001', expires_at: '2099-01-01T00:00:00Z', plan: { root_exists: true, summary: { total: 1, ready: 1 }, items: [{ status: 'ready' }] } };
+      }
+      return invoke();
+    },
+  });
+  await ws.settle();
+  assert.equal(ws.elements.get('root').value.toLowerCase(), rootA.toLowerCase());
+  await ws.input('project-name', 'A-draft');
+
+  // Another SettingsStore instance updates project A on disk.
+  await otherStore.saveProject({ root: rootA, project_name: 'A-other', profile: 'hisui', routes: { js: 'other/js' } });
+
+  // Switch to B and save B-mine via preview auto-save.
+  await ws.clickProject(rootB);
+  await ws.input('project-name', 'B-mine');
+  await ws.click('preview');
+  await ws.settle();
+  assert.equal(ws.elements.get('status').textContent.includes('预览完成') || ws.elements.get('status').textContent.includes('导入'), true, ws.elements.get('status').textContent);
+
+  // Back to A: auto save from preview must be rejected by stale draft base and not overwrite A-other.
+  await ws.clickProject(rootA);
+  assert.equal(ws.elements.get('project-name').value, 'A-draft');
+  await ws.click('preview');
+  await ws.settle();
+  await ws.click('preview');
+  await ws.settle();
+  let disk = await new SettingsStore({ dir: settingsDir }).load();
+  const keyA = Object.keys(disk.projects).find(k => String(disk.projects[k].root).toLowerCase() === rootA.toLowerCase());
+  assert.equal(disk.projects[keyA].project_name, 'A-other', 'stale A draft did not overwrite A-other');
+  assert.match(ws.elements.get('status').textContent, /目录规则保存失败/);
+
+  // Explicit user re-read of project rules adopts latest config and revision, then save works.
+  await ws.click('reload-rules');
+  await ws.settle();
+  assert.equal(ws.elements.get('project-name').value, 'A-other');
+  await ws.input('project-name', 'A-after-reload');
+  await ws.click('preview');
+  await ws.settle();
+  disk = await new SettingsStore({ dir: settingsDir }).load();
+  const keyB = Object.keys(disk.projects).find(k => String(disk.projects[k].root).toLowerCase() === rootB.toLowerCase());
+  assert.equal(disk.projects[keyA].project_name, 'A-after-reload');
+  assert.equal(disk.projects[keyB].project_name, 'B-mine', 'B saved change still preserved');
+});

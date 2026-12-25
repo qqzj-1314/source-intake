@@ -13,14 +13,29 @@ extraResources:
       - "!test/**"
       - "!.local/**"
       - "!harness.mjs"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+      - "!**/.env"
+      - "!**/.env.*"
+      - "!**/panel-settings.json"
+      - "!**/prompt-preferences.json"
+      - "!**/remote-reader.json"
   - from: plugin/node_modules
     to: source-intake/plugin/node_modules
     filter:
       - "**/*"
       - "!esbuild/**"
       - "!@esbuild/**"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
   - from: skill
     to: source-intake/skill
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+      - "!**/.env"
+      - "!**/.env.*"
   - from: build/engine-bin
     to: source-intake/engine-bin
 win:

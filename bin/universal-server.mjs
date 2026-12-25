@@ -36893,7 +36893,9 @@ var saveSettingsSchema = external_exports.object({
   project_name: external_exports.string().max(200).optional(),
   profile: external_exports.enum(["hisui", "flat"]).default("hisui"),
   routes: routesSchema.optional(),
-  cls_layout: external_exports.enum(["package", "fullname"]).default("package")
+  cls_layout: external_exports.enum(["package", "fullname"]).default("package"),
+  expected_revision: external_exports.string().max(100).optional(),
+  expected_project_revision: external_exports.string().max(100).optional()
 }).strict();
 function buildRequest(input2) {
   const sources = input2.sources.map((source) => {

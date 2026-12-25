@@ -18,7 +18,7 @@
     blocked: '整批阻塞', completed: '完成', 'no-write': '无写入', 'tracking-failed': '清单保存失败',
   };
   const state = {
-    ready: false, busy: false, busyToken: 0, epoch: 0, settings: null, defaults: { profile: 'hisui', routes: DEFAULT_ROUTES.hisui, cls_layout: 'package' },
+    ready: false, busy: false, busyToken: 0, epoch: 0, baseProjectRevision: '', settings: null, defaults: { profile: 'hisui', routes: DEFAULT_ROUTES.hisui, cls_layout: 'package' },
     root: '', projectName: '', profile: 'hisui', routes: { ...DEFAULT_ROUTES.hisui }, clsLayout: 'package',
     requirement: { system: 'manual', id: '', title: '', description: '', url: '', prompt: '', updated_at: '' },
     requirementOrigin: null, bosResults: [], bosSelected: -1, bosRevision: 0, bosBusy: false, bosApplyRevision: 0,
@@ -167,7 +167,7 @@
   const statusLine = $('status');
   const previewButton = $('preview');
   const importButton = $('import');
-  const buttons = ['choose-directory', 'collect-clipboard', 'choose-files', 'paste-code', 'add-paste', 'cancel-paste', 'preview', 'create-empty', 'choose-attachments', 'attachment-clipboard', 'capture-screenshot', 'search-requirements', 'switch-manual']
+  const buttons = ['choose-directory', 'collect-clipboard', 'choose-files', 'paste-code', 'add-paste', 'cancel-paste', 'preview', 'create-empty', 'choose-attachments', 'attachment-clipboard', 'capture-screenshot', 'search-requirements', 'switch-manual', 'reload-rules']
     .map(id => $(id));
 
   function setConnection(kind, text) {
@@ -1381,6 +1381,34 @@
     updateControls();
   }
 
+  function projectBaseRevisionOf(settings, root) {
+    const targetKey = normalizeRoot(root);
+    let entryKey = '';
+    for (const [k, p] of Object.entries(settings?.projects || {})) {
+      if (normalizeRoot(p?.root) === targetKey) { entryKey = k; break; }
+    }
+    if (!entryKey) return '';
+    const revs = settings?.project_revisions || {};
+    return revs[entryKey] || '';
+  }
+
+  function settingsVersionArgs(root) {
+    const settings = state.settings || {};
+    return {
+      expected_revision: typeof settings.revision === 'string' ? settings.revision : '',
+      expected_project_revision: normalizeRoot(root) === state.projectKey
+        ? (state.baseProjectRevision || '')
+        : projectBaseRevisionOf(settings, root),
+    };
+  }
+
+  async function refreshSettingsOnConflict() {
+    try {
+      const data = await hostCall('panel_state');
+      if (data?.settings) applySettings(data);
+    } catch { /* Keep current settings if reload fails. */ }
+  }
+
   async function saveSettings() {
     if (!state.root.trim()) return;
     try {
@@ -1390,14 +1418,17 @@
         profile: state.profile,
         routes: Object.fromEntries(KINDS.map(kind => [kind, (state.routes[kind] || '').trim()])),
         cls_layout: state.clsLayout,
+        ...settingsVersionArgs(state.root),
       });
       if (response?.settings) {
         state.settings = response.settings;
+        state.baseProjectRevision = projectBaseRevisionOf(response.settings, state.root);
         refreshRecentSelect();
         renderProjectList();
       }
     } catch (error) {
-      setStatus(`目录规则保存失败：${error.message}`, true);
+      setStatus(`目录规则保存失败：${error.message}（未覆盖其他窗口修改，可点击“重新读取项目规则”后核对编辑）`, true);
+      if (/已在其他进程修改/.test(error.message)) await refreshSettingsOnConflict();
     }
   }
 
@@ -1937,6 +1968,17 @@
     if (chosen && switchProject(chosen)) setStatus(`已选择目录：${chosen}；该项目的独立草稿已载入。`);
   }
   $('choose-directory').addEventListener('click', chooseProjectDirectory);
+  $('reload-rules').addEventListener('click', async () => {
+    if (state.busy || !state.root.trim()) return;
+    try {
+      const data = await hostCall('panel_state');
+      applySettings(data);
+      applyProjectRule(findProject(state.root));
+      state.baseProjectRevision = projectBaseRevisionOf(state.settings, state.root);
+      invalidatePreview('已重新读取该项目最新目录规则，请重新预览。');
+      setStatus('已重新读取当前项目最新目录规则与版本；需求、来源草稿未改动，请核对后保存或预览。');
+    } catch (error) { setStatus(`重新读取项目规则失败：${error.message}`, true); }
+  });
   $('left-choose-directory').addEventListener('click', chooseProjectDirectory);
 
   $('choose-files').addEventListener('click', async () => {
@@ -2637,6 +2679,7 @@
     const project = findProject(rootText);
     const profile = project ? (project.profile === 'flat' ? 'flat' : 'hisui') : (state.defaults.profile === 'flat' ? 'flat' : 'hisui');
     return {
+      baseProjectRevision: projectBaseRevisionOf(state.settings, rootText),
       root: rootText,
       projectName: project?.project_name || basename(rootText) || '',
       profile,
@@ -2663,6 +2706,7 @@
 
   function captureDraft() {
     return {
+      baseProjectRevision: state.baseProjectRevision || '',
       root: state.root,
       projectName: state.projectName,
       profile: state.profile,
@@ -2695,6 +2739,7 @@
   }
 
   function applyDraft(draft, rootText, isFresh) {
+    state.baseProjectRevision = draft.baseProjectRevision || '';
     state.root = rootText;
     rootInput.value = rootText;
     state.projectName = draft.projectName || '';
@@ -3212,11 +3257,14 @@
           profile: existing?.profile || state.defaults.profile || 'hisui',
           routes: existing?.routes || { ...state.defaults.routes },
           cls_layout: existing?.cls_layout || state.defaults.cls_layout || 'package',
+          ...settingsVersionArgs(root),
         });
         state.settings = response?.settings || state.settings;
         if ($('project-add-dialog').open) $('project-add-dialog').close();
         refreshRecentSelect();
         switchProject(root);
+        state.baseProjectRevision = projectBaseRevisionOf(state.settings, root);
+        if (projectDrafts.has(state.projectKey)) projectDrafts.get(state.projectKey).baseProjectRevision = state.baseProjectRevision;
         renderProjectList();
         const notice = response?.root_exists === false
           ? '已保存项目配置；目录尚未创建，预览不会创建目录（将在导入时创建）。'
@@ -3226,6 +3274,7 @@
       } catch (error) {
         note.textContent = `保存项目失败：${error.message}`;
         note.className = 'status-line error';
+        if (/已在其他进程修改/.test(error.message)) await refreshSettingsOnConflict();
       } finally { confirmButton.disabled = false; }
     });
     $('tree-refresh').addEventListener('click', () => void loadTree({ restore: true }));
@@ -3310,330 +3359,6 @@
       setStatus(`连接失败：${error.message}`, true);
       setSummary('无法连接 Codex 面板宿主。', 'error');
     }
-  }
-
-  const bridgeListeners = new Set();
-  let bridgeNotifyScheduled = false;
-  function scheduleBridgeNotify() {
-    if (!bridgeListeners.size || bridgeNotifyScheduled) return;
-    bridgeNotifyScheduled = true;
-    setTimeout(() => {
-      bridgeNotifyScheduled = false;
-      for (const listener of [...bridgeListeners]) { try { listener(); } catch {} }
-    }, 0);
-  }
-  const wrapForBridge = fn => function (...args) {
-    try { return fn(...args); } finally { scheduleBridgeNotify(); }
-  };
-  renderSources = wrapForBridge(renderSources);
-  renderProjectList = wrapForBridge(renderProjectList);
-  renderRemoteFiles = wrapForBridge(renderRemoteFiles);
-  renderTabs = wrapForBridge(renderTabs);
-  renderBosResults = wrapForBridge(renderBosResults);
-  renderMultiBosResults = wrapForBridge(renderMultiBosResults);
-  renderLinkedRequirements = wrapForBridge(renderLinkedRequirements);
-  renderCodePreviewState = wrapForBridge(renderCodePreviewState);
-  setStatus = wrapForBridge(setStatus);
-  setSummary = wrapForBridge(setSummary);
-  setBosStatus = wrapForBridge(setBosStatus);
-  setRemoteStatus = wrapForBridge(setRemoteStatus);
-  updateControls = wrapForBridge(updateControls);
-  updateProjectLabels = wrapForBridge(updateProjectLabels);
-  updatePrompt = wrapForBridge(updatePrompt);
-  refreshOrca = wrapForBridge(refreshOrca);
-
-  const bridgeText = id => $(id)?.textContent || '';
-  function bridgeCodeArgs(item) {
-    return item.stageId ? { stage_id: item.stageId }
-      : item.relativePath && item.root ? { root: item.root, relative_path: item.relativePath }
-        : { path: item.path };
-  }
-
-  function bridgeSnapshot() {
-    return {
-      ready: state.ready, busy: state.busy,
-      connectionLabel: bridgeText('connection-label'),
-      root: state.root, projectKey: state.projectKey, projectName: state.projectName,
-      projectNotice: bridgeText('project-notice'),
-      projects: collectSavedProjects(),
-      settingsProjects: state.settings?.projects || {},
-      defaults: state.defaults,
-      tabs: { open: state.tabs.open.slice(), active: state.tabs.active },
-      statusText: bridgeText('status'), statusError: Boolean($('status')?.classList.contains('error')),
-      summaryText: previewSummary.textContent, summaryClass: previewSummary.className,
-      footerSourceText: $('footer-source-count').textContent,
-      requirement: { id: state.requirement?.id || '', title: state.requirement?.title || '', system: state.requirement?.system || 'manual' },
-      preview: state.preview ? { previewId: state.preview.preview_id, expiresAt: state.preview.expires_at, blocked: state.previewBlocked, summary: state.preview.plan?.summary || null } : null,
-      canPreview: !state.busy && state.ready,
-      canImport: Boolean(state.preview) && !state.previewBlocked && !state.busy && state.ready,
-      conflict: conflictSelect.value,
-      sources: state.sources.map(entry => {
-        const item = entry.preview || {};
-        const status = item.status || item.final_status || '';
-        const kind = item.kind || (entry.role === 'attachment' ? 'attachment' : extensionKind(entry.filename || entry.destination || entry.path));
-        const notes = [];
-        if (item.destination) notes.push(`目标：${item.destination}`);
-        if (item.filename) notes.push(`文件名：${item.filename}`);
-        for (const note of item.notes || []) notes.push(String(note));
-        if (item.error) notes.push(String(item.error));
-        return {
-          id: entry.id, number: entry.number, kind: entry.kind, role: entry.role || 'source',
-          path: entry.path, filename: entry.filename || '', destination: entry.destination || '',
-          textLength: entry.text ? entry.text.length : 0, label: sourceLabel(entry),
-          kindText: KIND_TEXT[kind] || kind || '—', status, statusText: STATUS_TEXT[status] || status || '待预览', notesText: notes.join('；'),
-          isImage: Boolean(entry.kind === 'path' && (entry.imageUrl || IMAGE_NAME.test(entry.path))),
-          remoteName: entry.remoteName || '', remoteSession: entry.remoteSession || '', bosAuto: Boolean(entry.bosAuto),
-        };
-      }),
-      pulledRemoteCount: state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName)).length,
-      codeView: {
-        items: codeView.items.map(item => ({ label: item.label || '', origin: item.origin || 'local' })),
-        index: codeView.index, originText: bridgeText('code-origin'),
-      },
-      prompt: {
-        preferences: { ...preferences, templates: preferences.templates.map(item => ({ ...item })) },
-        selectedTemplateId: picker.value,
-        builtIns: builtInPrompts.map(item => ({ id: item.id, name: item.name, body: item.body })),
-        fields: { ...promptFields },
-        target: target ? { ...target } : null,
-        previewText: previewText.value,
-        statusText: bridgeText('prompt-status'), warningText: bridgeText('prompt-warning'),
-        orca: {
-          visible: !$('orca-send-row').hidden, projectText: bridgeText('orca-project'),
-          buttonText: $('orca-send').textContent, disabled: $('orca-send').disabled,
-          statusText: bridgeText('orca-status'), statusHidden: $('orca-status').hidden,
-        },
-      },
-      bos: {
-        connectionText: bridgeText('bos-connection'), busy: state.bosBusy,
-        cancelVisible: !bosCancelButton.hidden, cancelDisabled: bosCancelButton.disabled,
-        statusText: bridgeText('bos-query-status'), materialStatus: bridgeText('bos-material-status'),
-        inputs: Object.fromEntries(Object.entries(bosInputs).map(([key, input]) => [key, input.value])),
-        multiMode: state.bosMultiMode, selected: state.bosSelected,
-        results: state.bosResults.map((entry, index) => ({
-          index, checked: Boolean(entry.checked), error: entry.error || '', queryFailed: Boolean(entry.queryFailed),
-          record: entry.record || null,
-        })),
-        applyText: bosApplyButton.textContent, applyDisabled: bosApplyButton.disabled,
-        appendText: bosAppendButton.textContent, appendDisabled: bosAppendButton.disabled, appendVisible: !bosAppendButton.hidden,
-        linkedCountText: bosLinkedCount.textContent, linkedModeActive: linkedMode(),
-        linked: state.linkedRequirements.map(item => ({
-          id: item.requirement?.id || '', title: item.requirement?.title || '',
-          collecting: Boolean(item.collecting), collectError: item.collectError || '',
-          updatedAt: item.requirement?.updated_at || '', failuresCount: (item.materialFailures || []).length,
-        })),
-      },
-      remote: {
-        configHint: bridgeText('remote-config-hint'), manifest: state.remote.manifest || null,
-        selectedIds: [...state.remote.selected], statusText: bridgeText('remote-status'),
-        metaText: bridgeText('remote-meta'), metaVisible: !$('remote-meta').hidden,
-        selectedCountText: bridgeText('remote-selected-count'),
-        pullDisabled: $('remote-pull').disabled, pullText: $('remote-pull').textContent,
-        batchDisabled: $('view-batch-btn').disabled, batchText: $('view-batch-btn').textContent, busy: state.busy,
-      },
-    };
-  }
-
-  async function bridgeAction(name, payload = {}) {
-    switch (name) {
-      case 'selectProject': return switchProject(String(payload.root || ''));
-      case 'pickDirectory': return hostCall('panel_choose_directory', { initial: String(payload.initial || state.root || '') });
-      case 'chooseDirectory': await chooseProjectDirectory(); return true;
-      case 'addProject': {
-        const root = String(payload.root || '').trim();
-        const nameText = String(payload.name || '').trim() || basename(root);
-        if (!root) throw new Error('请填写项目路径，或点击“选择目录…”。');
-        const existing = findProject(root);
-        const response = await hostCall('panel_save_settings', {
-          root, project_name: nameText,
-          profile: existing?.profile || state.defaults.profile || 'hisui',
-          routes: existing?.routes || { ...state.defaults.routes },
-          cls_layout: existing?.cls_layout || state.defaults.cls_layout || 'package',
-        });
-        state.settings = response?.settings || state.settings;
-        refreshRecentSelect();
-        switchProject(root);
-        renderProjectList();
-        const notice = response?.root_exists === false
-          ? '已保存项目配置；目录尚未创建，预览不会创建目录（将在导入时创建）。'
-          : '已保存并打开项目。';
-        $('project-notice').textContent = notice;
-        setStatus(notice, response?.root_exists === false);
-        return { rootExists: response?.root_exists !== false, notice };
-      }
-      case 'activateTab': activateTab(String(payload.id || '')); return true;
-      case 'closeTab': closeTab(String(payload.id || '')); return true;
-      case 'clearPanel': clearPanel(); return true;
-      case 'previewImport': activateTab('plan'); await runPreview(); return true;
-      case 'runImport':
-        if (payload.conflict) conflictSelect.value = String(payload.conflict);
-        activateTab('plan'); await runImport(); return true;
-      case 'setConflict': conflictSelect.value = String(payload.conflict || 'skip'); return true;
-      case 'chooseSourceFiles': $('choose-files').click(); return true;
-      case 'collectSourceClipboard': $('collect-clipboard').click(); return true;
-      case 'chooseAttachments': $('choose-attachments').click(); return true;
-      case 'addTextSource': {
-        const ok = addText(String(payload.text || ''), String(payload.filename || ''));
-        return { ok };
-      }
-      case 'updateSource': {
-        const entry = state.sources.find(item => item.id === payload.id);
-        if (!entry || state.busy) return false;
-        if (typeof payload.filename === 'string') entry.filename = payload.filename.slice(0, 255);
-        if (typeof payload.destination === 'string' && entry.role !== 'attachment') entry.destination = payload.destination.slice(0, 2048);
-        invalidatePreview('来源清单已变化，请重新预览。');
-        renderSources();
-        return true;
-      }
-      case 'removeSource': {
-        const entry = state.sources.find(item => item.id === payload.id);
-        if (!entry || state.busy) return false;
-        if (activeContentId === entry.id && $('content-preview').open) $('content-preview').close();
-        state.sources = state.sources.filter(item => item.id !== entry.id);
-        rowRefs.delete(entry.id);
-        invalidatePreview('来源清单已变化，请重新预览。');
-        renderSources();
-        if (entry.remoteSession) renderRemoteFiles();
-        if (codeView.items.some(item => item.sourceId === entry.id)) {
-          codeViewRevision++;
-          codeView = { items: [], index: 0 };
-          renderCodePreviewState();
-        }
-        setStatus(`已删除 1 项，当前 ${state.sources.length} 项。`);
-        return true;
-      }
-      case 'previewSource': {
-        const entry = state.sources.find(item => item.id === payload.id);
-        if (!entry) return { kind: 'none' };
-        if (entry.kind === 'text') { openPastedPreview(entry); return { kind: 'code' }; }
-        if (entry.isImage || IMAGE_NAME.test(entry.path)) {
-          const value = await hostCall('panel_image_preview', { path: entry.path });
-          return { kind: 'image', data_url: value.data_url };
-        }
-        openSourceEntryPreview(entry);
-        return { kind: 'code' };
-      }
-      case 'showBatchPreview': showBatchPreview(); return true;
-      case 'footerCode': $('footer-code-btn').click(); return true;
-      case 'previewTreeFile':
-        previewTreeFile({ name: String(payload.name || ''), relative_path: String(payload.relativePath || '') });
-        return true;
-      case 'selectCodeIndex': {
-        const index = Number(payload.index);
-        if (Number.isInteger(index) && codeView.items[index]) await loadCodeViewItem(index);
-        return true;
-      }
-      case 'getCodeItemContent': {
-        const index = Number.isInteger(Number(payload.index)) ? Number(payload.index) : codeView.index;
-        const item = codeView.items[index];
-        if (!item) return { kind: 'empty' };
-        const label = item.label || '';
-        if (item.origin === 'pasted' || item.inlineText !== undefined) {
-          const text = item.text ?? item.inlineText ?? '';
-          return { kind: 'text', text, meta: `${text.length} 字符 · 粘贴原文只读预览`, label, originText: '粘贴代码' };
-        }
-        const value = await hostCall('panel_fs_read', bridgeCodeArgs(item));
-        const originLabels = { local: '本地文件', staged: '暂存文件', pasted: '粘贴代码' };
-        return {
-          kind: value.kind === 'image' ? 'image' : 'text',
-          text: value.text || '', dataUrl: value.data_url || '',
-          meta: `${value.bytes} B · ${value.encoding || value.mime_type || ''} · 只读预览，不改变导入清单`,
-          label, originText: originLabels[value.origin || item.origin] || '只读文件',
-        };
-      }
-      case 'syncBosInputs': {
-        for (const [key, value] of Object.entries(payload.fields || {})) {
-          if (bosInputs[key] && typeof value === 'string') bosInputs[key].value = value;
-        }
-        return true;
-      }
-      case 'runBosQuery': {
-        for (const [key, value] of Object.entries(payload.fields || {})) {
-          if (bosInputs[key] && typeof value === 'string') bosInputs[key].value = value;
-        }
-        await runBosQuery();
-        return true;
-      }
-      case 'cancelBos': bosCancelButton.click(); return true;
-      case 'refreshBosStatus': await refreshBosStatus(); return true;
-      case 'setBosSelection': {
-        const index = Number(payload.index);
-        if (!Number.isInteger(index) || index < 0 || index >= state.bosResults.length) return false;
-        if (state.bosMultiMode) state.bosResults[index].checked = payload.checked !== false;
-        else state.bosSelected = index;
-        updateControls();
-        return true;
-      }
-      case 'applyBos': bosApplyButton.click(); return true;
-      case 'appendBos': bosAppendButton.click(); return true;
-      case 'removeLinked': removeLinkedRequirement(String(payload.id || '')); renderLinkedRequirements(); return true;
-      case 'remoteRefresh': $('remote-refresh').click(); return true;
-      case 'remotePull': $('remote-pull').click(); return true;
-      case 'setRemoteSelection':
-        state.remote.selected = new Set(Array.isArray(payload.ids) ? payload.ids.filter(id => typeof id === 'string') : []);
-        renderRemoteFiles();
-        updateControls();
-        return true;
-      case 'remoteSelectFiltered':
-        if (typeof payload.search === 'string') $('remote-search').value = payload.search;
-        $('remote-select-filtered').click();
-        return true;
-      case 'remoteMatch':
-        $('remote-match-input').value = String(payload.text || '');
-        $('remote-match').click();
-        return true;
-      case 'remoteClearSelection': $('remote-clear-selection').click(); return true;
-      case 'selectPromptTemplate': {
-        remember.checked = payload.remember !== undefined ? Boolean(payload.remember) : preferences.remember;
-        picker.value = String(payload.id || 'general');
-        updatePrompt();
-        if (remember.checked) await savePrompts(preferences.templates, picker.value);
-        fillPicker(preferences.selected || picker.value);
-        return true;
-      }
-      case 'setPromptRemember':
-        remember.checked = Boolean(payload.remember);
-        return savePrompts(preferences.templates, picker.value);
-      case 'savePromptTemplate': {
-        const nameText = String(payload.name || '').trim();
-        const bodyText = String(payload.body || '');
-        if (!nameText) throw new Error('模板名称不能为空');
-        if (!bodyText.trim()) throw new Error('模板正文不能为空');
-        const id = String(payload.id || '').startsWith('custom-') ? String(payload.id).toLowerCase() : customId();
-        const next = preferences.templates.filter(item => item.id !== id);
-        next.push({ id, name: nameText, body: bodyText });
-        remember.checked = preferences.remember;
-        const ok = await savePrompts(next, id);
-        if (!ok) throw new Error(bridgeText('prompt-warning') || '模板未保存，请检查名称和正文');
-        fillPicker(id);
-        return { ok: true, id };
-      }
-      case 'deletePromptTemplate': {
-        const next = preferences.templates.filter(item => item.id !== payload.id);
-        remember.checked = preferences.remember;
-        const ok = await savePrompts(next, 'general');
-        if (!ok) throw new Error(bridgeText('prompt-warning') || '模板删除失败');
-        fillPicker('general');
-        return { ok: true };
-      }
-      case 'updatePromptPreview': {
-        previewText.value = String(payload.text || '');
-        if (typeof Event === 'function') previewText.dispatchEvent(new Event('input', { bubbles: true }));
-        refreshOrca();
-        return true;
-      }
-      case 'resetPromptPreview': updatePrompt(); return previewText.value;
-      case 'sendOrca': $('orca-send').click(); return true;
-      default: throw new Error(`不支持的桌面面板操作：${name}`);
-    }
-  }
-
-  if (typeof window !== 'undefined') {
-    window.__siBridge = {
-      getSnapshot: bridgeSnapshot,
-      action: bridgeAction,
-      onChange(listener) { bridgeListeners.add(listener); return () => bridgeListeners.delete(listener); },
-    };
   }
 
   main();

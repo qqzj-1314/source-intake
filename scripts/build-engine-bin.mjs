@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import { detectPython } from '../plugin/engine.mjs';
+import { ENGINE_ENTRIES as ENTRIES, computeEngineStamp, isEngineCacheValid } from './engine-build-cache.mjs';
 
 const run = promisify(execFile);
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -16,8 +17,6 @@ const venvDir = join(buildDir, 'pyinstaller-venv');
 const workDir = join(buildDir, 'pyinstaller-work');
 const specDir = join(buildDir, 'pyinstaller-spec');
 const stampPath = join(distDir, '.build-stamp.json');
-const ENTRIES = ['source_intake.py', 'requirement_context.py', 'requirement_index.py', 'requirement_handoff.py'];
-const EXTRA_SOURCES = ['handoff_store.py'];
 const PYINSTALLER_REQ = 'pyinstaller>=6.0,<7.0';
 const exeSuffix = process.platform === 'win32' ? '.exe' : '';
 
@@ -30,29 +29,16 @@ async function capture(cmd, args, timeout = 300_000) {
   });
 }
 
-async function computeStamp() {
-  const hash = createHash('sha256');
-  hash.update(PYINSTALLER_REQ);
-  for (const name of [...ENTRIES, ...EXTRA_SOURCES]) {
-    hash.update(name);
-    hash.update(await readFile(join(scriptsDir, name)));
-  }
-  return hash.digest('hex');
-}
-
 function allBinariesPresent() {
   return ENTRIES.every(name => existsSync(join(distDir, basename(name, '.py') + exeSuffix)));
 }
 
-async function main() {
+export async function main() {
   const force = process.argv.includes('--force');
-  const stamp = await computeStamp();
-  if (!force && allBinariesPresent() && existsSync(stampPath)) {
-    const previous = JSON.parse(await readFile(stampPath, 'utf8')).catch(() => null);
-    if (previous?.sha256 === stamp) {
-      console.log(`引擎可执行文件已是最新，跳过 PyInstaller 构建：${distDir}`);
-      return;
-    }
+  const stamp = await computeEngineStamp(scriptsDir, PYINSTALLER_REQ);
+  if (!force && await isEngineCacheValid({ distDir, stampPath, stamp })) {
+    console.log(`引擎可执行文件已是最新，跳过 PyInstaller 构建：${distDir}`);
+    return;
   }
 
   await mkdir(distDir, { recursive: true });
@@ -101,7 +87,9 @@ async function main() {
   console.log(`引擎可执行文件已就绪：${distDir}`);
 }
 
-main().catch(error => {
-  console.error(error.stderr || error.message || error);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => {
+    console.error(error.stderr || error.message || error);
+    process.exit(1);
+  });
+}

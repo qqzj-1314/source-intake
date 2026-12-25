@@ -75,6 +75,8 @@ export const saveSettingsSchema = z.object({
   profile: z.enum(['hisui', 'flat']).default('hisui'),
   routes: routesSchema.optional(),
   cls_layout: z.enum(['package', 'fullname']).default('package'),
+  expected_revision: z.string().max(100).optional(),
+  expected_project_revision: z.string().max(100).optional(),
 }).strict();
 
 export function buildRequest(input) {

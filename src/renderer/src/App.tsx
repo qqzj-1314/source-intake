@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RuntimeInfo } from '../../shared/ipc';
-import {
-  ALL_TAB_IDS,
-  PanelBridgeClient,
-  REACT_TAB_IDS,
-  TAB_LABELS,
-  type PanelSnapshot,
-} from './bridge';
+import { ALL_TAB_IDS, TAB_LABELS } from '../../shared/workspace/constants.ts';
+import { WorkspaceController } from '../../shared/workspace/controller.ts';
+import { basename } from '../../shared/workspace/helpers.ts';
+import type { ConflictStrategy } from '../../shared/workspace/types.ts';
+import { WorkspaceContext } from './workspace-context';
 import ProjectSidebar from './components/ProjectSidebar';
 import SourceList from './components/SourceList';
 import CodePreview from './components/CodePreview';
@@ -14,289 +12,269 @@ import PromptPanel from './components/PromptPanel';
 import BosPanel from './components/BosPanel';
 import RemotePanel from './components/RemotePanel';
 import ProjectTree from './components/ProjectTree';
-import type { BridgeSend } from './components/common';
+import RequirementPanel from './components/RequirementPanel';
+import PastePanel from './components/PastePanel';
+import AttachmentsPanel from './components/AttachmentsPanel';
+import RulesPanel from './components/RulesPanel';
+import HistoryPanel from './components/HistoryPanel';
+import PlanPanel from './components/PlanPanel';
 
-const PANEL_URL = 'si-panel://panel/panel.html';
-
-function currentTheme(): 'light' | 'dark' {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-export default function App() {
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const bridgeRef = useRef<PanelBridgeClient | null>(null);
-  const lastLegacyActiveRef = useRef<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
-  const [bridgeReady, setBridgeReady] = useState(false);
-  const [activeTab, setActiveTab] = useState('requirement');
-  const [showTree, setShowTree] = useState(true);
+export default function App({ controller: injectedController }: { controller?: WorkspaceController } = {}) {
+  const [ownedController] = useState(() => injectedController ?? new WorkspaceController(
+    (name, args) => window.sourceIntakeDesktop.callTool(name, args),
+  ));
+  const controller = injectedController ?? ownedController;
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
-  const [actionError, setActionError] = useState('');
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
-
-  const send: BridgeSend = useCallback(<T,>(action: string, args: Record<string, unknown> = {}): Promise<T> => {
-    const client = bridgeRef.current;
-    if (!client) return Promise.reject(new Error('面板桥接尚未就绪'));
-    return client.request<T>(action, args);
-  }, []);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
+  const tabsListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let disposed = false;
-    const client = new PanelBridgeClient(
-      () => frameRef.current?.contentWindow ?? null,
-      next => { if (!disposed) setSnapshot(next); },
-      ready => { if (!disposed) setBridgeReady(ready); },
-    );
-    bridgeRef.current = client;
+    void controller.init();
+    window.sourceIntakeDesktop.getRuntimeInfo?.().then(setRuntimeInfo).catch(() => {});
+  }, [controller]);
 
-    const postToFrame = (message: Record<string, unknown>) => {
-      frameRef.current?.contentWindow?.postMessage({ jsonrpc: '2.0', ...message }, '*');
-    };
+  const scrollActiveTabIntoView = () => {
+    const active = tabsListRef.current?.querySelector<HTMLElement>('.ws-tab.active');
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
 
-    const onMessage = (event: MessageEvent) => {
-      if (client.handleWindowMessage(event)) return;
-      if (event.source !== frameRef.current?.contentWindow) return;
-      const message = event.data as {
-        jsonrpc?: string;
-        id?: string | number;
-        method?: string;
-        params?: { name?: string; arguments?: Record<string, unknown> };
-      } | null;
-      if (!message || message.jsonrpc !== '2.0' || message.id === undefined) return;
+  useEffect(() => {
+    scrollActiveTabIntoView();
+  }, [state.tabs.active, state.tabs.open]);
 
-      if (message.method === 'ui/initialize') {
-        postToFrame({ id: message.id, result: { protocolVersion: '2026-01-26', hostContext: { theme: currentTheme() } } });
-      } else if (message.method === 'tools/call') {
-        const name = message.params?.name;
-        const args = message.params?.arguments ?? {};
-        if (typeof name !== 'string') {
-          postToFrame({ id: message.id, error: { code: -32602, message: '缺少工具名称' } });
-          return;
-        }
-        window.sourceIntakeDesktop.callTool(name, args)
-          .then(result => postToFrame({ id: message.id, result }))
-          .catch(error => postToFrame({ id: message.id, error: { code: -32000, message: error instanceof Error ? error.message : '桌面调用失败' } }));
-      } else {
-        postToFrame({ id: message.id, error: { code: -32601, message: '不支持的面板请求' } });
-      }
-    };
-
-    window.addEventListener('message', onMessage);
+  useEffect(() => {
+    const el = tabsListRef.current;
+    const onResize = () => scrollActiveTabIntoView();
+    window.addEventListener('resize', onResize);
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.removeEventListener('resize', onResize);
+    }
+    const observer = new ResizeObserver(onResize);
+    if (el) observer.observe(el);
     return () => {
-      disposed = true;
-      window.removeEventListener('message', onMessage);
-      client.dispose();
-      if (bridgeRef.current === client) bridgeRef.current = null;
+      observer.disconnect();
+      window.removeEventListener('resize', onResize);
     };
-  }, [reloadKey]);
-
-  useEffect(() => {
-    window.sourceIntakeDesktop.getRuntimeInfo().then(setRuntimeInfo).catch(() => {});
   }, []);
 
   useEffect(() => {
-    const legacyActive = snapshot?.tabs.active ?? '';
-    if (legacyActive !== (lastLegacyActiveRef.current ?? '')) {
-      lastLegacyActiveRef.current = legacyActive;
-      if (legacyActive) setActiveTab(legacyActive);
-    }
-  }, [snapshot?.tabs.active]);
-
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => {
-      frameRef.current?.contentWindow?.postMessage(
-        { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: currentTheme() } },
-        '*',
-      );
+    if (!tabMenuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) setTabMenuOpen(false);
     };
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, []);
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [tabMenuOpen]);
 
-  const activateTab = (id: string) => {
-    setTabMenuOpen(false);
-    setActiveTab(id);
-    if (id === 'bos') return;
-    lastLegacyActiveRef.current = id;
-    void send('activateTab', { id }).catch(err => setActionError(err instanceof Error ? err.message : String(err)));
-  };
+  const draft = state.drafts[state.activeKey];
+  const summary = controller.summary(draft);
+  const sources = draft.sources;
+  const projectLabel = draft.projectName.trim() || basename(draft.root) || '未选择项目';
+  const activeTab = state.tabs.active;
 
-  const closeTab = (event: React.MouseEvent, id: string) => {
-    event.stopPropagation();
-    void send('closeTab', { id }).catch(err => setActionError(String(err)));
-  };
-
-  const isLegacyActive = activeTab !== 'bos' && !REACT_TAB_IDS.has(activeTab) && Boolean(TAB_LABELS[activeTab] || activeTab);
-  const openTabs = snapshot?.tabs.open ?? ['requirement', 'remote', 'paste', 'code-preview'];
-  const displayTabs = Array.from(new Set([...openTabs, 'sources', 'prompts']));
-  const remainingTabs = ALL_TAB_IDS.filter(id => !openTabs.includes(id));
-
-  const renderCenterContent = () => {
-    if (!snapshot || !bridgeReady) {
-      return <div className="rs-empty">正在连接本地核心服务并同步工作区状态…</div>;
-    }
+  const renderActiveTab = () => {
     switch (activeTab) {
-      case 'sources': return <SourceList snapshot={snapshot} send={send} />;
-      case 'code-preview': return <CodePreview snapshot={snapshot} send={send} />;
-      case 'prompts': return <PromptPanel snapshot={snapshot} send={send} />;
-      case 'bos': return <BosPanel snapshot={snapshot} send={send} />;
-      case 'remote': return <RemotePanel snapshot={snapshot} send={send} />;
+      case 'requirement': return <RequirementPanel />;
+      case 'bos': return <BosPanel />;
+      case 'remote': return <RemotePanel />;
+      case 'paste': return <PastePanel />;
+      case 'code-preview': return <CodePreview />;
+      case 'sources': return <SourceList />;
+      case 'attachments': return <AttachmentsPanel />;
+      case 'rules': return <RulesPanel />;
+      case 'history': return <HistoryPanel />;
+      case 'plan': return <PlanPanel />;
+      case 'prompts': return <PromptPanel />;
       default:
-        return TAB_LABELS[activeTab] ? null : (
-          <div className="rs-empty">
-            <p>当前没有打开的页签。</p>
-            <button type="button" className="rs-btn primary" onClick={() => activateTab('requirement')}>打开“关联需求”</button>
+        return (
+          <div className="rs-empty" data-testid="tabs-empty-state">
+            <p>所有页签已关闭。输入和已收集材料仍保留在本次窗口内存中。</p>
+            <button type="button" className="rs-btn primary" onClick={() => controller.restoreDefaultTabs()}>恢复默认页签</button>
           </div>
         );
     }
   };
 
-  const statusClass = snapshot?.statusError ? 'error' : '';
-  const summaryClass = snapshot?.summaryClass.includes('error') ? 'error' : snapshot?.summaryClass.includes('warn') ? 'warn' : '';
-
   return (
-    <div className="app-root">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">SI</span>
-          <div className="brand-text">
-            <div className="brand-title">源码导入</div>
-            <div className="brand-subtitle">{snapshot?.projectName || snapshot?.root || '独立桌面工作区'}</div>
+    <WorkspaceContext.Provider value={{ controller, state }}>
+      <div className="app-root">
+        <header className="topbar">
+          <div className="brand">
+            <button
+              type="button"
+              className="rs-btn sm"
+              aria-expanded={!state.panes.leftCollapsed}
+              title="展开或收起左侧项目栏"
+              onClick={() => controller.togglePane('left')}
+            >
+              ☰ 项目
+            </button>
+            <span className="brand-mark">SI</span>
+            <div className="brand-text">
+              <div className="brand-title">源码导入</div>
+              <div className="brand-subtitle">{draft.root ? `${projectLabel} · ${draft.root}` : '独立桌面工作区'}</div>
+            </div>
+            <span className="conn-badge" data-testid="connection-label">
+              <i className={`conn-dot${state.connectionLabel === '已连接' ? ' online' : ''}`} />
+              {state.connectionLabel}
+            </span>
           </div>
-          <span className="conn-badge">
-            <i className={`conn-dot${snapshot?.connectionLabel === '已连接' ? ' online' : ''}`} />
-            {snapshot?.connectionLabel || (bridgeReady ? '连接中' : '启动中')}
-          </span>
-        </div>
-        <div className="topbar-actions">
-          {runtimeInfo && !runtimeInfo.backendReady && (
-            <span className="rs-badge tone-error" title={runtimeInfo.backendError ?? ''}>后端异常</span>
-          )}
-          <button type="button" className={`rs-btn sm${showTree ? ' active' : ''}`} onClick={() => setShowTree(v => !v)}>
-            {showTree ? '收起目录树' : '目录树'}
-          </button>
-          <button type="button" className="rs-btn sm" disabled={!snapshot || snapshot.busy} onClick={() => void send('clearPanel')}>
-            一键清屏
-          </button>
-          <button
-            type="button"
-            className="rs-btn sm"
-            title="重新加载面板进程连接（保留磁盘上的导入内容）"
-            onClick={() => { setSnapshot(null); setBridgeReady(false); lastLegacyActiveRef.current = null; setReloadKey(key => key + 1); }}
-          >
-            重载
-          </button>
-        </div>
-      </header>
+          <div className="topbar-actions">
+            {runtimeInfo && !runtimeInfo.backendReady && (
+              <span className="rs-badge tone-error" title={runtimeInfo.backendError ?? ''}>后端异常</span>
+            )}
+            <button type="button" className={`rs-btn sm${!state.panes.rightCollapsed ? ' active' : ''}`} onClick={() => controller.togglePane('right')}>
+              {!state.panes.rightCollapsed ? '收起目录树' : '目录树'}
+            </button>
+            <button
+              type="button"
+              className="rs-btn sm"
+              disabled={!state.ready || state.busy}
+              title="清除当前项目本次需求、BOS 查询条件与结果、源码草稿、来源附件及预览结果；保留项目路径与配置，不删除已导入文件"
+              onClick={() => controller.clearPanel()}
+            >
+              一键清屏
+            </button>
+          </div>
+        </header>
 
-      <div className="app-body">
-        <ProjectSidebar snapshot={snapshot} send={send} />
+        <div className="app-body">
+          {!state.panes.leftCollapsed && <ProjectSidebar />}
 
-        <div className="center-col">
-          <div className="ws-tabbar">
-            <div className="ws-tabs" role="tablist">
-              {displayTabs.map(id => (
-                <div
-                  key={id}
-                  role="tab"
-                  tabIndex={0}
-                  aria-selected={activeTab === id}
-                  className={`ws-tab${activeTab === id ? ' active' : ''}`}
-                  onClick={() => activateTab(id)}
-                  onKeyDown={e => { if (e.key === 'Enter') activateTab(id); }}
-                >
-                  <span>{TAB_LABELS[id] || id}</span>
-                  {openTabs.includes(id) && (
-                    <button type="button" className="ws-tab-close" aria-label={`关闭${TAB_LABELS[id]}`} onClick={e => closeTab(e, id)}>×</button>
-                  )}
-                </div>
-              ))}
-              <div
-                role="tab"
-                tabIndex={0}
-                aria-selected={activeTab === 'bos'}
-                className={`ws-tab${activeTab === 'bos' ? ' active' : ''}`}
-                onClick={() => activateTab('bos')}
-                onKeyDown={e => { if (e.key === 'Enter') activateTab('bos'); }}
-              >
-                BOS 查询{snapshot?.bos.busy ? '…' : ''}
+          <div className="center-col">
+            <div className="ws-tabbar">
+              <div className="ws-tabs" role="tablist" aria-label="工作页签" ref={tabsListRef}>
+                {state.tabs.open.map(id => (
+                  <div
+                    key={id}
+                    role="tab"
+                    tabIndex={0}
+                    aria-selected={activeTab === id}
+                    data-tab-id={id}
+                    className={`ws-tab${activeTab === id ? ' active' : ''}`}
+                    onClick={() => controller.activateTab(id)}
+                    onKeyDown={e => { if (e.key === 'Enter') controller.activateTab(id); }}
+                  >
+                    <span>{TAB_LABELS[id] || id}</span>
+                    <button
+                      type="button"
+                      className="ws-tab-close"
+                      aria-label={`关闭${TAB_LABELS[id] || id}`}
+                      title={`关闭${TAB_LABELS[id] || id}（仅隐藏页签，不丢输入）`}
+                      onClick={e => { e.stopPropagation(); controller.closeTab(id); }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="ws-tab-menu-wrap" ref={menuWrapRef}>
+                <button type="button" className="ws-tab-add" title="打开更多页签" aria-haspopup="menu" aria-expanded={tabMenuOpen} onClick={() => setTabMenuOpen(open => !open)}>＋</button>
+                {tabMenuOpen && (
+                  <div className="ws-tab-menu" role="menu">
+                    {ALL_TAB_IDS.map(id => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setTabMenuOpen(false); controller.activateTab(id); }}
+                      >
+                        {TAB_LABELS[id]}{state.tabs.open.includes(id) ? '（已打开）' : ''}
+                      </button>
+                    ))}
+                    <button type="button" role="menuitem" onClick={() => { setTabMenuOpen(false); controller.restoreDefaultTabs(); }}>恢复默认页签</button>
+                  </div>
+                )}
               </div>
             </div>
-            <div className="ws-tab-menu-wrap">
-              <button type="button" className="ws-tab-add" title="打开更多页签" onClick={() => setTabMenuOpen(open => !open)}>＋</button>
-              {tabMenuOpen && (
-                <div className="ws-tab-menu">
-                  {remainingTabs.length ? remainingTabs.map(id => (
-                    <button key={id} type="button" onClick={() => activateTab(id)}>{TAB_LABELS[id]}</button>
-                  )) : <span className="rs-hint pad">所有页签均已打开</span>}
+
+            <div className="ws-content" data-active-tab={activeTab}>
+              {renderActiveTab()}
+            </div>
+
+            <footer className="ws-footer" data-testid="workspace-footer">
+              <div className="ws-footer-meta-row">
+                <span className="ws-footer-project" title={draft.root || ''}>{draft.root ? `${projectLabel} · ${draft.root}` : '未选择项目'}</span>
+                <button type="button" className="ws-footer-count" onClick={() => controller.activateTab('sources')}>
+                  {sources.length} 项来源
+                </button>
+                <span className={`ws-footer-summary ${summary.tone || ''}`} title={summary.text} data-testid="footer-summary">
+                  {summary.text}
+                </span>
+              </div>
+              <div className="ws-footer-actions-row">
+                <div className="rs-toolbar ws-footer-actions">
+                  <select
+                    className="rs-select sm"
+                    aria-label="底栏同名文件策略"
+                    value={draft.conflict}
+                    title="同名文件冲突处理方式"
+                    disabled={state.busy}
+                    onChange={e => controller.setConflict(e.target.value as ConflictStrategy)}
+                  >
+                    <option value="skip">同名跳过</option>
+                    <option value="backup-replace">备份后替换</option>
+                  </select>
+                  <button type="button" className="rs-btn sm" onClick={() => controller.footerCode()}>代码预览</button>
+                  <button
+                    type="button"
+                    className="rs-btn sm"
+                    disabled={!state.ready || state.busy}
+                    onClick={() => void controller.previewImport()}
+                  >
+                    {state.busy ? '处理中…' : '预览导入'}
+                  </button>
+                  <button
+                    type="button"
+                    className="rs-btn sm primary"
+                    disabled={!controller.canImport(draft)}
+                    onClick={() => void controller.runImport()}
+                  >
+                    导入
+                  </button>
+                  <button type="button" className="rs-btn sm" onClick={() => controller.activateTab('plan')}>导入计划</button>
+                </div>
+              </div>
+              <div className={`ws-status-line ${state.statusError ? 'error' : ''}`} role="status" data-testid="global-status">{state.statusText || '准备就绪'}</div>
+            </footer>
+          </div>
+
+          {!state.panes.rightCollapsed && <ProjectTree />}
+        </div>
+
+        {state.imagePreview && (
+          <div className="rs-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) controller.closeImagePreview(); }}>
+            <div className="rs-modal image-modal" role="dialog" aria-modal="true" aria-label="图片预览">
+              <div className="rs-modal-head">
+                <h3>{state.imagePreview.title}</h3>
+                <div className="rs-toolbar">
+                  {state.imagePreview.dataUrl && (
+                    <button type="button" className="rs-btn sm" onClick={() => controller.toggleImageOriginalSize()}>
+                      {state.imagePreview.originalSize ? '适应窗口' : '原始尺寸'}
+                    </button>
+                  )}
+                  <button type="button" className="rs-btn sm" onClick={() => controller.closeImagePreview()}>关闭预览</button>
+                </div>
+              </div>
+              {state.imagePreview.loading && <p className="rs-hint">正在加载图片…</p>}
+              {state.imagePreview.error && <p className="rs-notice error" role="alert">{state.imagePreview.error}</p>}
+              {state.imagePreview.dataUrl && (
+                <div className="rs-image-scroll">
+                  <img
+                    src={state.imagePreview.dataUrl}
+                    alt={state.imagePreview.title}
+                    style={state.imagePreview.originalSize ? { maxWidth: 'none', maxHeight: 'none' } : { maxWidth: '100%', maxHeight: '60vh', objectFit: 'contain' }}
+                  />
                 </div>
               )}
             </div>
           </div>
-
-          <div className="ws-content">
-            <div className="legacy-host" style={{ display: isLegacyActive ? 'block' : 'none' }}>
-              <iframe
-                key={reloadKey}
-                ref={frameRef}
-                title="源码导入工作区"
-                src={PANEL_URL}
-                sandbox="allow-scripts"
-                className="panel-frame"
-              />
-            </div>
-            {!isLegacyActive && renderCenterContent()}
-          </div>
-
-          <footer className="ws-footer">
-            <div className="ws-footer-top">
-              <span className="ws-footer-project" title={snapshot?.root || ''}>
-                {snapshot?.projectName || snapshot?.root || '未选择项目'}
-              </span>
-              <button type="button" className="ws-footer-count" onClick={() => activateTab('sources')}>
-                {snapshot?.footerSourceText || '0 项来源'}
-              </button>
-              <span className={`ws-footer-summary ${summaryClass}`} title={snapshot?.summaryText || ''}>
-                {snapshot?.summaryText || '尚未预览。'}
-              </span>
-              <div className="rs-toolbar">
-                <select
-                  className="rs-select sm"
-                  value={snapshot?.conflict || 'skip'}
-                  title="同名文件冲突处理方式"
-                  onChange={e => void send('setConflict', { conflict: e.target.value })}
-                >
-                  <option value="skip">同名跳过</option>
-                  <option value="backup-replace">备份后替换</option>
-                </select>
-                <button type="button" className="rs-btn sm" onClick={() => void send('footerCode')}>代码预览</button>
-                <button
-                  type="button"
-                  className="rs-btn sm"
-                  disabled={!snapshot?.canPreview}
-                  onClick={() => void send('previewImport').catch(err => setActionError(String(err)))}
-                >
-                  {snapshot?.busy ? '处理中…' : '预览导入'}
-                </button>
-                <button
-                  type="button"
-                  className="rs-btn sm primary"
-                  disabled={!snapshot?.canImport}
-                  onClick={() => void send('runImport', { conflict: snapshot?.conflict || 'skip' }).catch(err => setActionError(String(err)))}
-                >
-                  导入
-                </button>
-                <button type="button" className="rs-btn sm" onClick={() => activateTab('plan')}>导入计划</button>
-              </div>
-            </div>
-            <div className={`ws-status-line ${statusClass}`} role="status">{actionError || snapshot?.statusText || '准备就绪'}</div>
-          </footer>
-        </div>
-
-        {showTree && <ProjectTree root={snapshot?.root || ''} send={send} />}
+        )}
       </div>
-    </div>
+    </WorkspaceContext.Provider>
   );
 }

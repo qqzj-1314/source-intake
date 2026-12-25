@@ -3,12 +3,19 @@ name: Verify source intake
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
     paths:
       - 'plugin/**'
       - 'skill/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'electron.vite.config.ts'
+      - 'electron-builder.yml'
+      - 'vitest.config.ts'
       - '.github/workflows/**'
       - '.claude-plugin/**'
       - 'bin/**'
@@ -19,6 +26,13 @@ on:
       - 'skill/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'electron.vite.config.ts'
+      - 'electron-builder.yml'
+      - 'vitest.config.ts'
       - '.github/workflows/**'
       - '.claude-plugin/**'
       - 'bin/**'
@@ -78,3 +92,52 @@ jobs:
       - name: Python regression tests on Windows and macOS
         if: runner.os != 'Linux'
         run: python -B -X utf8 -m unittest discover -s tests -v
+
+  desktop:
+    name: Windows desktop (typecheck, build, tests, engine cache, packaging, UI smoke)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            plugin/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install locked dependencies
+        run: |
+          npm ci
+          npm --prefix plugin ci --ignore-scripts
+      - name: Verify standalone bundles match current source
+        run: node scripts/verify-standalone.mjs
+      - name: Typecheck and build desktop
+        run: |
+          npm run typecheck
+          npm run build
+      - name: Consecutive engine packaging reuses cache
+        run: |
+          npm run build:engine
+          npm run build:engine > engine-build-second.log 2>&1
+          cat engine-build-second.log
+          grep -q "跳过 PyInstaller 构建" engine-build-second.log
+      - name: Desktop tests (including Python-free bundled exes) and plugin tests
+        run: |
+          npm test
+          npm run test:plugin
+      - name: Consecutive desktop packaging and real UI smoke on unpacked app
+        run: |
+          npm run package
+          npm run package
+          npm run smoke

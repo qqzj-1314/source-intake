@@ -1,17 +1,9 @@
-import { app, BrowserWindow, clipboard, ipcMain, protocol } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { IPC_CHANNELS, type RuntimeInfo } from '../shared/ipc';
 import { startDesktopBackend, type DesktopBackend } from './backend';
 import { createElectronNativeBridge } from './electron-native';
 import { resolveDesktopPaths } from './paths';
-import { buildPanelHeaders, composeDesktopPanelHtml, PANEL_SCHEME } from './protocol';
-
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: PANEL_SCHEME,
-    privileges: { standard: true, secure: true, supportFetchAPI: false, stream: true },
-  },
-]);
 
 let mainWindow: BrowserWindow | null = null;
 let backendPromise: Promise<DesktopBackend> | null = null;
@@ -125,19 +117,6 @@ async function main(): Promise<void> {
   });
 
   await app.whenReady();
-
-  protocol.handle(PANEL_SCHEME, async request => {
-    const url = new URL(request.url);
-    if (request.method !== 'GET' || url.host !== 'panel' || !['/', '/panel.html'].includes(url.pathname)) {
-      return new Response('未找到资源', { status: 404 });
-    }
-    try {
-      const html = composeDesktopPanelHtml(await (await getBackend()).panelHtml());
-      return new Response(html, { status: 200, headers: buildPanelHeaders(html) });
-    } catch {
-      return new Response('面板加载失败', { status: 503 });
-    }
-  });
 
   registerIpc();
   ipcMain.handle(IPC_CHANNELS.writeClipboard, (event, text: unknown) => {

@@ -9,7 +9,7 @@
   "entries": {
     "server": {
       "path": "bin/universal-server.mjs",
-      "sha256": "a489a6aa0cf363e109e5d95782d78495564bc1f47a1d551399cf979ccc10852b"
+      "sha256": "8a70ea25f49d63057a29f7b544131fba8db8fab606bf941fd560a3410fd7f3f7"
     },
     "doctor": {
       "path": "bin/doctor.mjs",
@@ -19,7 +19,7 @@
   "sources": {
     "plugin/bos-client.mjs": "7dbd0477a97d9217cb007f95808c8af1614a223cdb5d2254c1c94b5640613c04",
     "plugin/bos-materials.mjs": "0942f5e7e3b59ba17440fea5d17b60ce0e2600153bb1561e4b5299f9ceb308b7",
-    "plugin/contracts.mjs": "62a1a64975b83615f09f62389dd07c0df8c0d0250da042ca4f2347e843e5d202",
+    "plugin/contracts.mjs": "253fd3e6b746cab358fe345694c6621a6dab784f72214a9f3317ae947c0ddef2",
     "plugin/engine.mjs": "cbf9a5510d1cdf79447b72ac55cf91af45014c0bc803157cb7fff9046b1abfee",
     "plugin/package-lock.json": "435e4ee1ea18d448f37cf5d9044933d54cd0aa72bd9fa1b9848982e8ad3d1c3d",
     "plugin/package.json": "164e4246729518703e5c664efebd7443c31a80c03d8b21e72065f507a692bf4b",

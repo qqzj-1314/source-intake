@@ -619,6 +619,8 @@ export async function createServer({
         profile: input.profile,
         routes: input.routes ?? {},
         cls_layout: input.cls_layout,
+        ...(input.expected_revision !== undefined ? { expectedRevision: input.expected_revision } : {}),
+        ...(input.expected_project_revision !== undefined ? { expectedProjectRevision: input.expected_project_revision } : {}),
       });
       await registerProjectRoot(input.root);
       let rootExists = false;

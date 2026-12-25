@@ -14,7 +14,8 @@
     "test:plugin": "npm --prefix plugin test",
     "build:engine": "node scripts/build-engine-bin.mjs",
     "package": "npm run build:engine && npm run build && electron-builder --dir",
-    "dist": "npm run build:engine && npm run build && electron-builder"
+    "dist": "npm run build:engine && npm run build && electron-builder",
+    "smoke": "node scripts/smoke-desktop.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",
@@ -22,6 +23,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -29,6 +32,8 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
     "typescript": "~5.9.0",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

@@ -66,17 +66,20 @@ npm --prefix plugin run web
 npm install
 npm --prefix plugin ci --ignore-scripts
 npm run dev          # 开发模式（HMR）
+npm run build:engine # 先用 PyInstaller 构建 4 个内核 exe（桌面测试强制要求 4 个 exe 均存在）
 npm run build        # 构建主进程、preload 与 React 渲染层到 out/
-npm test             # 桌面端测试（tests/desktop/）
-npm run build:engine # 用 PyInstaller 构建 4 个 Python 内核 exe 到 build/engine-bin/（按哈希复用缓存）
+npm test             # 桌面端测试（tests/desktop/，含免 Python 内核实测）
 npm run package      # 免安装目录打包到 release/win-unpacked/（自动先执行 build:engine）
 npm run dist         # NSIS 安装包与 ZIP 打包
+npm run smoke        # 对已打包的 release/win-unpacked/源码导入.exe 执行真实界面冒烟测试
 ```
 
 - 桌面版通过随包的 PyInstaller 单文件可执行文件（`source_intake`、`requirement_context`、`requirement_index`、`requirement_handoff`）直接运行内核，**最终用户无需安装 Node.js 或 Python**。构建脚本在 `build/pyinstaller-venv` 独立虚拟环境中安装 PyInstaller，不修改全局 Python 包。
 - 缺少任一随包可执行文件时自动回退到 `python script.py`（需本机 Python 3.10+，可用 `SOURCE_INTAKE_PYTHON` 指定解释器）。`plugin/engine.mjs` 通过 `SOURCE_INTAKE_ENGINE_BIN_DIR` 定位随包可执行文件目录，默认不设置，不影响原 MCP / Skill 入口。
-- 桌面工作区采用 React 外壳 + 常驻沙箱 iframe（自定义协议 `si-panel://` 与哈希 CSP）。**已迁移为 React 组件的模块**：项目侧栏（`ProjectSidebar`）、右侧目录树（`ProjectTree`）、来源清单（`SourceList`）、带行号的代码/图片预览（`CodePreview`）、提示词模板与 Orca 发送（`PromptPanel`）、独立 BOS 查询页签（`BosPanel`）、远端拉取（`RemotePanel`），以及顶栏与底部预览/导入操作栏。关联需求手工表单、粘贴代码、需求附件、目录规则、已有需求、预览与导入结果等页签暂由 iframe 内的原面板渲染。
-- 桥接机制：`panel.js` 在末尾只暴露 `window.__siBridge`（快照 + 受控动作 + 变更订阅），所有草稿保存/恢复、预览失效、状态机逻辑仍由原函数执行；桌面注入脚本通过 `{ jsonrpc:'2.0', siBridge:true, ... }` 信封与外层 React 通信（不带 `method` 字段），避免与插件自带 `panel-bridge.js` 的 JSON-RPC 请求冲突。
+- 桌面工作区为**纯 React 界面**，不使用 iframe、自定义 `si-panel:` 协议或 DOM 桥接。全部 11 个页签（关联需求、BOS 查询、拉取代码、粘贴代码、代码预览、来源清单、需求附件、目录规则、已有需求、预览与导入、AI 提示词）以及项目侧栏、目录树和底栏都由 React 组件渲染。原 `window.__siBridge` 已从 `panel.js` 移除；插件自身的 MCP Apps 桥 `panel-bridge.js` 与原面板入口保持原样。
+- 状态与操作集中在可独立测试的纯状态控制器 `src/shared/workspace/controller.ts`（`WorkspaceController`），通过 `window.sourceIntakeDesktop.callTool` 调用复用后端 `plugin/server.mjs` 暴露的 `panel_*` 工具（内存 MCP 传输，见 `src/main/backend.ts`），业务规则（请求构造、BOS 归一化与关联、目录规则、预览令牌与冲突策略）与插件共用同一后端实现。草稿按规范化项目路径分别保存在 `drafts` 中，切换页签和 A→B→A 切换项目不会丢失；一键清屏只清理当前项目草稿。
+- 设置并发与模板记忆：`plugin/settings.mjs` 的 `saveProject` 与 `savePromptPreferences` 均使用原子 `mkdir` 锁目录与目录内唯一不可变持有者令牌文件的跨进程互斥锁：释放时只删自己的具体令牌文件并仅在目录为空（`rmdir` 遇 `ENOTEMPTY` 自动失败）时移除锁目录，回收只删已核实的特定死进程令牌文件或超期损坏令牌、绝不重命名挪走锁目录；兼容旧版遗留文件锁且在其持有者确认死亡并超期后才回收；活进程持有的锁不会因子系统休眠或 I/O 卡顿导致时间变旧而被抢占。项目设置按项目维度记录 `project_revisions`，且每个项目草稿绑定自己读取时的基准版本 `baseProjectRevision`：不同项目的并发修改在锁内合并，其他项目保存或全局刷新不会升级旧草稿的基准；同一项目的过期写入拒绝并反馈，冲突后后续自动保存也不会写回，用户可点击“重新读取最新项目规则/重新读取项目规则”显式载入最新基准后再编辑保存；提示词偏好的 `revision` 检查与写入在同一跨进程锁内完成。关闭“记住上次选择”时模板选择仅作用于当前会话，不写回持久化默认值。
+- 冒烟测试隔离：`scripts/smoke-desktop.mjs` 使用 `playwright-core` 的 `_electron.launch({ executablePath: 成品路径, args: ['--user-data-dir=' + 临时profile目录, '--disable-gpu'], env })` 启动打包成品，`env` 将 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE`、`HOME` 全部指向预先创建的临时目录，清除 `IMEDWAY_*`（BOS 变量）、`ORCA_*`、`ELECTRON_RUN_AS_NODE`、`ELECTRON_RENDERER_URL`、`SOURCE_INTAKE_ENGINE`、`NODE_OPTIONS`，并指定无效的 `SOURCE_INTAKE_PYTHON` 强制使用随包内核 EXE。由 Playwright 自动分配临时本机调试端口供测试临时连接，脚本不指定固定端口，应用正常启动不需要调试参数；脚本不禁用沙箱、不使用固定 profile，结束后通过 `app.close()` 关闭并清理临时目录。
 - 若 Electron 二进制从 GitHub 下载失败，可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，或在本机打包时使用 `npx electron-builder --dir --config.electronDist=node_modules/electron/dist`。
 
 ## 使用
