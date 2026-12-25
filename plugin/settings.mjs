@@ -146,12 +146,21 @@ export class SettingsStore {
       if (recent.length >= MAX_RECENT) break;
     }
 
+    // Legacy keys may use different separators for the same saved directory.
+    // Prefer panel settings by both stored key and project root.
     const projects = {};
-    for (const source of [legacy.projects, panel.projects]) {
+    const panelRoots = new Set();
+    for (const source of [panel.projects, legacy.projects]) {
       if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
       for (const [key, value] of Object.entries(source)) {
         const project = normalizeProject(value);
-        if (project) projects[String(key)] = project;
+        if (!project || Object.hasOwn(projects, key)) continue;
+        if (source === panel.projects) {
+          if (project.root) panelRoots.add(project.root);
+        } else if (panelRoots.has(project.root)) {
+          continue;
+        }
+        projects[key] = project;
       }
     }
     return {

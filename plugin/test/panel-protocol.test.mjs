@@ -84,6 +84,24 @@ test('real MCP initialize/tools/resources expose the panel resource and app-only
   assert.match(bridge, /ui\/initialize/);
 });
 
+test('panel settings take precedence when legacy and current keys use different separators', async t => {
+  const { root, settingsDir, call } = await fixture(t);
+  const project = join(root, '项目');
+  const legacyKey = project.replace(/[\\/]/g, separator => separator === '/' ? '\\' : '/').toLowerCase();
+  const legacyPath = await writeLegacySettings(settingsDir, {
+    projects: { [legacyKey]: { root: project, project_name: '旧名称', profile: 'flat' } },
+  });
+  const before = await readFile(legacyPath);
+  const saved = await call('panel_save_settings', { root: project, project_name: '新名称', profile: 'hisui' });
+  assert.equal(saved.isError, undefined, saved.content?.[0]?.text);
+  const { settings } = (await call('panel_state')).structuredContent;
+  const projects = Object.values(settings.projects);
+  assert.equal(projects.length, 1);
+  assert.equal(projects[0].project_name, '新名称');
+  assert.equal(projects[0].profile, 'hisui');
+  assert.deepEqual(await readFile(legacyPath), before);
+});
+
 test('panel_state merges legacy preferences; panel_save_settings never overwrites the old settings file', async t => {
   const { root, settingsDir, call } = await fixture(t);
   const legacyPath = await writeLegacySettings(settingsDir, {
