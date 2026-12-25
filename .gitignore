@@ -42,3 +42,16 @@
 **/院内连接.json
 **/导出模板.json
 !/启动源码导入Web.cmd
+
+# Desktop app (Electron + React)
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/tsconfig.node.json
+!/tsconfig.web.json
+!/electron.vite.config.ts
+!/vitest.config.ts
+!/electron-builder.yml
+!/src/
+/out/
+/release/

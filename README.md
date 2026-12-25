@@ -58,6 +58,24 @@ npm --prefix plugin run web
 - 使用完毕在启动窗口按 Ctrl+C 停止服务。单独关闭浏览器不会结束进程。
 - 更换版本后重启服务。Codex 内嵌入口需重启相应 MCP 进程或 Codex 才能加载新代码。
 
+## 独立桌面版（Electron + React + TypeScript）
+
+桌面版代码在仓库根目录（`src/main`、`src/preload`、`src/renderer`），直接复用 `plugin/` 后端与 `skill/` Python 内核；`plugin/` 原有 MCP、Web 和 Skill 入口保持不变。文件/目录选择、剪贴板文本与截图已改用 Electron 原生能力，不再依赖 Tk。
+
+```powershell
+npm install
+npm --prefix plugin ci --ignore-scripts
+npm run dev          # 开发模式（HMR）
+npm run build        # 构建主进程、preload 与 React 渲染层到 out/
+npm test             # 桌面端测试（tests/desktop/）
+npm run package      # 免安装目录打包到 release/win-unpacked/
+npm run dist         # NSIS 安装包与 ZIP 打包
+```
+
+- 打包后通过 `extraResources` 携带 `plugin/`（含生产依赖）与 `skill/`，无需用户预装 Node.js，但仍需本机 Python 3.10+（可通过 `SOURCE_INTAKE_PYTHON` 指定解释器）；后续可将 Python 内核改为随包内嵌运行时。
+- 桌面窗口由 React 外壳 + 沙箱 iframe 承载现有面板（自定义协议 `si-panel://` 与哈希 CSP），面板工具调用经 `contextBridge` IPC 直连主进程内的 MCP Server（仅放行 `panel_*` app-only 工具）。后续可在 `src/renderer/` 中按功能块逐步替换为纯 React 页面。
+- 若 Electron 二进制从 GitHub 下载失败，可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，或在本机打包时使用 `npx electron-builder --dir --config.electronDist=node_modules/electron/dist`。
+
 ## 使用
 
 在左栏选择已保存的项目，或用“＋”填写项目名并选择目录。尚不存在的目标目录会在导入时创建。同名项目可以按路径区分。窗口较窄时，用顶部的“项目”和“目录树”切换侧栏。

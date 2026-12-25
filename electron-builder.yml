@@ -1,0 +1,30 @@
+appId: com.sourceintake.desktop
+productName: 源码导入
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: plugin
+    to: source-intake/plugin
+    filter:
+      - "**/*"
+      - "!test/**"
+      - "!.local/**"
+      - "!harness.mjs"
+  - from: plugin/node_modules
+    to: source-intake/plugin/node_modules
+    filter:
+      - "**/*"
+      - "!esbuild/**"
+      - "!@esbuild/**"
+  - from: skill
+    to: source-intake/skill
+win:
+  target:
+    - nsis
+    - zip
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
