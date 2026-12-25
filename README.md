@@ -75,7 +75,8 @@ npm run dist         # NSIS 安装包与 ZIP 打包
 
 - 桌面版通过随包的 PyInstaller 单文件可执行文件（`source_intake`、`requirement_context`、`requirement_index`、`requirement_handoff`）直接运行内核，**最终用户无需安装 Node.js 或 Python**。构建脚本在 `build/pyinstaller-venv` 独立虚拟环境中安装 PyInstaller，不修改全局 Python 包。
 - 缺少任一随包可执行文件时自动回退到 `python script.py`（需本机 Python 3.10+，可用 `SOURCE_INTAKE_PYTHON` 指定解释器）。`plugin/engine.mjs` 通过 `SOURCE_INTAKE_ENGINE_BIN_DIR` 定位随包可执行文件目录，默认不设置，不影响原 MCP / Skill 入口。
-- 桌面窗口由 React 外壳 + 沙箱 iframe 承载现有面板（自定义协议 `si-panel://` 与哈希 CSP），面板工具调用经 `contextBridge` IPC 直连主进程内的 MCP Server（仅放行 `panel_*` app-only 工具）。后续可在 `src/renderer/` 中按功能块逐步替换为纯 React 页面。
+- 桌面工作区采用 React 外壳 + 常驻沙箱 iframe（自定义协议 `si-panel://` 与哈希 CSP）。**已迁移为 React 组件的模块**：项目侧栏（`ProjectSidebar`）、右侧目录树（`ProjectTree`）、来源清单（`SourceList`）、带行号的代码/图片预览（`CodePreview`）、提示词模板与 Orca 发送（`PromptPanel`）、独立 BOS 查询页签（`BosPanel`）、远端拉取（`RemotePanel`），以及顶栏与底部预览/导入操作栏。关联需求手工表单、粘贴代码、需求附件、目录规则、已有需求、预览与导入结果等页签暂由 iframe 内的原面板渲染。
+- 桥接机制：`panel.js` 在末尾只暴露 `window.__siBridge`（快照 + 受控动作 + 变更订阅），所有草稿保存/恢复、预览失效、状态机逻辑仍由原函数执行；桌面注入脚本通过 `{ jsonrpc:'2.0', siBridge:true, ... }` 信封与外层 React 通信（不带 `method` 字段），避免与插件自带 `panel-bridge.js` 的 JSON-RPC 请求冲突。
 - 若 Electron 二进制从 GitHub 下载失败，可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，或在本机打包时使用 `npx electron-builder --dir --config.electronDist=node_modules/electron/dist`。
 
 ## 使用

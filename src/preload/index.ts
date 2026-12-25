@@ -8,6 +8,9 @@ const api: SourceIntakeDesktopApi = {
   getRuntimeInfo() {
     return ipcRenderer.invoke(IPC_CHANNELS.getRuntimeInfo);
   },
+  writeClipboard(text) {
+    return ipcRenderer.invoke(IPC_CHANNELS.writeClipboard, text);
+  },
 };
 
 contextBridge.exposeInMainWorld('sourceIntakeDesktop', api);

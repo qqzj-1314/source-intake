@@ -1,6 +1,7 @@
 export const IPC_CHANNELS = {
   callTool: 'si:call-tool',
   getRuntimeInfo: 'si:get-runtime-info',
+  writeClipboard: 'si:write-clipboard',
 } as const;
 
 export interface RuntimeInfo {
@@ -25,4 +26,5 @@ export interface McpToolResult {
 export interface SourceIntakeDesktopApi {
   callTool(name: string, args?: Record<string, unknown>): Promise<McpToolResult>;
   getRuntimeInfo(): Promise<RuntimeInfo>;
+  writeClipboard(text: string): Promise<boolean>;
 }

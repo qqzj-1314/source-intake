@@ -1,10 +1,10 @@
-import { app, BrowserWindow, ipcMain, protocol } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, protocol } from 'electron';
 import { join } from 'node:path';
 import { IPC_CHANNELS, type RuntimeInfo } from '../shared/ipc';
 import { startDesktopBackend, type DesktopBackend } from './backend';
 import { createElectronNativeBridge } from './electron-native';
 import { resolveDesktopPaths } from './paths';
-import { buildPanelHeaders, PANEL_SCHEME, PANEL_URL } from './protocol';
+import { buildPanelHeaders, composeDesktopPanelHtml, PANEL_SCHEME } from './protocol';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
       return new Response('未找到资源', { status: 404 });
     }
     try {
-      const html = await (await getBackend()).panelHtml();
+      const html = composeDesktopPanelHtml(await (await getBackend()).panelHtml());
       return new Response(html, { status: 200, headers: buildPanelHeaders(html) });
     } catch {
       return new Response('面板加载失败', { status: 503 });
@@ -140,6 +140,12 @@ async function main(): Promise<void> {
   });
 
   registerIpc();
+  ipcMain.handle(IPC_CHANNELS.writeClipboard, (event, text: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error('仅主窗口可写入剪贴板');
+    if (typeof text !== 'string' || text.length > 512 * 1024) throw new Error('剪贴板文本不合法');
+    clipboard.writeText(text);
+    return true;
+  });
   await createMainWindow();
   void getBackend().catch(() => {});
 
