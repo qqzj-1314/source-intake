@@ -55,6 +55,20 @@ export const importSchema = z.object({
   conflict: z.enum(['skip', 'backup-replace']).default('skip'),
 }).strict();
 
+export const fsListSchema = z.object({
+  root: z.string().trim().min(1).max(4096),
+  relative_path: z.string().max(4096).default(''),
+  offset: z.number().int().min(0).max(1_000_000).default(0),
+  limit: z.number().int().min(1).max(500).default(200),
+}).strict();
+
+export const fsReadSchema = z.object({
+  root: z.string().trim().min(1).max(4096).optional(),
+  relative_path: z.string().min(1).max(4096).optional(),
+  path: z.string().trim().min(1).max(4096).optional(),
+  stage_id: z.string().uuid().optional(),
+}).strict();
+
 export const saveSettingsSchema = z.object({
   root: z.string().trim().min(1).max(4096),
   project_name: z.string().max(200).optional(),

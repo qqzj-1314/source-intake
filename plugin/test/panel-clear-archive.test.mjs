@@ -175,6 +175,50 @@ async function createPanel(t, { bos, serverOptions = {}, intercept } = {}) {
 
 const idleBos = query => ({ status: () => ({ configured: true, connected: false }), query, close: async () => {} });
 
+test('project drafts isolate replacement policy, pending code reads, paste text and import state', async t => {
+  let release;
+  const panel = await createPanel(t, {
+    bos: idleBos(async () => []),
+    intercept({ name, invoke }) {
+      if (name === 'panel_fs_read') return new Promise(resolve => { release = resolve; });
+      return invoke();
+    },
+  });
+  const field = id => panel.elements.get(id);
+  const a = join(panel.fixture.root, 'A');
+  const b = join(panel.fixture.root, 'B');
+  await panel.input('root', a);
+  await panel.input('requirement-id', 'A-1');
+  await panel.change('conflict', 'backup-replace');
+  await panel.click('choose-files');
+  await panel.input('paste-text', 'const a = 1;');
+  await panel.click('preview');
+  assert.equal(field('import').disabled, false);
+  await panel.click('footer-code-btn');
+  await waitFor(() => Boolean(release), 'pending file read');
+  await panel.input('root', b);
+  release({ kind: 'text', text: 'old project', bytes: 11, origin: 'local' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(field('code-viewer').textContent, '');
+  assert.equal(field('conflict').value, 'skip');
+  assert.equal(field('source-list').children.length, 0);
+  assert.equal(field('paste-text').value, '');
+  assert.equal(field('requirement-id').value, '');
+  assert.equal(field('import').disabled, true);
+  await panel.click('clear-panel');
+  await panel.input('root', a);
+  assert.equal(field('source-list').children.length, 1);
+  assert.equal(field('conflict').value, 'backup-replace');
+  assert.equal(field('paste-text').value, 'const a = 1;');
+  assert.equal(field('requirement-id').value, 'A-1');
+  assert.equal(field('import').disabled, true);
+  await panel.input('paste-filename', 'a.js');
+  await panel.click('add-paste');
+  assert.equal(field('source-list').children.length, 2);
+  await panel.click('footer-import');
+  assert.equal(panel.calls.filter(item => item.name === 'panel_import').length, 0);
+});
+
 test('Orca sends the displayed text once and keeps the server-selected project for history', async t => {
   const launches = [];
   let release;

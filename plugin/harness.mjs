@@ -161,7 +161,7 @@ export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '12
 
   const allowedTools = new Set(['open_panel', 'panel_state', 'panel_choose_directory', 'panel_choose_files',
     'panel_clipboard', 'panel_preview', 'panel_import', 'panel_save_settings', 'panel_save_prompts', 'panel_screenshot', 'panel_list_requirements', 'panel_add_image', 'panel_image_preview',
-    'panel_bos_status', 'panel_bos_query', 'panel_bos_collect', 'panel_send_orca']);
+    'panel_bos_status', 'panel_bos_query', 'panel_bos_collect', 'panel_send_orca', 'panel_fs_list', 'panel_fs_read']);
   const screenshotPaths = new Set();
 
   async function restrictedCall(name, args) {
@@ -184,6 +184,19 @@ export async function startHarness({ python, engine = DEFAULT_ENGINE, host = '12
     }
     if (['panel_save_settings', 'panel_list_requirements'].includes(name) && !within(args.root, root)) {
       throw new Error('Harness 只允许保存临时演示目录。');
+    }
+    if (name === 'panel_fs_list' && !within(args.root, root)) {
+      throw new Error('Harness 只允许浏览临时演示目录。');
+    }
+    if (name === 'panel_fs_read' && args.root && !within(args.root, root)) {
+      throw new Error('Harness 只允许读取临时演示目录。');
+    }
+    if (name === 'panel_fs_read' && args.path) {
+      let candidate = resolve(args.path);
+      try { candidate = await realpath(candidate); } catch {}
+      if (!within(candidate, root) && !screenshotPaths.has(candidate)) {
+        throw new Error('Harness 只允许预览临时演示文件。');
+      }
     }
     const response = await client.callTool({ name, arguments: args });
     if (name === 'panel_bos_collect' && response.structuredContent) {

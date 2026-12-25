@@ -1,8 +1,8 @@
-import { previewSchema, importSchema, saveSettingsSchema, buildRequest } from './contracts.mjs';
+import { previewSchema, importSchema, saveSettingsSchema, buildRequest, fsListSchema, fsReadSchema } from './contracts.mjs';
 export { buildRequest } from './contracts.mjs';
-import { readFile, mkdtemp, writeFile, rm, realpath, open, lstat } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm, realpath, open, lstat, stat } from 'node:fs/promises';
 import { decodeRaster, inspectRaster, MAX_IMAGE_BYTES } from './image-format.mjs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { join, dirname, basename, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,6 +18,7 @@ import { createOrcaTargets } from './orca-targets.mjs';
 import { bosQuerySchema, createBosClient, normalizeBosRequirement } from './bos-client.mjs';
 import { buildBosRawRecordSnapshot, collectBosMaterials, safeExtension } from './bos-materials.mjs';
 import { createRemoteReader } from './remote-reader.mjs';
+import { listProjectDirectory, readProjectFile, readPreviewTarget } from './file-browser.mjs';
 
 export const PANEL_URI = 'ui://source-intake/panel/v1';
 export const mimeType = 'text/html;profile=mcp-app';
@@ -80,9 +81,74 @@ export async function createServer({
   const bosSessionDirs = new Map();
   const pendingCollections = new Map();
   let stagedBosBytes = 0;
+  const projectRoots = new Map();
+  const previewablePaths = new Map();
+  const stagedPaths = new Set();
+  const stageTokens = new Map();
+  const rootPath = value => resolve(value.trim().replace(/^~(?=$|[\\/])/, homedir()));
+  const rootKey = path => process.platform === 'win32' ? path.toLowerCase() : path;
+
+  // Pin the nearest existing ancestor as well, since a new project may not exist yet.
+  async function canonicalTarget(path) {
+    let current = path;
+    const missing = [];
+    for (;;) {
+      try { return join(await realpath(current), ...missing); }
+      catch (error) {
+        if (error.code !== 'ENOENT' || dirname(current) === current) throw error;
+        missing.unshift(basename(current));
+        current = dirname(current);
+      }
+    }
+  }
+  async function registerProjectRoot(path) {
+    if (typeof path !== 'string' || !path.trim()) return;
+    const absolute = rootPath(path);
+    let pinned;
+    try { pinned = await canonicalTarget(absolute); } catch { /* Report inaccessible trees on expansion. */ }
+    projectRoots.set(rootKey(absolute), { absolute, pinned });
+  }
+  async function lookupProjectRoot(value) {
+    const entry = projectRoots.get(rootKey(rootPath(value)));
+    if (!entry) return null;
+    const info = await lstat(entry.absolute).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (info?.isSymbolicLink()) throw new Error('项目根目录是符号链接或目录联接，请选择实际目录。');
+    const actual = await canonicalTarget(entry.absolute);
+    if (entry.pinned && rootKey(actual) !== rootKey(entry.pinned)) throw new Error('项目真实目录已变化，请重新选择目录。');
+    entry.pinned = actual;
+    return actual;
+  }
+  function registerSavedRoots(settings) {
+    // Listing projects must not probe every disk or offline network share at startup.
+    const roots = Object.values(settings?.projects || {}).map(project => project?.root);
+    for (const path of [...roots, ...(settings?.recent_roots || [])]) {
+      if (!path?.trim()) continue;
+      const absolute = rootPath(path);
+      if (!projectRoots.has(rootKey(absolute))) projectRoots.set(rootKey(absolute), { absolute });
+    }
+  }
+  async function registerStagedFile(filePath) {
+    const absolute = resolve(filePath);
+    try {
+      const actual = await realpath(absolute);
+      previewablePaths.set(absolute, actual);
+      stagedPaths.add(absolute);
+      const stageId = randomUUID();
+      stageTokens.set(stageId, { path: absolute, realPath: actual });
+      while (stageTokens.size > 5000) stageTokens.delete(stageTokens.keys().next().value);
+      return stageId;
+    } catch { return undefined; }
+  }
   async function authorizeImages(paths) {
     for (const path of paths) {
-      try { imageFiles.set(resolve(path), await realpath(path)); } catch { /* Selection remains usable even if the file later disappears. */ }
+      try {
+        const actual = await realpath(path);
+        imageFiles.set(resolve(path), actual);
+        previewablePaths.set(resolve(path), actual);
+      } catch { /* Selection remains usable even if the file later disappears. */ }
     }
   }
   async function stageImage(bytes, format) {
@@ -113,6 +179,15 @@ export async function createServer({
     const prefix = `${resolve(directory)}${sep}`.toLowerCase();
     for (const key of [...imageFiles.keys()]) {
       if (key.toLowerCase().startsWith(prefix)) imageFiles.delete(key);
+    }
+    for (const path of stagedPaths) {
+      if (path.toLowerCase().startsWith(prefix)) {
+        stagedPaths.delete(path);
+        previewablePaths.delete(path);
+      }
+    }
+    for (const [token, entry] of stageTokens) {
+      if (entry.path.toLowerCase().startsWith(prefix)) stageTokens.delete(token);
     }
     await removeTempDir(directory, 'source-intake-bos-');
     if (bosMaterialDirs.delete(directory)) stagedBosBytes = Math.max(0, stagedBosBytes - bytes);
@@ -148,20 +223,23 @@ export async function createServer({
         const target = join(dir, localName);
         await writeFile(target, bytes);
         await authorizeImages([target]);
-        return target;
+        const stageId = await registerStagedFile(target);
+        return { target, stageId };
       };
-      const snapshotPath = await writeStaged(`0000-${randomUUID().slice(0, 8)}.json`, snapshot.bytes);
+      const stagedSnapshot = await writeStaged(`0000-${randomUUID().slice(0, 8)}.json`, snapshot.bytes);
+      const snapshotPath = stagedSnapshot.target;
       const materials = [];
       for (let index = 0; index < collected.items.length; index++) {
         const item = collected.items[index];
         const localName = `${String(index + 1).padStart(4, '0')}-${randomUUID().slice(0, 8)}${safeExtension(item.filename)}`;
-        const path = await writeStaged(localName, item.bytes);
+        const { target: path, stageId } = await writeStaged(localName, item.bytes);
         materials.push({
           path,
           filename: item.filename,
           source: item.source,
           source_url: item.url,
           bytes: item.bytes.length,
+          ...(stageId ? { stage_id: stageId } : {}),
           ...(item.attachment_index !== undefined ? { attachment_index: item.attachment_index } : {}),
         });
       }
@@ -170,7 +248,8 @@ export async function createServer({
       stagedBosBytes += totalBytes;
       if (session_id) bosSessionDirs.set(session_id, dir);
       return {
-        snapshot: { path: snapshotPath, filename: snapshot.filename, bytes: snapshot.bytes.length },
+        snapshot: { path: snapshotPath, filename: snapshot.filename, bytes: snapshot.bytes.length,
+          ...(stagedSnapshot.stageId ? { stage_id: stagedSnapshot.stageId } : {}) },
         materials,
         failures: collected.failures,
         warnings: collected.warnings,
@@ -283,6 +362,7 @@ export async function createServer({
   }, async () => {
     try {
       const [settings, promptPreferences] = await Promise.all([store.load(), store.loadPromptPreferences()]);
+      registerSavedRoots(settings);
       return result({
         settings,
         prompt_preferences: promptPreferences,
@@ -403,8 +483,15 @@ export async function createServer({
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
   }, async ({ session, ids }, extra) => {
-    try { return result(await remoteReader.fetchFiles({ session, ids }, { signal: extra?.signal })); }
-    catch (error) { return toolError(error); }
+    try {
+      const value = await remoteReader.fetchFiles({ session, ids }, { signal: extra?.signal });
+      const items = [];
+      for (const item of value.items || []) {
+        const stageId = await registerStagedFile(item.path);
+        items.push({ ...item, ...(stageId ? { stage_id: stageId } : {}) });
+      }
+      return result({ ...value, items });
+    } catch (error) { return toolError(error); }
   });
 
   server.registerTool('panel_remote_request', {
@@ -432,6 +519,7 @@ export async function createServer({
     try {
       const value = await nativeBridge.chooseDirectory(initial?.trim() || '');
       const canceled = value?.canceled !== false;
+      if (!canceled && value?.path) await registerProjectRoot(String(value.path));
       return result({ canceled, path: canceled ? null : String(value.path) });
     } catch (error) { return toolError(error); }
   });
@@ -485,6 +573,7 @@ export async function createServer({
     try {
       const request = buildRequest(input);
       const plan = await planRequest({ python: pythonPath, engine: enginePath, request });
+      await registerProjectRoot(request.root);
       const token = previews.create({ sessionId: input.session_id || null, request, plan });
       return result({ ...token, plan });
     } catch (error) { return toolError(error); }
@@ -531,7 +620,10 @@ export async function createServer({
         routes: input.routes ?? {},
         cls_layout: input.cls_layout,
       });
-      return result({ settings });
+      await registerProjectRoot(input.root);
+      let rootExists = false;
+      try { rootExists = (await stat(rootPath(input.root))).isDirectory(); } catch { rootExists = false; }
+      return result({ settings, root_exists: rootExists });
     } catch (error) { return toolError(error); }
   });
 
@@ -545,6 +637,56 @@ export async function createServer({
     try {
       const prompt_preferences = await store.savePromptPreferences(input);
       return result({ prompt_preferences });
+    } catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_fs_list', {
+    title: '只读列出项目目录',
+    description: '仅列出已保存、由目录选择器确认或经预览确认的项目根目录下的单层目录项；目录优先、分页返回，拒绝越界与符号链接/联接逃逸，不创建目录、不联网。App-only；模型不可见。',
+    inputSchema: fsListSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ root, relative_path, offset, limit }) => {
+    try {
+      const confirmed = await lookupProjectRoot(root);
+      if (!confirmed) throw new Error('该目录不是已确认的项目根目录；请先选择、保存项目或完成一次预览确认。');
+      return result(await listProjectDirectory({ root: confirmed, relativePath: relative_path, offset, limit }));
+    } catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_fs_read', {
+    title: '只读预览源码或图片',
+    description: '只读读取已确认项目根目录内的相对路径文件，或本面板选择/暂存文件的 path、stage_id 标识；拒绝任意路径、越界、符号链接、超大、二进制与异常编码文件，返回纯文本或栅格图片，不执行、不写盘、不加入导入清单。App-only；模型不可见。',
+    inputSchema: fsReadSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ root, relative_path, path, stage_id }) => {
+    try {
+      if (stage_id) {
+        const entry = stageTokens.get(stage_id);
+        if (!entry) throw new Error('暂存文件标识无效或已过期，请重新拉取文件。');
+        let actual;
+        try { actual = await realpath(entry.path); }
+        catch { throw new Error('暂存文件已过期或被清理，请重新拉取文件。'); }
+        if (actual !== entry.realPath) throw new Error('暂存文件已变化，请重新拉取文件后再预览。');
+        return result(await readPreviewTarget({ targetPath: actual, relativePath: basename(actual), origin: 'staged' }));
+      }
+      if (path) {
+        const key = resolve(path);
+        const expected = previewablePaths.get(key);
+        if (!expected || (await realpath(path).catch(() => null)) !== expected) {
+          throw new Error('只能预览本面板已选择或本次暂存的文件；文件已变化时请重新选择。');
+        }
+        return result(await readPreviewTarget({
+          targetPath: expected,
+          relativePath: basename(expected),
+          origin: stagedPaths.has(key) ? 'staged' : 'local',
+        }));
+      }
+      if (!root || !relative_path) throw new Error('请提供已确认项目 root 与 relative_path，或有效的暂存标识。');
+      const confirmed = await lookupProjectRoot(root);
+      if (!confirmed) throw new Error('该目录不是已确认的项目根目录，请先选择、保存项目或完成一次预览确认。');
+      return result(await readProjectFile({ root: confirmed, relativePath: relative_path }));
     } catch (error) { return toolError(error); }
   });
 

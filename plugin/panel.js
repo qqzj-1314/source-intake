@@ -25,7 +25,31 @@
     bosMultiMode: false, linkedRequirements: [],
     sources: [], nextSourceId: 1, sessionId: randomId(), preview: null, previewBlocked: false, revision: 0,
     remote: { manifest: null, selected: new Set() },
+    projectKey: '', historyQuery: '', historyResponse: null,
+    tabs: { open: ['requirement', 'remote', 'paste', 'code-preview'], active: 'requirement' },
+    panes: { leftCollapsed: false, rightCollapsed: false },
+    treeExpanded: new Set(),
   };
+  const TAB_DEFS = [
+    { id: 'requirement', label: '关联需求' },
+    { id: 'remote', label: '拉取代码' },
+    { id: 'paste', label: '粘贴代码' },
+    { id: 'code-preview', label: '代码预览' },
+    { id: 'sources', label: '来源清单' },
+    { id: 'attachments', label: '需求附件' },
+    { id: 'rules', label: '目录规则' },
+    { id: 'history', label: '已有需求' },
+    { id: 'plan', label: '预览与导入' },
+    { id: 'prompts', label: 'AI 提示词' },
+  ];
+  const DEFAULT_TABS = ['requirement', 'remote', 'paste', 'code-preview'];
+  const projectDrafts = new Map();
+  const tabScrolls = new Map();
+  let treeModel = new Map();
+  const treeLoading = new Set();
+  let treeEpoch = 0;
+  let codeView = { items: [], index: 0 };
+  let codeViewRevision = 0;
   const rowRefs = new Map();
   const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp)$/i;
   let activeContentId = null;
@@ -176,6 +200,8 @@
   function setSummary(text, tone = '') {
     previewSummary.textContent = text;
     previewSummary.className = `summary${tone ? ` ${tone}` : ''}`;
+    $('footer-summary').textContent = text || '';
+    $('footer-summary').className = `footer-summary${tone ? ` ${tone}` : ''}`;
   }
 
   function setBosStatus(text, error = false) {
@@ -325,6 +351,8 @@
   function updateControls() {
     const disabled = state.busy || !state.ready;
     for (const button of buttons) button.disabled = disabled;
+    rootInput.disabled = disabled;
+    recentSelect.disabled = disabled;
     previewButton.disabled = disabled;
     importButton.disabled = disabled || !state.preview || state.previewBlocked;
     bosQueryButton.disabled = disabled;
@@ -339,6 +367,11 @@
     bosAppendButton.hidden = linkedControls || state.bosResults.length === 0;
     bosAppendButton.disabled = disabled || state.bosBusy || !hasSelection;
     clearPanelButton.disabled = !state.ready;
+    $('footer-preview-btn').disabled = disabled;
+    $('footer-import').disabled = disabled || !state.preview || state.previewBlocked;
+    $('left-choose-directory').disabled = disabled;
+    $('project-add').disabled = disabled;
+    $('tree-refresh').disabled = disabled;
     refreshOrca();
   }
 
@@ -388,6 +421,7 @@
     state.settings = data.settings || { recent_roots: [], projects: {}, warnings: [] };
     if (data.defaults) state.defaults = data.defaults;
     refreshRecentSelect();
+    renderProjectList();
   }
 
   function applyProjectRule(project) {
@@ -523,6 +557,7 @@
       const radio = document.createElement('input');
       radio.type = 'radio';
       radio.name = 'bos-result';
+      radio.checked = state.bosSelected === index;
       radio.value = String(index);
       radio.disabled = Boolean(entry.error);
       radio.setAttribute('aria-label', `选择 BOS 需求 ${id}`);
@@ -770,6 +805,7 @@
         filename: uniqueAttachmentFilename(snapshot.filename || basename(snapshot.path), used),
         bosKind: 'snapshot',
         bosSourceUrl: '',
+        stageId: snapshot.stage_id || '',
       });
     }
     for (const material of Array.isArray(response?.materials) ? response.materials : []) {
@@ -781,6 +817,7 @@
         filename: uniqueAttachmentFilename(localName, used),
         bosKind: 'material',
         bosSourceUrl: typeof material.source_url === 'string' ? material.source_url : '',
+        stageId: material.stage_id || '',
       });
     }
     for (const item of staged) {
@@ -1085,14 +1122,31 @@
         rowRefs.delete(entry.id);
         invalidatePreview('来源清单已变化，请重新预览。');
         renderSources();
+        if (entry.remoteSession) renderRemoteFiles();
+        if (codeView.items.some(item => item.sourceId === entry.id)) {
+          codeViewRevision++;
+          codeView = { items: [], index: 0 };
+          renderCodePreviewState();
+        }
         setStatus(`已删除 1 项，当前 ${state.sources.length} 项。`);
       });
       head.append(name, kindBadge, statusBadge);
       const canPreviewImage = entry.kind === 'path' && (entry.imageUrl || IMAGE_NAME.test(entry.path));
-      if (entry.kind === 'text' || canPreviewImage) {
-        const inspect = el('button', 'btn small', entry.kind === 'text' ? '预览代码' : '预览图片');
+      if (entry.kind === 'text') {
+        const inspect = el('button', 'btn small', '预览代码');
+        inspect.type = 'button';
+        inspect.addEventListener('click', () => openPastedPreview(entry));
+        head.appendChild(inspect);
+      } else if (canPreviewImage) {
+        const inspect = el('button', 'btn small', '预览图片');
         inspect.type = 'button';
         inspect.addEventListener('click', () => showContent(entry));
+        head.appendChild(inspect);
+      } else if (entry.role !== 'attachment') {
+        const inspect = el('button', 'btn small', '查看原文');
+        inspect.type = 'button';
+        inspect.setAttribute('data-source-preview', entry.id);
+        inspect.addEventListener('click', () => openSourceEntryPreview(entry));
         head.appendChild(inspect);
       }
       head.appendChild(remove);
@@ -1146,6 +1200,7 @@
     }
     sourceEmpty.hidden = state.sources.length > 0;
     sourceCount.textContent = `${state.sources.length} 项`;
+    $('footer-source-count').textContent = `${state.sources.length} 项来源`;
     updateControls();
   }
 
@@ -1209,6 +1264,7 @@
     state.sources = [];
     rowRefs.clear();
     state.nextSourceId = 1;
+    conflictSelect.value = 'skip';
     state.remote.manifest = null;
     state.remote.selected.clear();
     $('remote-req-patterns').value = '';
@@ -1225,8 +1281,13 @@
     queuedImages = Math.max(0, queuedImages - dropped);
     if ($('content-preview').open) $('content-preview').close();
     activeContentId = null;
+    projectDrafts.delete(state.projectKey);
+    state.historyQuery = '';
+    state.historyResponse = null;
+    codeView = { items: [], index: 0 };
+    codeViewRevision++;
+    renderCodePreviewState();
     $('content-code').textContent = '';
-    $('content-image').removeAttribute('src');
     $('content-image').onload = null;
     $('content-image').onerror = null;
     setSummary('尚未预览。');
@@ -1333,6 +1394,7 @@
       if (response?.settings) {
         state.settings = response.settings;
         refreshRecentSelect();
+        renderProjectList();
       }
     } catch (error) {
       setStatus(`目录规则保存失败：${error.message}`, true);
@@ -1676,6 +1738,7 @@
         return;
       }
       applyPlan(response);
+      if (!treeModel.has('')) void loadTree();
       setStatus('预览完成；确认后点击“导入”。');
       void saveSettings();
     } catch (error) {
@@ -1715,6 +1778,7 @@
         const skipped = (summary['skipped-same'] || 0) + (summary['skipped-existing'] || 0);
         setSummary(`导入完成${payload.batch_id ? `，批次 ${payload.batch_id}` : ''}${skipped ? `，跳过 ${skipped} 项` : ''}。再次导入前请重新预览。`, 'ok');
         setStatus('导入完成。');
+        void loadTree({ restore: true });
       } else {
         setStatus(payload?.error?.message || payload?.message || '导入未完成，请查看结果与批次目录。', true);
         setSummary('导入未完成，请检查结果；如需重试请重新预览。', 'warn');
@@ -1737,48 +1801,41 @@
     }
   }
 
-  function applyDirectory(root, { rememberRule = true } = {}) {
-    if (!root) return;
-    showPrompt(null);
-    resultBox.hidden = true;
-    clear($('requirement-results'));
-    state.root = root;
-    rootInput.value = root;
-    if (!state.projectName.trim()) {
-      state.projectName = basename(root);
-      projectNameInput.value = state.projectName;
-    }
-    if (rememberRule) {
-      const project = findProject(root);
-      if (project) applyProjectRule(project);
-    }
-    recentSelect.value = (state.settings?.recent_roots || []).includes(root) ? root : '';
-    invalidatePreview('项目目录已变化，请重新预览。');
+  function commitTypedRoot() {
+    const next = rootInput.value.trim();
+    if (state.busy) { rootInput.value = state.root; return; }
+    // A first path binds an unassigned batch. Subsequent paths switch isolated drafts.
+    if (!state.projectKey && next && !projectDrafts.has(normalizeRoot(next))) {
+      state.root = next;
+      state.projectKey = normalizeRoot(next);
+      applyProjectRule(findProject(next));
+      updateProjectLabels();
+      renderProjectList();
+      void loadTree();
+    } else if (normalizeRoot(next) !== state.projectKey) switchProject(next);
   }
-
   rootInput.addEventListener('input', () => {
-    showPrompt(null);
-    resultBox.hidden = true;
-    state.root = rootInput.value;
-    clear($('requirement-results'));
-    recentSelect.value = '';
     invalidatePreview();
+    // Don't open a separate project for every character while typing.
+    if (document.activeElement !== rootInput) commitTypedRoot();
   });
   rootInput.addEventListener('change', () => {
+    commitTypedRoot();
     if (!state.projectName.trim() && state.root.trim()) {
       state.projectName = basename(state.root);
       projectNameInput.value = state.projectName;
       invalidatePreview();
     }
+    updateProjectLabels();
   });
   projectNameInput.addEventListener('input', () => {
     state.projectName = projectNameInput.value;
+    updateProjectLabels();
     invalidatePreview();
   });
   recentSelect.addEventListener('change', () => {
     if (!recentSelect.value) return;
-    applyDirectory(recentSelect.value);
-    setStatus(`已载入最近项目：${recentSelect.value}`);
+    switchProject(recentSelect.value);
   });
   profileSelect.addEventListener('change', () => {
     state.profile = profileSelect.value === 'flat' ? 'flat' : 'hisui';
@@ -1859,10 +1916,11 @@
     invalidatePreview('需求来源已切换为手工，请重新预览。');
   });
 
-  $('choose-directory').addEventListener('click', async () => {
+  async function chooseProjectDirectory() {
     if (state.busy) return;
     const epoch = state.epoch;
     const token = beginBusy();
+    let chosen = null;
     try {
       const value = await hostCall('panel_choose_directory', { initial: state.root.trim() });
       if (!isCurrent(token, epoch)) return;
@@ -1870,15 +1928,16 @@
         setStatus('已取消目录选择，未做任何更改。');
         return;
       }
-      applyDirectory(value.path);
-      setStatus(`已选择目录：${value.path}`);
+      chosen = value.path;
     } catch (error) {
       if (!isCurrent(token, epoch)) return;
       setStatus(`选择目录失败：${error.message}`, true);
-    } finally {
-      endBusy(token);
-    }
-  });
+      return;
+    } finally { endBusy(token); }
+    if (chosen && switchProject(chosen)) setStatus(`已选择目录：${chosen}；该项目的独立草稿已载入。`);
+  }
+  $('choose-directory').addEventListener('click', chooseProjectDirectory);
+  $('left-choose-directory').addEventListener('click', chooseProjectDirectory);
 
   $('choose-files').addEventListener('click', async () => {
     if (state.busy) return;
@@ -1927,7 +1986,9 @@
 
   $('paste-code').addEventListener('click', () => {
     if (state.busy) return;
-    pasteBox.hidden = !pasteBox.hidden;
+    const nextHidden = !pasteBox.hidden;
+    activateTab('paste');
+    pasteBox.hidden = nextHidden;
     if (!pasteBox.hidden) pasteText.focus();
   });
   $('close-content-preview').addEventListener('click', () => $('content-preview').close());
@@ -2036,6 +2097,32 @@
   $('choose-attachments').addEventListener('click', () => collectAttachments('files'));
   $('attachment-clipboard').addEventListener('click', () => collectAttachments('clipboard'));
   $('capture-screenshot').addEventListener('click', () => collectAttachments('screenshot'));
+  function renderRequirementResults(response) {
+    const output = $('requirement-results');
+    clear(output);
+    if (!response) return;
+    const searchedRoot = state.root.trim();
+    const items = Array.isArray(response.items) ? response.items : [];
+    if (!items.length) output.appendChild(el('p', 'hint', '没有匹配的需求目录。'));
+    for (const item of items) {
+      const row = el('article', 'source-item');
+      row.appendChild(el('strong', '', `${item.id || '未编号'} · ${item.title || '未填写标题'}`));
+      row.appendChild(el('p', 'source-notes', item.directory));
+      const generate = el('button', 'btn small', '重新生成提示词');
+      generate.type = 'button';
+      generate.addEventListener('click', () => {
+        if (state.busy || searchedRoot !== state.root.trim()) return;
+        activateTab('prompts');
+        showPrompt(item, response.project_root || searchedRoot);
+        picker.focus();
+      });
+      row.appendChild(generate);
+      if (item.warnings?.length) row.appendChild(el('p', 'source-notes error', item.warnings.join('；')));
+      output.appendChild(row);
+    }
+    for (const warning of response.warnings || []) output.appendChild(el('p', 'source-notes', warning));
+  }
+
   $('search-requirements').addEventListener('click', async () => {
     if (state.busy) return;
     if (!state.root.trim()) { setStatus('请先选择或输入项目目录。', true); return; }
@@ -2051,23 +2138,9 @@
       if (searchedRoot !== state.root.trim() || searchedQuery !== $('requirement-search').value) {
         setStatus('项目目录或查询已变化，请重新查找。'); return;
       }
-      if (!response.items?.length) output.appendChild(el('p', 'hint', '没有匹配的需求目录。'));
-      for (const item of response.items || []) {
-        const row = el('article', 'source-item');
-        row.appendChild(el('strong', '', `${item.id || '未编号'} · ${item.title || '未填写标题'}`));
-        row.appendChild(el('p', 'source-notes', item.directory));
-        const generate = el('button', 'btn small', '重新生成提示词');
-        generate.type = 'button';
-        generate.addEventListener('click', () => {
-          if (state.busy || searchedRoot !== state.root.trim()) return;
-          showPrompt(item, response.project_root || searchedRoot);
-          picker.focus();
-        });
-        row.appendChild(generate);
-        if (item.warnings?.length) row.appendChild(el('p', 'source-notes error', item.warnings.join('；')));
-        output.appendChild(row);
-      }
-      for (const warning of response.warnings || []) output.appendChild(el('p', 'source-notes', warning));
+      state.historyQuery = searchedQuery;
+      state.historyResponse = response;
+      renderRequirementResults(response);
       setStatus(`找到 ${response.matches || 0} 个需求；材料归档状态不代表业务需求已实现。`);
     } catch (error) {
       if (!isCurrent(token, epoch)) return;
@@ -2159,11 +2232,22 @@
     $('remote-select-filtered').disabled = disabled || !manifest;
     $('remote-clear-selection').disabled = disabled || !manifest || count === 0;
     $('remote-req-send').disabled = disabled;
+    const pulledRemoteCount = state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName)).length;
+    $('view-batch-btn').disabled = disabled || pulledRemoteCount === 0;
+    $('view-batch-btn').textContent = pulledRemoteCount ? `查看本批源码（${pulledRemoteCount}）` : '查看本批源码';
+  }
+
+  function pulledEntryForRemote(file) {
+    return state.sources.find(entry => entry.role !== 'attachment' && (
+      entry.remoteSession === state.remote.manifest?.session &&
+      (entry.remoteId ? entry.remoteId === file.id : entry.remoteName === file.name)
+    ));
   }
 
   function renderRemoteFiles() {
     const container = $('remote-files');
     const meta = $('remote-meta');
+    const previousScroll = container.scrollTop || 0;
     clear(container);
     const manifest = state.remote.manifest;
     meta.hidden = !manifest;
@@ -2173,24 +2257,37 @@
       const filtered = filteredRemoteFiles();
       if (!filtered.length) container.appendChild(el('p', 'hint', manifest.files.length ? '没有符合当前搜索条件的远程文件。' : '当前远程清单为空。'));
       for (const file of filtered) {
-        const row = el('label', 'source-item bos-result-select');
+        const row = el('div', 'source-item bos-result-select remote-file-row');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.className = 'remote-check';
         checkbox.checked = state.remote.selected.has(file.id);
         checkbox.setAttribute('data-remote-id', file.id);
+        checkbox.setAttribute('aria-label', `选择远程文件 ${file.name}`);
         checkbox.addEventListener('change', () => {
           if (checkbox.checked) state.remote.selected.add(file.id);
           else state.remote.selected.delete(file.id);
           updateRemoteSelectionUi();
         });
-        const textWrap = el('div');
-        textWrap.appendChild(el('div', 'source-name', file.name));
-        textWrap.appendChild(el('div', 'hint', `大小 ${formatRemoteSize(file.size)} · 本机文件名 ${file.filename}`));
-        row.append(checkbox, textWrap);
+        const textWrap = el('div', 'remote-file-info');
+        const nameNode = el('span', 'source-name', file.name);
+        nameNode.setAttribute('title', file.name);
+        textWrap.appendChild(nameNode);
+        const pulled = pulledEntryForRemote(file);
+        textWrap.appendChild(el('div', 'hint', `大小 ${formatRemoteSize(file.size)} · ${pulled ? '已拉取到暂存区' : '未拉取'} · 本机文件名 ${file.filename}`));
+        const previewBtn = el('button', 'btn small remote-preview-btn', pulled ? '查看原文' : '未拉取');
+        previewBtn.type = 'button';
+        previewBtn.setAttribute('data-remote-preview', file.id);
+        previewBtn.addEventListener('click', () => {
+          if (state.busy) return;
+          if (pulled) openSourceEntryPreview(pulled);
+          else setRemoteStatus(`文件 ${file.name} 尚未拉取，请先勾选并拉取后再预览；当前未读取任何文件内容。`);
+        });
+        row.append(checkbox, textWrap, previewBtn);
         container.appendChild(row);
       }
     }
+    container.scrollTop = previousScroll;
     updateRemoteSelectionUi();
   }
 
@@ -2292,11 +2389,12 @@
       const postBlock = remoteBatchBlockReason(session, items.length);
       if (postBlock) throw new Error(`拉取后来源清单复核未通过，本批未加入：${postBlock}`);
       for (const item of items) {
+        const manifestFile = (state.remote.manifest?.files || []).find(file => file.name === item.name);
         state.sources.push({
           id: `src-${state.nextSourceId}`, number: state.nextSourceId++, kind: 'path',
           path: item.path, role: 'source', text: '', filename: item.filename, destination: '',
           preview: null, imageUrl: '', remoteName: item.name || item.filename,
-          remoteSession: session, remoteProject: project,
+          remoteSession: session, remoteProject: project, stageId: item.stage_id || '', remoteId: manifestFile?.id || '',
         });
       }
       const added = items.length;
@@ -2304,12 +2402,13 @@
       invalidatePreview('来源清单已变化，请重新预览。');
       renderSources();
       renderRemoteFiles();
-      setStatus(`已拉取 ${added} 个远程文件加入来源清单（原手动来源保留），请预览确认冲突与目录后再导入。`);
-      setRemoteStatus(`已成功拉取 ${added} 项并暂存到本机安全临时目录。`);
+      setStatus(`已拉取 ${added} 个远程文件加入来源清单（原手动来源保留），可点击“查看本批源码”阅读或预览确认冲突后导入。`);
+      setRemoteStatus(`已成功拉取 ${added} 项并暂存到本机安全临时目录；可点击上方“查看本批源码”直接预览。`);
     } catch (error) {
       if (!isCurrent(token, epoch)) return;
-      setStatus(`远程拉取失败，整批未加入来源清单：${error.message}`, true);
-      setRemoteStatus(`远程拉取失败：${error.message}`, true);
+      const retryHint = /会话|过期|重新获取/.test(error.message) ? ' 请点击“获取远程清单”刷新后再重拉（已拉取的暂存来源不受影响）。' : '';
+      setStatus(`远程拉取失败，整批未加入来源清单：${error.message}${retryHint}`, true);
+      setRemoteStatus(`远程拉取失败：${error.message}${retryHint}`, true);
     } finally {
       endBusy(token);
     }
@@ -2341,6 +2440,824 @@
     }
   });
 
+  function renderTabs() {
+    const list = $('tab-list');
+    clear(list);
+    for (const id of state.tabs.open) {
+      const def = TAB_DEFS.find(item => item.id === id);
+      if (!def) continue;
+      const active = id === state.tabs.active;
+      const wrap = el('div', `tab-item${active ? ' active' : ''}`);
+      wrap.setAttribute('data-tab-id', id);
+      const openButton = el('button', 'tab-button', def.label);
+      openButton.type = 'button';
+      openButton.setAttribute('data-tab-open', id);
+      openButton.setAttribute('role', 'tab');
+      openButton.setAttribute('aria-selected', String(active));
+      openButton.addEventListener('click', () => activateTab(id));
+      const closeButton = el('button', 'tab-close', '×');
+      closeButton.type = 'button';
+      closeButton.setAttribute('data-tab-close', id);
+      closeButton.setAttribute('aria-label', `关闭${def.label}`);
+      closeButton.title = `关闭${def.label}（仅隐藏页签，不丢输入）`;
+      closeButton.addEventListener('click', () => closeTab(id));
+      wrap.append(openButton, closeButton);
+      list.appendChild(wrap);
+    }
+    const menu = $('tab-menu');
+    clear(menu);
+    for (const def of TAB_DEFS) {
+      const isOpen = state.tabs.open.includes(def.id);
+      const item = el('button', 'tab-menu-item', `${def.label}${isOpen ? '（已打开）' : ''}`);
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('data-menu-tab', def.id);
+      item.addEventListener('click', () => {
+        $('tab-menu').hidden = true;
+        $('tab-add').setAttribute('aria-expanded', 'false');
+        activateTab(def.id);
+      });
+      menu.appendChild(item);
+    }
+    const restore = el('button', 'tab-menu-item', '恢复默认页签');
+    restore.type = 'button';
+    restore.setAttribute('data-tab-restore', 'defaults');
+    restore.addEventListener('click', () => {
+      $('tab-menu').hidden = true;
+      restoreDefaultTabs();
+    });
+    menu.appendChild(restore);
+    for (const def of TAB_DEFS) {
+      const panel = $(`tab-panel-${def.id}`);
+      if (!panel) continue;
+      const active = def.id === state.tabs.active && state.tabs.open.includes(def.id);
+      panel.hidden = !active;
+      panel.classList.toggle('active', active);
+    }
+    $('tab-empty').hidden = state.tabs.open.length > 0;
+    list.querySelector?.('.tab-item.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function activateTab(id) {
+    if (!TAB_DEFS.some(def => def.id === id)) return;
+    const previous = state.tabs.active ? $(`tab-panel-${state.tabs.active}`) : null;
+    if (previous) tabScrolls.set(state.tabs.active, previous.scrollTop || 0);
+    if (!state.tabs.open.includes(id)) state.tabs.open.push(id);
+    state.tabs.active = id;
+    if (id === 'paste') pasteBox.hidden = false;
+    if (panelWidth() <= 660) {
+      state.panes.leftCollapsed = state.panes.rightCollapsed = true;
+      applyPaneLayout();
+    }
+    renderTabs();
+    const panel = $(`tab-panel-${id}`);
+    if (panel) panel.scrollTop = tabScrolls.get(id) || 0;
+  }
+
+  function closeTab(id) {
+    if (!state.tabs.open.includes(id)) return;
+    const closingPanel = $(`tab-panel-${id}`);
+    if (closingPanel) tabScrolls.set(id, closingPanel.scrollTop || 0);
+    state.tabs.open = state.tabs.open.filter(item => item !== id);
+    if (state.tabs.active === id) state.tabs.active = state.tabs.open.at(-1) || '';
+    renderTabs();
+    const activePanel = state.tabs.active ? $(`tab-panel-${state.tabs.active}`) : null;
+    if (activePanel && tabScrolls.has(state.tabs.active)) activePanel.scrollTop = tabScrolls.get(state.tabs.active);
+  }
+
+  function restoreDefaultTabs() {
+    state.tabs.open = DEFAULT_TABS.slice();
+    state.tabs.active = DEFAULT_TABS[0];
+    renderTabs();
+  }
+
+  function panelWidth() {
+    const docWidth = document.documentElement?.clientWidth;
+    return docWidth || window.innerWidth || 1280;
+  }
+
+  function applyPaneLayout() {
+    const leftHidden = Boolean(state.panes.leftCollapsed);
+    const rightHidden = Boolean(state.panes.rightCollapsed);
+    $('left-pane').hidden = leftHidden;
+    $('right-pane').hidden = rightHidden;
+    $('workspace').classList.toggle('left-collapsed', leftHidden);
+    $('workspace').classList.toggle('right-collapsed', rightHidden);
+    $('toggle-left').setAttribute('aria-expanded', String(!leftHidden));
+    $('toggle-right').setAttribute('aria-expanded', String(!rightHidden));
+  }
+
+  function autoPanesForWidth() {
+    const width = panelWidth();
+    state.panes.rightCollapsed = width < 1180;
+    state.panes.leftCollapsed = width < 900;
+    applyPaneLayout();
+  }
+
+  function updateProjectLabels() {
+    const label = state.projectName.trim() || basename(state.root) || '未选择项目';
+    const rootText = state.root.trim();
+    $('header-project').textContent = rootText ? label : '未选择项目';
+    $('header-project').setAttribute('title', rootText);
+    $('footer-project').textContent = rootText ? `${label} · ${rootText}` : '未选择项目';
+    $('footer-project').setAttribute('title', rootText);
+  }
+
+  function parentFolderName(root) {
+    const trimmed = String(root || '').replace(/[\\/]+$/, '');
+    const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+    return parts.length > 1 ? parts[parts.length - 2] : '';
+  }
+
+  function collectSavedProjects() {
+    const list = [];
+    const seen = new Set();
+    for (const project of Object.values(state.settings?.projects || {})) {
+      if (!project || typeof project.root !== 'string' || !project.root.trim()) continue;
+      const key = normalizeRoot(project.root);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ root: project.root, name: project.project_name?.trim() || basename(project.root) });
+    }
+    for (const root of state.settings?.recent_roots || []) {
+      if (typeof root !== 'string' || !root.trim()) continue;
+      const key = normalizeRoot(root);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ root, name: basename(root) });
+    }
+    const counts = new Map();
+    for (const item of list) {
+      const key = item.name.toLowerCase();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    for (const item of list) {
+      const key = item.name.toLowerCase();
+      item.label = (counts.get(key) || 0) > 1 ? `${item.name} · ${parentFolderName(item.root) || item.root}` : item.name;
+      item.key = normalizeRoot(item.root);
+    }
+    return list;
+  }
+
+  function renderProjectList() {
+    const box = $('project-list');
+    if (!box) return;
+    clear(box);
+    const all = collectSavedProjects();
+    const query = String($('project-search').value || '').trim().toLowerCase();
+    const filtered = query
+      ? all.filter(item => item.label.toLowerCase().includes(query) || item.name.toLowerCase().includes(query) || item.root.toLowerCase().includes(query))
+      : all;
+    const activeKey = state.root.trim() ? normalizeRoot(state.root) : '';
+    if (!filtered.length) {
+      box.appendChild(el('p', 'hint', all.length ? '没有匹配的项目。' : '暂无已保存项目，点击 ＋ 新增或选择本地目录。'));
+    }
+    for (const item of filtered) {
+      const active = Boolean(activeKey) && item.key === activeKey;
+      const button = el('button', `project-item${active ? ' active' : ''}`);
+      button.type = 'button';
+      button.setAttribute('data-project-key', item.key);
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', String(active));
+      button.setAttribute('title', item.root);
+      button.appendChild(el('span', 'project-item-name', item.label));
+      button.appendChild(el('span', 'project-item-path', item.root));
+      button.addEventListener('click', () => {
+        if (switchProject(item.root) && panelWidth() <= 660) {
+          state.panes.leftCollapsed = true;
+          applyPaneLayout();
+        }
+      });
+      box.appendChild(button);
+    }
+    $('project-count').textContent = query ? `${filtered.length}/${all.length} 个项目` : `${all.length} 个项目`;
+  }
+
+  function createDefaultDraft(rootText) {
+    const project = findProject(rootText);
+    const profile = project ? (project.profile === 'flat' ? 'flat' : 'hisui') : (state.defaults.profile === 'flat' ? 'flat' : 'hisui');
+    return {
+      root: rootText,
+      projectName: project?.project_name || basename(rootText) || '',
+      profile,
+      routes: project ? { ...DEFAULT_ROUTES[profile], ...(project.routes || {}) } : { ...DEFAULT_ROUTES[profile] },
+      clsLayout: project?.cls_layout === 'fullname' ? 'fullname' : 'package',
+      sessionId: randomId(),
+      requirement: { system: 'manual', id: '', title: '', description: '', url: '', prompt: '', updated_at: '' },
+      requirementOrigin: null,
+      linkedRequirements: [],
+      bosInputs: { id: '', tuser: '', tgroup: '', date: hongKongDate(0), date2: hongKongDate(1), title: '' },
+      bosResults: [], bosSelected: -1, bosMultiMode: false, bosStatus: '', bosStatusError: false,
+      bosMaterialStatus: '', bosMaterialError: false, originNote: '',
+      sources: [],
+      remoteManifest: null, remoteSelected: new Set(), remoteSearch: '', remoteMatchInput: '',
+      remoteStatus: '', remoteStatusError: false,
+      remoteReqProject: '', remoteReqNamespace: '', remoteReqPatterns: '', remoteReqStatus: '', remoteReqError: false,
+      remoteScroll: 0,
+      pasteText: '', pasteFilename: '', pasteBoxHidden: true,
+      historyQuery: '', historyResponse: null,
+      promptTarget: null, targetRoot: '', selectedTicket: null, promptText: '',
+      treeExpanded: [],
+    };
+  }
+
+  function captureDraft() {
+    return {
+      root: state.root,
+      projectName: state.projectName,
+      profile: state.profile,
+      routes: { ...state.routes },
+      clsLayout: state.clsLayout,
+      sessionId: state.sessionId,
+      nextSourceId: state.nextSourceId,
+      conflict: conflictSelect.value,
+      requirement: { ...state.requirement },
+      requirementOrigin: state.requirementOrigin ? { ...state.requirementOrigin } : null,
+      linkedRequirements: state.linkedRequirements.slice(),
+      bosInputs: Object.fromEntries(Object.entries(bosInputs).map(([key, input]) => [key, input.value])),
+      bosResults: state.bosResults.slice(), bosSelected: state.bosSelected, bosMultiMode: state.bosMultiMode,
+      bosStatus: $('bos-query-status').textContent, bosStatusError: $('bos-query-status').className.includes('error'),
+      bosMaterialStatus: $('bos-material-status').textContent, bosMaterialError: $('bos-material-status').className.includes('error'),
+      originNote: $('requirement-source-detail').textContent,
+      sources: state.sources.slice(),
+      remoteManifest: state.remote.manifest, remoteSelected: new Set(state.remote.selected),
+      remoteSearch: $('remote-search').value, remoteMatchInput: $('remote-match-input').value,
+      remoteStatus: $('remote-status').textContent, remoteStatusError: $('remote-status').className.includes('error'),
+      remoteReqProject: $('remote-req-project').value, remoteReqNamespace: $('remote-req-namespace').value,
+      remoteReqPatterns: $('remote-req-patterns').value,
+      remoteReqStatus: $('remote-req-status').textContent, remoteReqError: $('remote-req-status').className.includes('error'),
+      remoteScroll: $('remote-files').scrollTop || 0,
+      pasteText: pasteText.value, pasteFilename: pasteFilename.value, pasteBoxHidden: pasteBox.hidden,
+      historyQuery: $('requirement-search').value, historyResponse: state.historyResponse,
+      promptTarget: target ? { ...target } : null, targetRoot, selectedTicket, promptText: previewText.value,
+      treeExpanded: [...state.treeExpanded],
+    };
+  }
+
+  function applyDraft(draft, rootText, isFresh) {
+    state.root = rootText;
+    rootInput.value = rootText;
+    state.projectName = draft.projectName || '';
+    projectNameInput.value = state.projectName;
+    state.profile = draft.profile === 'flat' ? 'flat' : 'hisui';
+    profileSelect.value = state.profile;
+    state.routes = { ...draft.routes };
+    updateRouteInputs();
+    state.clsLayout = draft.clsLayout === 'fullname' ? 'fullname' : 'package';
+    clsSelect.value = state.clsLayout;
+    state.sessionId = draft.sessionId || randomId();
+    state.nextSourceId = draft.nextSourceId || 1;
+    conflictSelect.value = draft.conflict || 'skip';
+
+    state.requirement = { ...draft.requirement };
+    state.requirementOrigin = draft.requirementOrigin ? { ...draft.requirementOrigin } : null;
+    state.linkedRequirements = (draft.linkedRequirements || []).slice();
+    if (linkedMode()) syncLinkedRequirementState();
+    else {
+      unlockRequirementFields();
+      for (const [name, input] of Object.entries(requirementInputs)) input.value = state.requirement[name] ?? '';
+    }
+    renderRequirementOrigin(draft.originNote || '');
+    renderLinkedRequirements();
+
+    for (const [name, input] of Object.entries(bosInputs)) input.value = draft.bosInputs?.[name] ?? '';
+    state.bosResults = (draft.bosResults || []).slice();
+    state.bosSelected = draft.bosSelected ?? -1;
+    state.bosMultiMode = Boolean(draft.bosMultiMode);
+    if (state.bosResults.length) {
+      if (state.bosMultiMode) renderMultiBosResults();
+      else renderBosResults({ total: state.bosResults.length });
+    } else clear(bosResults);
+    setBosStatus(draft.bosStatus || '', draft.bosStatusError);
+    $('bos-material-status').textContent = draft.bosMaterialStatus || '';
+    $('bos-material-status').className = `status-line${draft.bosMaterialError ? ' error' : ''}`;
+
+    state.sources = (draft.sources || []).map(entry => ({ ...entry }));
+    rowRefs.clear();
+    renderSources();
+
+    state.remote.manifest = draft.remoteManifest || null;
+    state.remote.selected = new Set(draft.remoteSelected || []);
+    $('remote-search').value = draft.remoteSearch || '';
+    $('remote-match-input').value = draft.remoteMatchInput || '';
+    $('remote-req-project').value = draft.remoteReqProject || '';
+    $('remote-req-namespace').value = draft.remoteReqNamespace || '';
+    $('remote-req-patterns').value = draft.remoteReqPatterns || '';
+    renderRemoteFiles();
+    $('remote-files').scrollTop = draft.remoteScroll || 0;
+    let remoteStatus = draft.remoteStatus || '';
+    let remoteError = Boolean(draft.remoteStatusError);
+    if (state.remote.manifest && Number(state.remote.manifest.expires_at) * 1000 <= Date.now()) {
+      remoteStatus = `${remoteStatus ? `${remoteStatus} ` : ''}当前保存的远程清单已过期，请点击“获取远程清单”刷新后再拉取；已拉取的暂存来源仍可预览。`;
+      remoteError = true;
+    }
+    setRemoteStatus(remoteStatus, remoteError);
+    setRemoteReqStatus(draft.remoteReqStatus || '', draft.remoteReqError);
+
+    pasteText.value = draft.pasteText || '';
+    pasteFilename.value = draft.pasteFilename || '';
+    pasteBox.hidden = Boolean(draft.pasteBoxHidden);
+
+    state.historyQuery = draft.historyQuery || '';
+    $('requirement-search').value = state.historyQuery;
+    state.historyResponse = draft.historyResponse || null;
+    renderRequirementResults(state.historyResponse);
+
+    state.preview = null;
+    state.previewBlocked = false;
+    clear(resultBox);
+    resultBox.hidden = true;
+    setSummary(isFresh ? '尚未预览。' : '切换项目后原预览已失效，请重新预览。');
+
+    target = draft.promptTarget ? { ...draft.promptTarget } : null;
+    targetRoot = draft.targetRoot || '';
+    selectedTicket = draft.selectedTicket || null;
+    updatePrompt();
+    if (!isFresh && draft.promptText !== undefined) {
+      previewText.value = draft.promptText;
+      refreshOrca();
+    }
+
+    state.treeExpanded = new Set(draft.treeExpanded || []);
+    treeModel = new Map();
+    codeView = { items: [], index: 0 };
+    codeViewRevision++;
+    renderCodePreviewState();
+    renderTree();
+  }
+
+  function switchProject(nextRoot, { silentStatus = false } = {}) {
+    if (state.busy) {
+      rootInput.value = state.root;
+      refreshRecentSelect();
+      setStatus('正在进行导入、拉取或收集操作，已保护当前批次并阻止项目切换；请完成后再切换项目。', true);
+      return false;
+    }
+    const nextText = String(nextRoot || '').trim();
+    const nextKey = normalizeRoot(nextText);
+    if (nextKey === state.projectKey) {
+      state.root = nextText;
+      rootInput.value = nextText;
+      refreshRecentSelect();
+      renderProjectList();
+      updateProjectLabels();
+      return true;
+    }
+    invalidatePreview('项目已切换，原预览已失效，请重新预览。');
+    projectDrafts.set(state.projectKey, captureDraft());
+    // Keep unsaved drafts for this panel lifetime, including older projects.
+
+    state.epoch++;
+    state.busyToken++;
+    state.bosRevision++;
+    state.bosApplyRevision++;
+    state.bosBusy = false;
+    treeEpoch++;
+    codeViewRevision++;
+    contentPreviewRevision++;
+    if ($('content-preview').open) $('content-preview').close();
+
+    const cached = projectDrafts.get(nextKey);
+    projectDrafts.delete(nextKey);
+    const isFresh = !cached;
+    const draft = cached || createDefaultDraft(nextText);
+    state.projectKey = nextKey;
+    applyDraft(draft, nextText, isFresh);
+    recentSelect.value = (state.settings?.recent_roots || []).includes(nextText) ? nextText : '';
+    renderProjectList();
+    updateProjectLabels();
+    updateControls();
+    void loadTree({ restore: true });
+    if (!silentStatus) setStatus(`已切换到项目：${nextText || '未填写路径'}；需求、来源、BOS、远端勾选与提示词目标均按项目隔离。`);
+    return true;
+  }
+
+  function mergeTreePageInto(map, rel, value, append) {
+    const existing = map.get(rel);
+    let entries = Array.isArray(value.entries) ? value.entries : [];
+    if (append && existing) {
+      const seen = new Set(existing.entries.map(item => item.relative_path));
+      entries = [...existing.entries, ...entries.filter(item => !seen.has(item.relative_path))];
+    }
+    map.set(rel, { entries, nextOffset: value.next_offset ?? null, total: value.total ?? entries.length, exists: value.exists !== false });
+  }
+
+  function renderTree() {
+    const container = $('tree-root');
+    clear(container);
+    const rootText = state.root.trim();
+    $('tree-root-label').textContent = rootText ? `根目录：${rootText}` : '未选择项目根目录';
+    $('tree-root-label').setAttribute('title', rootText);
+    if (!rootText) {
+      container.appendChild(el('p', 'hint', '请先从左侧选择项目或在项目目录页输入目录。'));
+      return;
+    }
+    renderTreeLevel('', container, 0);
+  }
+
+  function renderTreeLevel(rel, container, depth) {
+    const model = treeModel.get(rel);
+    if (!model) {
+      container.appendChild(el('p', 'hint', depth === 0 ? '目录加载中，或点击“刷新”重试。' : '加载中…'));
+      return;
+    }
+    if (model.exists === false) {
+      container.appendChild(el('p', 'hint', '项目目录尚未创建；预览不会创建目录，导入时才会创建。'));
+      return;
+    }
+    if (!model.entries.length) {
+      container.appendChild(el('p', 'hint', '（空目录）'));
+      return;
+    }
+    for (const entry of model.entries) {
+      const wrap = el('div', 'tree-node');
+      const row = el('div', 'tree-row');
+      row.style.paddingLeft = `${Math.min(depth, 20) * 14}px`;
+      if (entry.kind === 'dir') {
+        const expanded = state.treeExpanded.has(entry.relative_path);
+        const button = el('button', 'tree-item tree-dir', `${expanded ? '▾ ' : '▸ '}${entry.name}`);
+        button.type = 'button';
+        button.setAttribute('data-rel', entry.relative_path);
+        button.setAttribute('aria-expanded', String(expanded));
+        button.setAttribute('title', entry.name);
+        button.addEventListener('click', () => {
+          if (state.busy) return;
+          if (state.treeExpanded.has(entry.relative_path)) state.treeExpanded.delete(entry.relative_path);
+          else {
+            state.treeExpanded.add(entry.relative_path);
+            if (!treeModel.has(entry.relative_path)) void loadTreeChildren(entry.relative_path);
+          }
+          renderTree();
+        });
+        row.appendChild(button);
+        wrap.appendChild(row);
+        if (expanded) {
+          const children = el('div', 'tree-children');
+          renderTreeLevel(entry.relative_path, children, depth + 1);
+          wrap.appendChild(children);
+        }
+      } else if (entry.kind === 'file') {
+        const button = el('button', 'tree-item tree-file', entry.name);
+        button.type = 'button';
+        button.setAttribute('data-rel', entry.relative_path);
+        button.setAttribute('title', entry.previewable ? entry.relative_path : `${entry.relative_path}（超过预览上限或特殊文件）`);
+        button.addEventListener('click', () => previewTreeFile(entry));
+        row.appendChild(button);
+        wrap.appendChild(row);
+      } else {
+        const note = el('button', 'tree-item tree-link', `${entry.name}（链接/特殊项已跳过）`);
+        note.type = 'button';
+        note.disabled = true;
+        note.setAttribute('data-rel', entry.relative_path);
+        row.appendChild(note);
+        wrap.appendChild(row);
+      }
+      container.appendChild(wrap);
+    }
+    if (model.nextOffset !== null && model.nextOffset !== undefined) {
+      const more = el('button', 'btn small tree-more', `加载更多（已显示 ${model.entries.length}/${model.total}）`);
+      more.type = 'button';
+      more.setAttribute('data-tree-more', rel);
+      more.addEventListener('click', () => void loadMoreTree(rel));
+      container.appendChild(more);
+    }
+  }
+
+  async function loadTree({ restore = false } = {}) {
+    const epoch = ++treeEpoch;
+    treeLoading.clear();
+    const projectKey = state.projectKey;
+    const rootText = state.root.trim();
+    const status = $('tree-status');
+    if (!rootText) {
+      treeModel = new Map();
+      renderTree();
+      status.textContent = '选择项目后显示只读目录。';
+      return;
+    }
+    status.textContent = '正在读取只读目录树…';
+    try {
+      const first = await hostCall('panel_fs_list', { root: rootText, relative_path: '', offset: 0, limit: 200 });
+      if (epoch !== treeEpoch || projectKey !== state.projectKey) return;
+      const nextModel = new Map();
+      mergeTreePageInto(nextModel, '', first, false);
+      if (first.exists !== false && restore && state.treeExpanded.size) {
+        const expanded = [...state.treeExpanded].slice(0, 120);
+        await Promise.all(expanded.map(async rel => {
+          try {
+            const value = await hostCall('panel_fs_list', { root: rootText, relative_path: rel, offset: 0, limit: 200 });
+            if (epoch !== treeEpoch || projectKey !== state.projectKey) return;
+            mergeTreePageInto(nextModel, rel, value, false);
+          } catch { /* Collapsed or removed subdirectories stay unexpanded on restore. */ }
+        }));
+      }
+      if (epoch !== treeEpoch || projectKey !== state.projectKey) return;
+      treeModel = nextModel;
+      renderTree();
+      status.textContent = first.exists === false ? '目录尚未创建（预览不建目录）。' : `只读树已更新，根目录共 ${first.total} 项。`;
+    } catch (error) {
+      if (epoch !== treeEpoch || projectKey !== state.projectKey) return;
+      treeModel = new Map();
+      renderTree();
+      status.textContent = `目录树读取失败：${error.message}`;
+      if (/不是已确认的项目根目录/.test(error.message)) {
+        $('tree-root').appendChild(el('p', 'hint', '当前输入的目录尚未确认：完成一次“预览”或从左侧选择已保存项目后即可浏览。'));
+      }
+    }
+  }
+
+  async function loadTreeChildren(rel) {
+    if (treeLoading.has(rel)) return;
+    treeLoading.add(rel);
+    const epoch = treeEpoch;
+    const projectKey = state.projectKey;
+    const rootText = state.root.trim();
+    try {
+      const value = await hostCall('panel_fs_list', { root: rootText, relative_path: rel, offset: 0, limit: 200 });
+      if (epoch !== treeEpoch || projectKey !== state.projectKey) return;
+      mergeTreePageInto(treeModel, rel, value, false);
+    } catch (error) {
+      if (epoch === treeEpoch && projectKey === state.projectKey) $('tree-status').textContent = `展开失败：${error.message}`;
+    } finally {
+      treeLoading.delete(rel);
+      if (epoch === treeEpoch && projectKey === state.projectKey) renderTree();
+    }
+  }
+
+  async function loadMoreTree(rel) {
+    const model = treeModel.get(rel);
+    if (!model || model.nextOffset === null || model.nextOffset === undefined || treeLoading.has(`more:${rel}`)) return;
+    treeLoading.add(`more:${rel}`);
+    const epoch = treeEpoch;
+    const projectKey = state.projectKey;
+    const rootText = state.root.trim();
+    try {
+      const value = await hostCall('panel_fs_list', { root: rootText, relative_path: rel, offset: model.nextOffset, limit: 200 });
+      if (epoch !== treeEpoch || projectKey !== state.projectKey) return;
+      mergeTreePageInto(treeModel, rel, value, true);
+      renderTree();
+    } catch (error) {
+      if (epoch === treeEpoch && projectKey === state.projectKey) $('tree-status').textContent = `加载更多失败：${error.message}`;
+    } finally { treeLoading.delete(`more:${rel}`); }
+  }
+
+  function renderCodePreviewState() {
+    const current = codeView.items[codeView.index] || null;
+    $('code-viewer').textContent = '';
+    $('code-viewer').hidden = true;
+    $('code-image-wrap').hidden = true;
+    $('code-image').removeAttribute('src');
+    $('code-meta').textContent = '';
+    const originText = { local: '本地文件', staged: '暂存文件', pasted: '粘贴代码' };
+    $('code-origin').textContent = current ? (originText[current.origin] || '只读文件') : '未加载';
+    $('code-file-label').textContent = current ? current.label : '从右侧目录树、已拉取批次或来源清单选择文件查看原文；只读浏览不会加入导入清单。';
+    $('code-file-path').textContent = current ? (current.relativePath || current.path || '') : '';
+    const select = $('code-batch-select');
+    clear(select);
+    codeView.items.forEach((item, index) => {
+      const option = el('option', '', `${index + 1}. ${item.label}`);
+      option.value = String(index);
+      select.appendChild(option);
+    });
+    select.value = String(codeView.index);
+    $('code-batch-wrap').hidden = codeView.items.length <= 1;
+    $('code-error').hidden = true;
+    $('code-error').textContent = '';
+  }
+
+  async function loadCodeViewItem(index) {
+    const item = codeView.items[index];
+    if (!item) return;
+    const revision = ++codeViewRevision;
+    codeView.index = index;
+    renderCodePreviewState();
+    const viewer = $('code-viewer');
+    const imageWrap = $('code-image-wrap');
+    if (item.origin === 'pasted' || item.inlineText !== undefined) {
+      const text = item.text ?? item.inlineText ?? '';
+      item.origin = 'pasted';
+      $('code-origin').textContent = '粘贴代码';
+      viewer.textContent = text;
+      viewer.hidden = false;
+      imageWrap.hidden = true;
+      $('code-image').removeAttribute('src');
+      $('code-meta').textContent = `${text.length} 字符 · 粘贴原文只读预览`;
+      return;
+    }
+    const projectKey = state.projectKey;
+    $('code-meta').textContent = '正在读取只读内容…';
+    viewer.hidden = true;
+    imageWrap.hidden = true;
+    try {
+      const args = item.stageId ? { stage_id: item.stageId }
+        : item.relativePath && item.root ? { root: item.root, relative_path: item.relativePath }
+          : { path: item.path };
+      const value = await hostCall('panel_fs_read', args);
+      if (revision !== codeViewRevision || projectKey !== state.projectKey) return;
+      const originText = { local: '本地文件', staged: '暂存文件', pasted: '粘贴代码' };
+      $('code-origin').textContent = originText[value.origin || item.origin] || '只读文件';
+      if (value.kind === 'image') {
+        $('code-image').src = value.data_url;
+        imageWrap.hidden = false;
+        viewer.hidden = true;
+      } else {
+        viewer.textContent = value.text || '';
+        viewer.hidden = false;
+        imageWrap.hidden = true;
+        $('code-image').removeAttribute('src');
+      }
+      $('code-meta').textContent = `${value.bytes} B · ${value.encoding || value.mime_type || ''} · 只读预览，不改变导入清单`;
+    } catch (error) {
+      if (revision !== codeViewRevision || projectKey !== state.projectKey) return;
+      $('code-meta').textContent = '';
+      viewer.hidden = true;
+      imageWrap.hidden = true;
+      $('code-error').textContent = error.message;
+      $('code-error').hidden = false;
+    }
+  }
+
+  function openSourceEntryPreview(entry) {
+    codeView = {
+      items: [{ sourceId: entry.id, label: entry.filename || basename(entry.path), path: entry.path, stageId: entry.stageId || '', origin: entry.remoteName ? 'staged' : 'local' }],
+      index: 0,
+    };
+    activateTab('code-preview');
+    void loadCodeViewItem(0);
+  }
+
+  function openPastedPreview(entry) {
+    codeView = { items: [{ sourceId: entry.id, label: entry.filename || `粘贴内容 #${entry.number}`, text: entry.text, origin: 'pasted' }], index: 0 };
+    activateTab('code-preview');
+    void loadCodeViewItem(0);
+  }
+
+  function showBatchPreview() {
+    const remoteEntries = state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName));
+    if (!remoteEntries.length) {
+      setRemoteStatus('当前项目尚未拉取远程源码；请先勾选并拉取后再查看本批原文。');
+      return;
+    }
+    codeView = {
+      items: remoteEntries.map(entry => ({ sourceId: entry.id, label: entry.remoteName || entry.filename || basename(entry.path), path: entry.path, stageId: entry.stageId || '', origin: 'staged' })),
+      index: 0,
+    };
+    activateTab('code-preview');
+    void loadCodeViewItem(0);
+  }
+
+  function previewTreeFile(entry) {
+    if (!state.root.trim()) return;
+    codeView = {
+      items: [{ label: entry.name, root: state.root.trim(), relativePath: entry.relative_path, origin: 'local' }],
+      index: 0,
+    };
+    activateTab('code-preview');
+    void loadCodeViewItem(0);
+  }
+
+  function openProjectAddDialog() {
+    if (state.busy) return;
+    $('project-add-name').value = '';
+    $('project-add-root').value = '';
+    $('project-add-note').textContent = '';
+    $('project-add-note').className = 'status-line';
+    $('project-notice').textContent = '';
+    const dialog = $('project-add-dialog');
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function bindWorkspaceEvents() {
+    renderTabs();
+    applyPaneLayout();
+    $('tab-add').addEventListener('click', () => {
+      $('tab-menu').hidden = !$('tab-menu').hidden;
+      $('tab-add').setAttribute('aria-expanded', String(!$('tab-menu').hidden));
+    });
+    const dismissMenu = () => {
+      $('tab-menu').hidden = true;
+      $('tab-add').setAttribute('aria-expanded', 'false');
+    };
+    document.addEventListener?.('keydown', event => {
+      if (event.key === 'Escape' && !$('tab-menu').hidden) { dismissMenu(); $('tab-add').focus(); }
+    });
+    document.addEventListener?.('click', event => {
+      if (!$('tab-menu').hidden && !event.target.closest('.tab-menu-wrap')) dismissMenu();
+    });
+    $('tab-reopen-defaults').addEventListener('click', restoreDefaultTabs);
+    $('toggle-left').addEventListener('click', () => {
+      state.panes.leftCollapsed = !state.panes.leftCollapsed;
+      if (panelWidth() < 900 && !state.panes.leftCollapsed) state.panes.rightCollapsed = true;
+      applyPaneLayout();
+    });
+    $('collapse-left').addEventListener('click', () => {
+      state.panes.leftCollapsed = true;
+      applyPaneLayout();
+    });
+    $('toggle-right').addEventListener('click', () => {
+      state.panes.rightCollapsed = !state.panes.rightCollapsed;
+      if (panelWidth() < 900 && !state.panes.rightCollapsed) state.panes.leftCollapsed = true;
+      applyPaneLayout();
+    });
+    $('collapse-right').addEventListener('click', () => {
+      state.panes.rightCollapsed = true;
+      applyPaneLayout();
+    });
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', autoPanesForWidth);
+    }
+    $('project-search').addEventListener('input', renderProjectList);
+    $('project-add').addEventListener('click', openProjectAddDialog);
+    const closeAdd = () => {
+      if ($('project-add-dialog').open) $('project-add-dialog').close();
+      $('project-notice').textContent = '已取消新增项目，未修改项目配置。';
+    };
+    $('project-add-cancel').addEventListener('click', closeAdd);
+    $('project-add-cancel-x').addEventListener('click', closeAdd);
+    $('project-add-browse').addEventListener('click', async () => {
+      const note = $('project-add-note');
+      note.textContent = '正在打开目录选择器…';
+      note.className = 'status-line';
+      try {
+        const value = await hostCall('panel_choose_directory', { initial: $('project-add-root').value.trim() });
+        if (value?.canceled || !value?.path) {
+          note.textContent = '已取消目录选择，输入内容保持不变。';
+          return;
+        }
+        $('project-add-root').value = value.path;
+        note.textContent = '已填入所选目录，点击“保存并打开”后才会保存。';
+      } catch (error) {
+        note.textContent = `目录选择失败：${error.message}，可手工输入路径。`;
+        note.className = 'status-line error';
+      }
+    });
+    $('project-add-confirm').addEventListener('click', async () => {
+      const note = $('project-add-note');
+      const root = $('project-add-root').value.trim();
+      const name = $('project-add-name').value.trim() || basename(root);
+      if (!root) {
+        note.textContent = '请填写项目路径，或点击“选择目录…”。';
+        note.className = 'status-line error';
+        return;
+      }
+      const existing = findProject(root);
+      const confirmButton = $('project-add-confirm');
+      confirmButton.disabled = true;
+      note.textContent = '正在保存项目配置…';
+      note.className = 'status-line';
+      try {
+        const response = await hostCall('panel_save_settings', {
+          root,
+          project_name: name,
+          profile: existing?.profile || state.defaults.profile || 'hisui',
+          routes: existing?.routes || { ...state.defaults.routes },
+          cls_layout: existing?.cls_layout || state.defaults.cls_layout || 'package',
+        });
+        state.settings = response?.settings || state.settings;
+        if ($('project-add-dialog').open) $('project-add-dialog').close();
+        refreshRecentSelect();
+        switchProject(root);
+        renderProjectList();
+        const notice = response?.root_exists === false
+          ? '已保存项目配置；目录尚未创建，预览不会创建目录（将在导入时创建）。'
+          : '已保存并打开项目。';
+        $('project-notice').textContent = notice;
+        setStatus(notice, response?.root_exists === false);
+      } catch (error) {
+        note.textContent = `保存项目失败：${error.message}`;
+        note.className = 'status-line error';
+      } finally { confirmButton.disabled = false; }
+    });
+    $('tree-refresh').addEventListener('click', () => void loadTree({ restore: true }));
+    $('view-batch-btn').addEventListener('click', showBatchPreview);
+    $('code-batch-select').addEventListener('change', () => {
+      const index = Number($('code-batch-select').value);
+      void loadCodeViewItem(Number.isInteger(index) && index >= 0 ? index : 0);
+    });
+    $('footer-sources-btn').addEventListener('click', () => activateTab('sources'));
+    $('footer-code-btn').addEventListener('click', () => {
+      if (codeView.items.length) return activateTab('code-preview');
+      if (state.sources.some(entry => entry.remoteSession)) return showBatchPreview();
+      const first = state.sources.find(entry => entry.role !== 'attachment');
+      if (!first) return activateTab('code-preview');
+      if (first.kind === 'text') openPastedPreview(first);
+      else openSourceEntryPreview(first);
+    });
+    $('footer-open-plan').addEventListener('click', () => activateTab('plan'));
+    $('footer-preview-btn').addEventListener('click', () => {
+      if (!$('footer-preview-btn').disabled) {
+        activateTab('plan');
+        void runPreview();
+      }
+    });
+    $('footer-import').addEventListener('click', () => {
+      if (!$('footer-import').disabled) {
+        activateTab('plan');
+        void runImport();
+      }
+    });
+  }
+
   async function main() {
     setConnection('', '连接中');
     setSummary('尚未预览。');
@@ -2349,6 +3266,12 @@
     renderRequirementOrigin();
     renderLinkedRequirements();
     updateRouteInputs();
+    bindWorkspaceEvents();
+    autoPanesForWidth();
+    renderProjectList();
+    updateProjectLabels();
+    renderTree();
+    renderCodePreviewState();
     updateControls();
     if (window.sourceIntakeHost?.onClose) {
       window.sourceIntakeHost.onClose(() => {
@@ -2370,7 +3293,11 @@
       applySettings(data);
       preferences = data.prompt_preferences || preferences;
       fillPicker(preferences.selected);
-      applyProjectRule(findProject(rootInput.value));
+      const initialSavedRoot = state.settings?.recent_roots?.[0] || Object.values(state.settings?.projects || {})[0]?.root || '';
+      if (initialSavedRoot) switchProject(initialSavedRoot, { silentStatus: true });
+      else applyProjectRule(findProject(rootInput.value));
+      renderProjectList();
+      updateProjectLabels();
       updateControls();
       setConnection('online', '已连接');
       void refreshBosStatus();

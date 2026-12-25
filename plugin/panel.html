@@ -16,83 +16,144 @@
       --radius-sheet:14px;--radius-card:8px;--radius-control:6px;
     }
     *{box-sizing:border-box}
-    html{-webkit-text-size-adjust:100%}
-    body{margin:0;min-height:100vh;background:var(--ground);color:var(--text);font:14px/1.55 var(--font)}
+    html{-webkit-text-size-adjust:100%;height:100%}
+    body{margin:0;min-height:0;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;background:var(--ground);color:var(--text);font:14px/1.55 var(--font)}
     ::selection{background:#dcdcdc;color:#111}
     [hidden]{display:none!important}
-    main{width:100%;max-width:980px;margin:0 auto;padding:24px}
-    .sheet{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sheet);overflow:clip}
-    .app-header{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px;padding:12px 24px;border-bottom:1px solid var(--rule)}
-    .brand{display:flex;align-items:center;gap:10px;min-width:0}
-    .header-actions{display:flex;align-items:center;gap:10px;flex:none}
+    main{width:100%;max-width:none;margin:0;padding:0;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+    .sheet{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:var(--surface);overflow:hidden}
+    .app-header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;padding:8px 14px;border-bottom:1px solid var(--border);flex:none;background:var(--surface)}
+    .brand{display:flex;align-items:center;gap:8px;min-width:0}
+    .header-actions{display:flex;align-items:center;gap:8px;flex:none}
     .brand-mark{flex:none;width:20px;height:20px;color:var(--text)}
-    h1{margin:0;font-size:16px;line-height:1.3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .connection{display:flex;align-items:center;gap:7px;flex:none;color:var(--muted);font-size:12px;white-space:nowrap}
+    h1{margin:0;font-size:15px;line-height:1.3;font-weight:600;white-space:nowrap}
+    .header-project{min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .connection{display:flex;align-items:center;gap:6px;flex:none;color:var(--muted);font-size:12px;white-space:nowrap}
     .dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--control)}
     .dot.online{background:var(--positive)}
     .dot.error{background:var(--negative)}
-    .sheet-body{display:flex;flex-direction:column;gap:16px;padding:24px}
-    .app-footer{padding:14px 24px;border-top:1px solid var(--rule);color:var(--muted);font-size:12px;line-height:1.6}
-    .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);padding:20px;min-width:0}
-    .card-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-    h2{margin:0;font-size:16px;line-height:1.35;font-weight:600}
-    .hint,.field-help{margin:0;color:var(--muted);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
-    .grid{display:grid;gap:14px}
+    .workspace{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:264px minmax(0,1fr) 304px;overflow:hidden}
+    .workspace.left-collapsed{grid-template-columns:0 minmax(0,1fr) 304px}
+    .workspace.right-collapsed{grid-template-columns:264px minmax(0,1fr) 0}
+    .workspace.left-collapsed.right-collapsed{grid-template-columns:0 minmax(0,1fr) 0}
+    .side-pane{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--surface);overflow:hidden}
+    .left-pane{grid-column:1;grid-row:1;border-right:1px solid var(--border)}
+    .right-pane{grid-column:3;grid-row:1;border-left:1px solid var(--border)}
+    .side-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 10px 6px;flex:none}
+    .side-head h2{font-size:14px}
+    .side-tools{display:flex;gap:4px;flex:none}
+    .side-search{padding:4px 10px 8px;flex:none}
+    .side-search input{height:34px;font-size:13px}
+    .project-list{flex:1 1 auto;min-height:80px;overflow-y:auto;padding:0 8px;display:flex;flex-direction:column;gap:4px}
+    .project-item{display:block;width:100%;text-align:left;padding:8px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text);cursor:pointer;font:13px/1.35 var(--font)}
+    .project-item:hover{background:var(--hover)}
+    .project-item.active{background:var(--active);border-color:var(--control)}
+    .project-item-name{display:block;font-weight:600;overflow-wrap:anywhere}
+    .project-item-path{display:block;margin-top:3px;font:11px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+    .side-foot{flex:none;padding:8px 10px;border-top:1px solid var(--rule);display:grid;gap:6px}
+    .tree-scroll{flex:1 1 auto;min-height:80px;overflow:auto;padding:2px 6px 10px;font-size:13px}
+    .tree-row{display:flex;align-items:center;min-height:28px;gap:4px;white-space:nowrap}
+    .tree-item{display:flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;text-align:left;border:0;background:transparent;color:var(--text);font:12px/1.4 var(--font);padding:4px 6px;border-radius:4px;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+    .tree-item:hover:not(:disabled){background:var(--hover)}
+    .tree-item:disabled{cursor:default;color:var(--muted)}
+    .tree-dir{font-weight:500}
+    .tree-children{margin-left:0}
+    .tree-more{margin:4px 0 4px 22px}
+    .center-pane{grid-column:2;grid-row:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--ground)}
+    .tab-bar{flex:none;display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--surface);border-bottom:1px solid var(--border)}
+    .tab-list{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto}
+    .tab-item{display:inline-flex;align-items:center;flex:none;border:1px solid var(--border);border-radius:6px;background:var(--raised);overflow:hidden}
+    .tab-item.active{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+    .tab-button{height:30px;padding:0 9px;border:0;background:transparent;color:inherit;font:500 12px/1 var(--font);cursor:pointer;white-space:nowrap}
+    .tab-close{height:30px;width:24px;padding:0;border:0;background:transparent;color:inherit;opacity:.7;font:14px/1 var(--font);cursor:pointer}
+    .tab-close:hover{opacity:1;background:rgba(127,127,127,.14)}
+    .tab-menu-wrap{position:relative;flex:none}
+    .tab-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;width:248px;max-height:min(420px,72vh);overflow-y:auto;background:var(--surface);color:var(--text);border:1px solid var(--control);border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px;display:grid;gap:3px}
+    .tab-menu-item{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);font:13px/1.35 var(--font);cursor:pointer}
+    .tab-menu-item:hover{background:var(--hover)}
+    .tab-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;color:var(--muted)}
+    #tab-panels{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+    .tab-panel{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
+    #tab-panel-remote{overflow:hidden;padding:10px}
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);padding:14px;min-width:0}
+    .card-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+    h2{margin:0;font-size:15px;line-height:1.35;font-weight:600}
+    .hint,.field-help{margin:0;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+    .grid{display:grid;gap:12px}
     .grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
     .grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
     .grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
-    .field{display:grid;gap:6px;min-width:0}
-    .field-label{color:var(--muted-strong);font-size:13px;font-weight:500;line-height:1.4}
+    .field{display:grid;gap:5px;min-width:0}
+    .field-label{color:var(--muted-strong);font-size:12px;font-weight:500;line-height:1.4}
     input[type="text"],textarea,select{width:100%;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--control);border-radius:var(--radius-control);font:14px/1.4 var(--font)}
-    input[type="text"],select{height:40px;padding:0 12px}
+    input[type="text"],select{height:36px;padding:0 10px;font-size:13px}
     select{appearance:none;-webkit-appearance:none;cursor:pointer;text-overflow:ellipsis}
-    textarea{padding:10px 12px;line-height:1.6;resize:vertical;font-family:var(--mono);font-size:13px}
+    textarea{padding:8px 10px;line-height:1.55;resize:vertical;font-family:var(--mono);font-size:12px}
     select:hover:not(:disabled),input[type="text"]:hover:not(:disabled),textarea:hover:not(:disabled){border-color:var(--control-hover)}
     select:focus-visible,input[type="text"]:focus-visible,textarea:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
     select:disabled,input[type="text"]:disabled,textarea:disabled{background:var(--raised);border-color:var(--border);color:var(--muted);cursor:not-allowed}
     ::placeholder{color:var(--muted);opacity:1}
-    .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+    .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:10px}
     .toolbar .hint{margin-left:auto}
-    .btn{display:inline-flex;align-items:center;justify-content:center;height:38px;padding:0 14px;border:1px solid var(--control);border-radius:var(--radius-control);background:var(--surface);color:var(--text);font:500 14px/1 var(--font);white-space:nowrap;cursor:pointer;transition:background-color .12s ease,border-color .12s ease}
+    .btn{display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 12px;border:1px solid var(--control);border-radius:var(--radius-control);background:var(--surface);color:var(--text);font:500 13px/1 var(--font);white-space:nowrap;cursor:pointer;transition:background-color .12s ease,border-color .12s ease}
     .btn:hover:not(:disabled){background:var(--hover);border-color:var(--control-hover)}
     .btn:active:not(:disabled){background:var(--active)}
     .btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
     .btn.primary:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover)}
     .btn.danger{color:var(--negative);border-color:var(--control)}
     .btn.danger:hover:not(:disabled){border-color:var(--negative);background:var(--negative-tint)}
-    .btn.small{height:30px;padding:0 9px;font-size:12px}
+    .btn.small{height:28px;padding:0 8px;font-size:12px}
     .btn:disabled{background:var(--raised);border-color:var(--border);color:var(--muted);cursor:not-allowed}
     .btn.primary:disabled{background:var(--raised);color:var(--muted)}
     :where(button,input,select,textarea):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-    .sources{margin-top:14px;display:flex;flex-direction:column;gap:10px}
-    .source-item{border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised);padding:12px;min-width:0}
-    .source-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px}
-    .source-name{flex:1 1 200px;min-width:0;font:12px/1.5 var(--mono);overflow-wrap:anywhere;color:var(--muted-strong)}
+    .sources{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+    #source-list,#attachment-list{max-height:360px;overflow-y:auto;overscroll-behavior:contain}
+    #bos-results,#requirement-results{max-height:320px;overflow-y:auto;overscroll-behavior:contain}
+    #bos-linked-list{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
+    .source-item{border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised);padding:10px;min-width:0}
+    .source-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:8px}
+    .source-name{flex:1 1 180px;min-width:0;font:12px/1.5 var(--mono);overflow-wrap:anywhere;color:var(--muted-strong)}
     .badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;background:var(--active);color:var(--muted-strong);font-size:11px;font-weight:600;white-space:nowrap}
     .badge.ready,.badge.written,.badge.completed{color:var(--positive)}
     .badge.exists,.badge.same,.badge.skipped-same,.badge.skipped-existing{color:var(--warning)}
     .badge.pending,.badge.invalid,.badge.conflict,.badge.failed{color:var(--negative)}
-    .source-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
-    .source-fields .field-label{font-size:12px;font-weight:400;color:var(--muted)}
-    .source-fields input{height:34px;font-size:12px}
-    .source-notes{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+    .source-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px}
+    .source-fields .field-label{font-size:11px;font-weight:400;color:var(--muted)}
+    .source-fields input{height:32px;font-size:12px}
+    .source-notes{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
     .source-notes.error{color:var(--negative)}
-    .paste-box{margin-top:14px;padding:14px;border:1px dashed var(--control);border-radius:var(--radius-control);background:var(--raised)}
-    .bos-query{padding:14px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised)}
-    .bos-linked{margin-top:12px;padding:14px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised)}
+    .bos-query{padding:12px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised)}
+    .bos-linked{margin-top:10px;padding:12px;border:1px solid var(--rule);border-radius:var(--radius-control);background:var(--raised)}
     .bos-query summary{cursor:pointer;color:var(--muted-strong);font-size:13px}
-    .bos-result-select{display:flex;align-items:flex-start;gap:9px;min-width:0}
-    .bos-result-select input{flex:none;margin-top:5px}
+    .bos-result-select{display:flex;align-items:flex-start;gap:8px;min-width:0}
+    .bos-result-select input{flex:none;margin-top:4px}
     .bos-result-title{font-weight:600;overflow-wrap:anywhere}
     .bos-record-details{margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule)}
     .bos-record-details summary{cursor:pointer;color:var(--muted-strong);font-size:12px;line-height:1.5}
-    .bos-record-fields{display:grid;grid-template-columns:minmax(70px,max-content) minmax(0,1fr);gap:4px 10px;margin:8px 0 0;font-size:12px;line-height:1.55}
+    .bos-record-fields{display:grid;grid-template-columns:minmax(70px,max-content) minmax(0,1fr);gap:4px 10px;margin:8px 0 0;font-size:12px;line-height:1.5}
     .bos-record-fields dt{font-weight:600;color:var(--muted-strong);overflow-wrap:anywhere}
-    .bos-record-fields dd{margin:0;font-family:var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;color:var(--text)}
+    .bos-record-fields dd{margin:0;font-family:var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;color:var(--text)}
     .source-notes.warning{color:var(--warning)}
-    .paste-box textarea{min-height:170px}
+    .paste-box{padding:12px;border:1px dashed var(--control);border-radius:var(--radius-control);background:var(--surface)}
+    .paste-box textarea{min-height:180px}
     .paste-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
-    .image-thumb{display:block;max-width:240px;max-height:140px;object-fit:contain;margin:10px 0;border:1px solid var(--border);background:var(--surface);cursor:zoom-in}
+    #remote-box{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;margin-top:0;padding:10px;background:var(--surface)}
+    .remote-top{flex:0 1 auto;display:grid;grid-auto-rows:max-content;gap:6px;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+    .remote-top .field-help{display:none}
+    .remote-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .remote-controls-compact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+    #remote-match-input{min-height:34px;max-height:68px;height:38px;resize:vertical}
+    #remote-search{height:34px}
+    #remote-meta{max-height:56px;overflow:auto;margin:0;padding:6px 9px;font-size:12px}
+    #remote-status{max-height:42px;overflow-y:auto;margin:0;min-height:0}
+    #remote-controls{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+    #remote-files{flex:1 0 80px;min-height:80px;max-height:100%;overflow-y:auto;overflow-x:auto;margin-top:6px;padding-right:2px;overscroll-behavior:contain}
+    .remote-file-row{display:flex;align-items:center;gap:8px;padding:7px 9px}
+    .remote-file-row .remote-check{flex:none}
+    .remote-file-info{flex:1 1 auto;min-width:0}
+    .remote-file-info .source-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+    .remote-bottom{flex:none;max-height:34%;overflow-y:auto;margin-top:6px;padding-top:6px;border-top:1px dashed var(--rule)}
+    .image-thumb{display:block;max-width:200px;max-height:110px;object-fit:contain;margin:8px 0;border:1px solid var(--border);background:var(--surface);cursor:zoom-in}
     .content-dialog{width:min(920px,94vw);max-height:90vh;padding:20px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text)}
     .content-dialog::backdrop{background:rgba(0,0,0,.4)}
     .preview-heading{display:flex;align-items:center;gap:12px;justify-content:space-between}
@@ -101,54 +162,88 @@
     .image-scroll{max-height:65vh;overflow:auto;margin-top:12px;text-align:center;background:var(--raised);border:1px solid var(--rule);padding:12px}
     .image-scroll img{max-width:100%;max-height:60vh;object-fit:contain;vertical-align:middle}
     .image-scroll img.original{max-width:none;max-height:none}
-    .summary{margin:14px 0 0;padding:10px 12px;background:var(--raised);border:1px solid var(--rule);border-left:2px solid var(--control);border-radius:var(--radius-control);color:var(--muted-strong);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+    .code-view-card{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:var(--surface)}
+    .code-viewer{flex:1 1 auto;min-height:180px;max-height:100%;overflow:auto;margin:10px 0 0;padding:12px;border:1px solid var(--rule);border-radius:6px;background:var(--raised);font:12px/1.6 var(--mono);white-space:pre;tab-size:4;user-select:text}
+    .summary{margin:10px 0 0;padding:9px 11px;background:var(--raised);border:1px solid var(--rule);border-left:2px solid var(--control);border-radius:var(--radius-control);color:var(--muted-strong);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
     .summary.error{border-left-color:var(--negative);color:var(--negative)}
     .summary.ok{border-left-color:var(--positive)}
     .summary.warn{border-left-color:var(--warning);color:var(--warning)}
-    .result{display:grid;gap:8px;margin-top:14px;padding:12px;background:var(--raised);border:1px solid var(--rule);border-radius:var(--radius-control);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+    .result{display:grid;gap:8px;margin-top:12px;padding:12px;background:var(--raised);border:1px solid var(--rule);border-radius:var(--radius-control);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
     .result strong{font-weight:600}
     .mono{font-family:var(--mono);font-size:12px;user-select:text}
-    .import-row{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-top:14px}
-    .import-row .field{flex:0 1 220px}
+    .import-row{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin-top:10px}
+    .import-row .field{flex:0 1 200px}
     .import-row .spacer{flex:1 1 0}
-    .status-line{min-height:1.6em;margin:12px 0 0;color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
-    .status-line.error{color:var(--negative);font-size:13px}
+    .status-line{min-height:1.4em;margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+    .status-line.error{color:var(--negative);font-size:12px}
     .prompt-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-    .prompt-select{position:relative;flex:1 1 230px;min-width:0}
-    .prompt-select::after{content:"";position:absolute;right:16px;top:14px;width:7px;height:7px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);pointer-events:none}
+    .prompt-select{position:relative;flex:1 1 200px;min-width:0}
+    .prompt-select::after{content:"";position:absolute;right:16px;top:12px;width:7px;height:7px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);pointer-events:none}
     #prompt-template{padding-right:34px;font-weight:500}
     .prompt-choice{display:flex;align-items:center;gap:5px;cursor:pointer}
     .prompt-choice input{accent-color:var(--primary);margin:0}
-    #prompt-target{font-size:13px;overflow-wrap:anywhere;margin:12px 0 2px;font-weight:600}
-    #prompt-preview{background:var(--raised);font:14px/1.65 var(--font)}
+    #prompt-target{font-size:13px;overflow-wrap:anywhere;margin:10px 0 2px;font-weight:600}
+    #prompt-preview{background:var(--raised);font:13px/1.6 var(--font)}
     #prompt-editor{width:min(680px,94vw)}
     #prompt-editor .field,#prompt-preview,.prompt-actions{margin-top:12px}
     .prompt-actions{justify-content:flex-end}
     .prompt-actions .status-line{margin:0;flex:1 1 120px}
-    #orca-send-row{margin-top:14px;border-top:1px solid var(--rule);padding-top:14px;gap:12px}
-    .orca-destination{flex:1 1 220px;min-width:0}
+    #orca-send-row{margin-top:12px;border-top:1px solid var(--rule);padding-top:12px;gap:10px}
+    .orca-destination{flex:1 1 200px;min-width:0}
     #orca-project{font-size:13px;font-weight:600;overflow-wrap:anywhere;margin:0 0 4px}
     #orca-status{margin:0;white-space:pre-wrap;user-select:text;flex-basis:100%}
     #orca-status.sent{color:var(--positive)}
-    @media(max-width:520px){#orca-send{width:100%}}
     #prompt-variables{margin-top:6px;gap:6px}
     #prompt-variables .btn{border-color:var(--border);background:var(--raised)}
     #prompt-variables .btn:hover{border-color:var(--control-hover)}
-    @media(max-width:760px){
-      main{padding:12px}
-      .app-header{padding:12px 16px}
-      .sheet-body{padding:16px;gap:12px}
-      .app-footer{padding:12px 16px}
+    .app-footer{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:7px 12px;border-top:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12px;line-height:1.4;z-index:10}
+    .footer-project{min-width:0;flex:1 1 240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12px}
+    .footer-count{flex:none;font-weight:600;color:var(--muted-strong)}
+    .footer-summary{flex:1 1 240px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .footer-actions{display:flex;align-items:center;gap:6px;flex:none}
+    #status{margin:0;flex:1 1 100%;max-height:36px;overflow-y:auto}
+    .workspace{grid-template-rows:minmax(0,1fr)}
+    .workspace.left-collapsed .left-pane,.workspace.right-collapsed .right-pane{visibility:hidden}
+    .project-item,.sources>.source-item{flex-shrink:0}
+    .center-pane{container-type:inline-size}
+    @container(max-width:580px){
+      .grid.two,.grid.three,.grid.four,.remote-controls-compact,.source-fields{grid-template-columns:minmax(0,1fr)}
+      .tab-menu{max-width:calc(100cqw - 18px)}
+      .remote-actions .btn.small,#remote-controls .btn.small{padding-inline:6px}
+    }
+    @media(max-width:980px){
       .grid.two,.grid.three,.grid.four{grid-template-columns:1fr 1fr}
       .source-fields{grid-template-columns:1fr}
     }
-    @media(max-width:520px){
-      .grid.two,.grid.three,.grid.four{grid-template-columns:1fr}
+    @media(max-width:560px){
+      .grid.two,.grid.three,.grid.four,.remote-controls-compact{grid-template-columns:1fr}
       .toolbar .hint{margin-left:0}
       .import-row .field{flex:1 1 100%}
       .import-row .spacer{display:none}
-      .btn{height:44px}
-      .btn.small{height:36px}
+      .btn{height:38px}
+      .btn.small{height:30px}
+      #orca-send{width:100%}
+      .footer-summary{display:none}
+    }
+    @media(max-width:660px){
+      .brand-mark,.brand h1,.connection span{display:none}
+      .app-header,.header-actions,.brand{gap:5px}
+      .app-header,.app-footer{padding-inline:6px}
+      .workspace{position:relative}
+      .workspace .side-pane{position:absolute;grid-column:1/-1;inset-block:0;width:min(86%,304px);z-index:40;box-shadow:0 6px 18px #0002}
+      .workspace .left-pane{left:0}
+      .workspace .right-pane{right:0}
+      .workspace .center-pane{grid-column:1/-1;grid-row:1}
+      .footer-project{display:none}
+      .app-footer{gap:5px}
+      .app-footer .btn.small{padding-inline:6px}
+      .footer-actions{flex-wrap:wrap;flex-shrink:1}
+    }
+    @media(max-height:560px){
+      .remote-bottom{max-height:24%}
+      #tab-panel-remote,#remote-box{padding:4px}
+      .app-footer,.tab-bar{padding-block:3px}
+      .app-header{min-height:38px;padding-block:3px}
     }
     @media(prefers-color-scheme:dark){
       :root{
@@ -170,194 +265,316 @@
   <div class="sheet">
     <header class="app-header">
       <div class="brand">
+        <button id="toggle-left" class="btn small" type="button" aria-expanded="true" title="展开或收起左侧项目栏">☰ 项目</button>
         <svg class="brand-mark" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 3.5h8l4 4v9H4z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 3.5v4h4M7 11h6M7 14h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
         <h1>源码导入</h1>
+        <span id="header-project" class="header-project">未选择项目</span>
       </div>
       <div class="header-actions">
-        <button id="clear-panel" class="btn small" type="button" title="清除本次需求、BOS 查询条件与结果、源码草稿、来源附件及预览结果；保留项目路径与配置，不删除已导入文件">一键清屏</button>
+        <button id="toggle-right" class="btn small" type="button" aria-expanded="true" title="展开或收起右侧目录树">目录树</button>
+        <button id="clear-panel" class="btn small" type="button" title="清除当前项目本次需求、BOS 查询条件与结果、源码草稿、来源附件及预览结果；保留项目路径与配置，不删除已导入文件">一键清屏</button>
         <div class="connection" role="status" aria-live="polite"><i id="online-dot" class="dot" aria-hidden="true"></i><span id="connection-label">连接中</span></div>
       </div>
     </header>
-    <div class="sheet-body">
-      <section class="card" aria-label="项目目录">
-        <div class="card-head"><h2>项目目录</h2><p class="hint">目录不存在时会在导入时创建；预览不会创建。</p></div>
-        <div class="grid two">
-          <label class="field" for="root"><span class="field-label">项目目录</span><input id="root" type="text" spellcheck="false" placeholder="例如 D:\项目\目录" autocomplete="off"></label>
-          <div class="field"><span class="field-label">最近项目</span><select id="recent-roots"><option value="">选择已保存的目录</option></select></div>
-        </div>
-        <div class="toolbar">
-          <button id="choose-directory" class="btn" type="button">选择目录…</button>
-          <span class="hint">选择器取消不会更改任何内容。</span>
-        </div>
-        <div class="grid two" style="margin-top:14px">
-          <label class="field" for="project-name"><span class="field-label">项目名称</span><input id="project-name" type="text" placeholder="留空时使用目录名" autocomplete="off"></label>
-        </div>
-      </section>
-      <section class="card" aria-label="需求信息">
-        <div class="card-head"><h2>需求信息</h2><p class="hint">可手工填写，或只读查询 BOS 后显式带入；任何变化都需重新预览。</p></div>
-        <div class="bos-query">
-          <div class="toolbar" style="margin-top:0"><span class="badge">BOS 只读查询</span><span id="bos-connection" class="hint">正在读取配置状态…</span></div>
-          <div class="grid two" style="margin-top:12px">
-            <label class="field" for="bos-id"><span class="field-label">需求序号</span><textarea id="bos-id" rows="2" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="输入一个编号，或粘贴多个编号&#10;例如 10001、10002、10003"></textarea></label>
-            <div class="field"><span class="field-label">同一界面有多条需求？</span><p class="field-help">用逗号、空格、换行、顿号或分号分隔，最多 20 条。查询后勾选要一起处理的需求，点“关联所选需求”。源码只需添加一次。</p></div>
+    <div id="workspace" class="workspace">
+      <aside id="left-pane" class="side-pane left-pane" aria-label="项目列表">
+        <div class="side-head">
+          <h2>项目</h2>
+          <div class="side-tools">
+            <button id="project-add" class="btn small" type="button" title="新增项目">＋</button>
+            <button id="collapse-left" class="btn small" type="button" title="收起左栏">‹</button>
           </div>
-          <details id="bos-advanced" style="margin-top:12px">
-            <summary>高级筛选：接受人、接受组、创建日期与标题</summary>
-            <div class="grid two" style="margin-top:12px">
-              <label class="field" for="bos-tuser"><span class="field-label">接受人</span><input id="bos-tuser" type="text" maxlength="500" autocomplete="off" placeholder="可输入中文姓名"></label>
-              <label class="field" for="bos-tgroup"><span class="field-label">接受组</span><input id="bos-tgroup" type="text" maxlength="500" autocomplete="off" placeholder="中文组名，精确匹配"></label>
-              <label class="field" for="bos-date"><span class="field-label">创建日期起</span><input id="bos-date" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="YYYY-MM-DD"></label>
-              <label class="field" for="bos-date2"><span class="field-label">创建日期止</span><input id="bos-date2" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="YYYY-MM-DD"></label>
-              <label class="field" for="bos-title"><span class="field-label">标题关键字</span><input id="bos-title" type="text" maxlength="500" autocomplete="off"></label>
-            </div>
-            <p class="field-help" style="margin-top:10px">非序号查询至少填写接受人或接受组。默认日期为 Asia/Hong_Kong 当日至次日；查询历史请先明确放宽日期范围。</p>
-          </details>
-          <div class="toolbar"><button id="bos-query" class="btn" type="button">查询 BOS</button><button id="bos-cancel" class="btn" type="button" hidden>取消等待</button><span class="hint">按编号查询时忽略高级筛选。查询和勾选不会修改当前需求。</span></div>
-          <p id="bos-query-status" class="status-line" role="status" aria-live="polite"></p>
-          <div id="bos-results" class="sources"></div>
-          <div class="toolbar"><button id="bos-apply" class="btn primary" type="button" disabled>带入需求</button><button id="bos-append" class="btn" type="button" disabled hidden>追加关联</button><span class="hint">单条带入会替换原需求。追加关联会保留原需求，并下载新需求的图片和附件。</span></div>
-          <p id="bos-material-status" class="status-line" role="status" aria-live="polite"></p>
         </div>
-        <div id="bos-linked" class="bos-linked" hidden>
-          <div class="toolbar" style="margin-top:0"><span class="badge">已关联 BOS 需求</span><span id="bos-linked-count" class="hint"></span></div>
-          <p class="hint" style="margin-top:8px">可继续查询并追加需求。解除关联只移除该条自动收集的材料。</p>
-          <div id="bos-linked-list" class="sources"></div>
+        <div class="side-search"><input id="project-search" type="text" maxlength="300" autocomplete="off" placeholder="搜索项目名称或路径" aria-label="搜索项目"></div>
+        <div id="project-list" class="project-list" role="listbox" aria-label="已保存项目"></div>
+        <div class="side-foot">
+          <button id="left-choose-directory" class="btn small" type="button">选择本地目录…</button>
+          <span id="project-count" class="hint">0 个项目</span>
+          <p id="project-notice" class="hint" role="status" aria-live="polite"></p>
         </div>
-        <div class="toolbar"><span id="requirement-source" class="badge">手工填写</span><button id="switch-manual" class="btn small" type="button" hidden>切换为手工</button><span id="requirement-source-detail" class="hint">当前内容按手工需求保存。</span></div>
-        <div class="grid two">
-          <label class="field" for="requirement-id"><span class="field-label">需求编号</span><input id="requirement-id" type="text" autocomplete="off" placeholder="例如 BOS-123"></label>
-          <label class="field" for="requirement-title"><span class="field-label">需求标题</span><input id="requirement-title" type="text" autocomplete="off"></label>
-        </div>
-        <div class="grid two" style="margin-top:14px">
-          <label class="field" for="requirement-url"><span class="field-label">需求链接</span><input id="requirement-url" type="text" autocomplete="off" placeholder="可选；BOS 未返回时留空"></label>
-        </div>
-        <label class="field" for="requirement-description" style="margin-top:14px"><span class="field-label">需求描述</span><textarea id="requirement-description" rows="3" spellcheck="false"></textarea></label>
-        <label class="field" for="requirement-prompt" style="margin-top:14px"><span class="field-label">修改提示词 / 补充说明</span><textarea id="requirement-prompt" rows="5" spellcheck="false" placeholder="补充具体修改方式、约束、验收标准；按原文保存为修改说明.md"></textarea></label>
-        <div class="toolbar"><button id="create-empty" class="btn" type="button">创建空白需求目录</button><span class="hint">保存当前需求与补充说明，创建 attachments 空目录；可自行放入材料。</span></div>
-      </section>
-      <section class="card" aria-label="已有需求">
-        <div class="card-head"><h2>已有需求</h2><p class="hint">查找需求后可重新生成提示词，无需再次导入。</p></div>
-        <div class="toolbar"><input id="requirement-search" aria-label="需求搜索" type="text" maxlength="500" placeholder="编号、标题或目录名"><button id="search-requirements" class="btn" type="button">查找已有需求</button></div>
-        <div id="requirement-results" class="sources" aria-live="polite"></div>
-      </section>
-      <section class="card" aria-label="目录规则">
-        <div class="card-head"><h2>目录规则</h2><p class="hint">hisui 使用项目默认层级；flat 平铺到根目录。四类目录均可修改。</p></div>
-        <div class="grid two">
-          <label class="field" for="profile"><span class="field-label">布局</span><select id="profile"><option value="hisui">hisui（分层）</option><option value="flat">flat（平铺）</option></select></label>
-          <label class="field" for="cls-layout"><span class="field-label">CLS 目录</span><select id="cls-layout"><option value="package">保留包层级</option><option value="fullname">文件名含完整包名</option></select></label>
-        </div>
-        <div class="grid four" style="margin-top:14px">
-          <label class="field" for="route-csp"><span class="field-label">CSP 目录</span><input id="route-csp" type="text" spellcheck="false" autocomplete="off"></label>
-          <label class="field" for="route-js"><span class="field-label">JS 目录</span><input id="route-js" type="text" spellcheck="false" autocomplete="off"></label>
-          <label class="field" for="route-css"><span class="field-label">CSS 目录</span><input id="route-css" type="text" spellcheck="false" autocomplete="off"></label>
-          <label class="field" for="route-cls"><span class="field-label">CLS 目录</span><input id="route-cls" type="text" spellcheck="false" autocomplete="off"></label>
-        </div>
-      </section>
-      <section class="card" aria-label="来源清单">
-        <div class="card-head"><h2>来源清单</h2><p class="hint">可连续追加；文件名和目标相对路径可逐项编辑。</p></div>
-        <div class="toolbar" style="margin-top:0">
-          <button id="collect-clipboard" class="btn" type="button">收集剪贴板</button>
-          <button id="choose-files" class="btn" type="button">选择文件…</button>
-          <button id="paste-code" class="btn" type="button">粘贴代码 / 图片</button>
-          <span id="source-count" class="hint">0 项</span>
-        </div>
-        <div id="remote-box" class="bos-query" style="margin-top:12px">
-          <div class="toolbar" style="margin-top:0"><span class="badge">远程拉取</span><span id="remote-config-hint" class="hint">正在读取本机远程拉取配置…</span></div>
-          <p class="field-help" style="margin-top:8px">从已授权医院端拉取获批的 .cls / .csp / .js / .css 文件；凭据只从本机配置文件读取，不在面板显示。拉取后仍按现有规则预览、处理冲突再导入。</p>
-          <div class="toolbar">
-            <button id="remote-refresh" class="btn small" type="button">获取远程清单</button>
-            <button id="remote-pull" class="btn small primary" type="button" disabled>拉取所选文件</button>
-            <span id="remote-selected-count" class="hint">已选 0 项</span>
+      </aside>
+
+      <section class="center-pane" aria-label="项目工作区">
+        <div class="tab-bar">
+          <div id="tab-list" class="tab-list" role="tablist" aria-label="工作页签"></div>
+          <div class="tab-menu-wrap">
+            <button id="tab-add" class="btn small" type="button" title="打开更多页面" aria-haspopup="menu" aria-expanded="false">＋</button>
+            <div id="tab-menu" class="tab-menu" role="menu" hidden></div>
           </div>
-          <p id="remote-status" class="status-line" role="status" aria-live="polite"></p>
-          <div id="remote-meta" class="summary" hidden></div>
-          <div id="remote-controls" hidden>
-            <div class="grid two" style="margin-top:10px">
-              <label class="field" for="remote-search"><span class="field-label">按名称搜索</span><input id="remote-search" type="text" maxlength="500" autocomplete="off" placeholder="输入文件名或路径片段筛选"></label>
-              <label class="field" for="remote-match-input"><span class="field-label">多行匹配（每行一个名称或片段）</span><textarea id="remote-match-input" rows="2" maxlength="10000" spellcheck="false" placeholder="例如 web.Demo.cls&#10;/csp/his/"></textarea></label>
-            </div>
-            <div class="toolbar">
-              <button id="remote-match" class="btn small" type="button">匹配并勾选</button>
-              <button id="remote-select-filtered" class="btn small" type="button">勾选当前筛选</button>
-              <button id="remote-clear-selection" class="btn small" type="button">清空勾选</button>
-            </div>
-            <div id="remote-files" class="sources"></div>
+        </div>
+        <div id="tab-empty" class="tab-empty" hidden>
+          <p>所有页签已关闭。输入和已收集材料仍保留在本次窗口内存中。</p>
+          <button id="tab-reopen-defaults" class="btn primary" type="button">恢复默认页签</button>
+        </div>
+        <div id="tab-panels">
+          <section id="tab-panel-requirement" class="tab-panel" data-panel-tab="requirement" role="tabpanel" aria-label="关联需求">
+            <section class="card" aria-label="需求信息">
+              <div class="card-head"><h2>需求信息</h2><p class="hint">可手工填写，或只读查询 BOS 后显式带入；任何变化都需重新预览。</p></div>
+              <div class="bos-query">
+                <div class="toolbar" style="margin-top:0"><span class="badge">BOS 只读查询</span><span id="bos-connection" class="hint">正在读取配置状态…</span></div>
+                <div class="grid two" style="margin-top:10px">
+                  <label class="field" for="bos-id"><span class="field-label">需求序号</span><textarea id="bos-id" rows="2" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="输入一个编号，或粘贴多个编号&#10;例如 10001、10002、10003"></textarea></label>
+                  <div class="field"><span class="field-label">同一界面有多条需求？</span><p class="field-help">用逗号、空格、换行、顿号或分号分隔，最多 20 条。查询后勾选要一起处理的需求，点“关联所选需求”。源码只需添加一次。</p></div>
+                </div>
+                <details id="bos-advanced" style="margin-top:10px">
+                  <summary>高级筛选：接受人、接受组、创建日期与标题</summary>
+                  <div class="grid two" style="margin-top:10px">
+                    <label class="field" for="bos-tuser"><span class="field-label">接受人</span><input id="bos-tuser" type="text" maxlength="500" autocomplete="off" placeholder="可输入中文姓名"></label>
+                    <label class="field" for="bos-tgroup"><span class="field-label">接受组</span><input id="bos-tgroup" type="text" maxlength="500" autocomplete="off" placeholder="中文组名，精确匹配"></label>
+                    <label class="field" for="bos-date"><span class="field-label">创建日期起</span><input id="bos-date" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="YYYY-MM-DD"></label>
+                    <label class="field" for="bos-date2"><span class="field-label">创建日期止</span><input id="bos-date2" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="YYYY-MM-DD"></label>
+                    <label class="field" for="bos-title"><span class="field-label">标题关键字</span><input id="bos-title" type="text" maxlength="500" autocomplete="off"></label>
+                  </div>
+                  <p class="field-help" style="margin-top:8px">非序号查询至少填写接受人或接受组。默认日期为 Asia/Hong_Kong 当日至次日；查询历史请先明确放宽日期范围。</p>
+                </details>
+                <div class="toolbar"><button id="bos-query" class="btn" type="button">查询 BOS</button><button id="bos-cancel" class="btn" type="button" hidden>取消等待</button><span class="hint">按编号查询时忽略高级筛选。查询和勾选不会修改当前需求。</span></div>
+                <p id="bos-query-status" class="status-line" role="status" aria-live="polite"></p>
+                <div id="bos-results" class="sources"></div>
+                <div class="toolbar"><button id="bos-apply" class="btn primary" type="button" disabled>带入需求</button><button id="bos-append" class="btn" type="button" disabled hidden>追加关联</button><span class="hint">单条带入会替换原需求。追加关联会保留原需求，并下载新需求的图片和附件。</span></div>
+                <p id="bos-material-status" class="status-line" role="status" aria-live="polite"></p>
+              </div>
+              <div id="bos-linked" class="bos-linked" hidden>
+                <div class="toolbar" style="margin-top:0"><span class="badge">已关联 BOS 需求</span><span id="bos-linked-count" class="hint"></span></div>
+                <p class="hint" style="margin-top:8px">可继续查询并追加需求。解除关联只移除该条自动收集的材料。</p>
+                <div id="bos-linked-list" class="sources"></div>
+              </div>
+              <div class="toolbar"><span id="requirement-source" class="badge">手工填写</span><button id="switch-manual" class="btn small" type="button" hidden>切换为手工</button><span id="requirement-source-detail" class="hint">当前内容按手工需求保存。</span></div>
+              <div class="grid two">
+                <label class="field" for="requirement-id"><span class="field-label">需求编号</span><input id="requirement-id" type="text" autocomplete="off" placeholder="例如 BOS-123"></label>
+                <label class="field" for="requirement-title"><span class="field-label">需求标题</span><input id="requirement-title" type="text" autocomplete="off"></label>
+              </div>
+              <div class="grid two" style="margin-top:12px">
+                <label class="field" for="requirement-url"><span class="field-label">需求链接</span><input id="requirement-url" type="text" autocomplete="off" placeholder="可选；BOS 未返回时留空"></label>
+              </div>
+              <label class="field" for="requirement-description" style="margin-top:12px"><span class="field-label">需求描述</span><textarea id="requirement-description" rows="3" spellcheck="false"></textarea></label>
+              <label class="field" for="requirement-prompt" style="margin-top:12px"><span class="field-label">修改提示词 / 补充说明</span><textarea id="requirement-prompt" rows="5" spellcheck="false" placeholder="补充具体修改方式、约束、验收标准；按原文保存为修改说明.md"></textarea></label>
+              <div class="toolbar"><button id="create-empty" class="btn" type="button">创建空白需求目录</button><span class="hint">保存当前需求与补充说明，创建 attachments 空目录；可自行放入材料。</span></div>
+            </section>
+          </section>
+
+          <section id="tab-panel-remote" class="tab-panel" data-panel-tab="remote" role="tabpanel" aria-label="拉取代码" hidden>
+            <section id="remote-box" aria-label="远程拉取">
+              <div class="remote-top">
+                <div class="toolbar" style="margin-top:0"><span class="badge">远程拉取</span><span id="remote-config-hint" class="hint">正在读取本机远程拉取配置…</span></div>
+                <div class="remote-actions">
+                  <button id="remote-refresh" class="btn small" type="button">获取远程清单</button>
+                  <button id="remote-pull" class="btn small primary" type="button" disabled>拉取所选文件</button>
+                  <button id="view-batch-btn" class="btn small" type="button" disabled>查看本批源码</button>
+                  <span id="remote-selected-count" class="hint">已选 0 项</span>
+                </div>
+                <p class="field-help">从已授权医院端拉取获批的 .cls / .csp / .js / .css 文件；拉取后仍按现有规则预览、处理冲突再导入。</p>
+                <div id="remote-controls" hidden>
+                  <div class="remote-controls-compact" style="margin-top:4px">
+                    <label class="field" for="remote-search"><span class="field-label">按名称搜索</span><input id="remote-search" type="text" maxlength="500" autocomplete="off" placeholder="输入文件名或路径片段筛选"></label>
+                    <label class="field" for="remote-match-input"><span class="field-label">多行匹配（每行一个名称或片段）</span><textarea id="remote-match-input" rows="2" maxlength="10000" spellcheck="false" placeholder="例如 web.Demo.cls&#10;/csp/his/"></textarea></label>
+                  </div>
+                  <div class="toolbar" style="margin-top:6px">
+                    <button id="remote-match" class="btn small" type="button">匹配并勾选</button>
+                    <button id="remote-select-filtered" class="btn small" type="button">勾选当前筛选</button>
+                    <button id="remote-clear-selection" class="btn small" type="button">清空勾选</button>
+                  </div>
+                </div>
+                <div id="remote-meta" class="summary" hidden></div>
+                <p id="remote-status" class="status-line" role="status" aria-live="polite"></p>
+              </div>
+              <div id="remote-files" class="sources" aria-label="远程文件清单"></div>
+              <div class="remote-bottom">
+                <details id="remote-request-box">
+                  <summary style="cursor:pointer;color:var(--muted-strong);font-size:12px">发送需求清单给院内（手动接收，按需展开）</summary>
+                  <p class="field-help" style="margin-top:8px">只发送名称或限定 Web 目录的前缀规则（如 imedical/web/csp/dhcem*），不含源码或命令。院内需手动接收清单、预览后发布；服务端同一时刻仅保留一份请求，发送新请求会替换旧请求。</p>
+                  <div class="grid two" style="margin-top:10px">
+                    <label class="field" for="remote-req-project"><span class="field-label">目标医院项目（必填）</span><input id="remote-req-project" type="text" maxlength="100" autocomplete="off"></label>
+                    <label class="field" for="remote-req-namespace"><span class="field-label">目标命名空间（必填）</span><input id="remote-req-namespace" type="text" maxlength="100" autocomplete="off" placeholder="例如 HIS 或 DHC-APP"></label>
+                  </div>
+                  <label class="field" for="remote-req-patterns" style="margin-top:10px"><span class="field-label">源名称（每行一个：精确 .cls .csp .js .css 或目录内前缀*）</span><textarea id="remote-req-patterns" rows="4" maxlength="60000" spellcheck="false" placeholder="web.Demo.cls&#10;/csp/his/test.csp&#10;imedical/web/csp/dhcem*"></textarea></label>
+                  <div class="toolbar">
+                    <button id="remote-req-send" class="btn small primary" type="button">发送需求清单</button>
+                    <span class="hint">有效期 15 分钟，仅发名称</span>
+                  </div>
+                  <p id="remote-req-status" class="status-line" role="status" aria-live="polite"></p>
+                </details>
+              </div>
+            </section>
+          </section>
+
+          <section id="tab-panel-paste" class="tab-panel" data-panel-tab="paste" role="tabpanel" aria-label="粘贴代码" hidden>
+            <section class="card" aria-label="粘贴代码与收集">
+              <div class="card-head"><h2>粘贴代码</h2><p class="hint">代码按原文追加到当前项目来源；图片自动加入需求附件。切换页签或项目会保留草稿。</p></div>
+              <div class="toolbar" style="margin-top:0">
+                <button id="collect-clipboard" class="btn" type="button">收集剪贴板</button>
+                <button id="choose-files" class="btn" type="button">选择文件…</button>
+                <button id="paste-code" class="btn" type="button">粘贴代码 / 图片</button>
+                <span id="source-count" class="hint">0 项</span>
+              </div>
+              <div id="paste-box" class="paste-box" style="margin-top:12px" hidden>
+                <div class="grid two">
+                  <label class="field" for="paste-filename"><span class="field-label">文件名（可选）</span><input id="paste-filename" type="text" spellcheck="false" autocomplete="off" placeholder="例如 demo.js"></label>
+                </div>
+                <label class="field" for="paste-text" style="margin-top:10px"><span class="field-label">粘贴代码或图片</span><textarea id="paste-text" rows="8" spellcheck="false" placeholder="代码粘贴后点“追加到清单”；图片可直接 Ctrl+V / ⌘V，会自动加入需求附件并显示缩略图。"></textarea></label>
+                <p class="hint">代码按原文保存；可连续粘贴不同截图，每次使用本次粘贴内容，不读取剪贴板历史。</p>
+                <div class="paste-actions"><button id="cancel-paste" class="btn" type="button">取消</button><button id="add-paste" class="btn primary" type="button">追加到清单</button></div>
+              </div>
+            </section>
+          </section>
+
+          <section id="tab-panel-code-preview" class="tab-panel" data-panel-tab="code-preview" role="tabpanel" aria-label="代码预览" hidden>
+            <section class="card code-view-card" aria-label="只读代码预览">
+              <div class="card-head">
+                <h2>只读代码预览</h2>
+                <span id="code-origin" class="badge">未加载</span>
+              </div>
+              <p id="code-file-label" class="hint">从右侧目录树、已拉取批次或来源清单选择文件查看原文；只读浏览不会加入导入清单。</p>
+              <p id="code-file-path" class="source-notes mono"></p>
+              <div id="code-batch-wrap" class="toolbar" hidden>
+                <label class="field" for="code-batch-select" style="flex:1 1 240px"><span class="field-label">本批文件</span><select id="code-batch-select"></select></label>
+              </div>
+              <p id="code-meta" class="hint" role="status"></p>
+              <pre id="code-viewer" class="code-viewer" tabindex="0" hidden></pre>
+              <div id="code-image-wrap" class="image-scroll" hidden><img id="code-image" alt="预览图片"></div>
+              <p id="code-error" class="status-line error" role="alert" hidden></p>
+            </section>
+          </section>
+
+          <section id="tab-panel-sources" class="tab-panel" data-panel-tab="sources" role="tabpanel" aria-label="来源清单" hidden>
+            <section class="card" aria-label="来源清单">
+              <div class="card-head"><h2>来源清单</h2><p class="hint">可连续追加；文件名和目标相对路径可逐项编辑。</p></div>
+              <p id="source-empty" class="hint">尚未添加来源。可选择文件，或在“粘贴代码 / 图片”中直接粘贴。</p>
+              <div id="source-list" class="sources"></div>
+            </section>
+          </section>
+
+          <section id="tab-panel-attachments" class="tab-panel" data-panel-tab="attachments" role="tabpanel" aria-label="需求附件" hidden>
+            <section class="card" aria-label="需求附件">
+              <div class="card-head"><h2>需求附件</h2><p class="hint">图片、文档原样保存；也可在“粘贴代码”页直接粘贴截图。</p></div>
+              <div class="toolbar" style="margin-top:0"><button id="choose-attachments" class="btn" type="button">选择需求附件…</button><button id="attachment-clipboard" class="btn" type="button">收集复制的附件</button><button id="capture-screenshot" class="btn" type="button">收集剪贴板截图</button></div>
+              <div id="attachment-list" class="sources"></div>
+            </section>
+          </section>
+
+          <section id="tab-panel-rules" class="tab-panel" data-panel-tab="rules" role="tabpanel" aria-label="目录规则" hidden>
+            <section class="card" aria-label="项目目录">
+              <div class="card-head"><h2>项目目录</h2><p class="hint">目录不存在时会在导入时创建；预览不会创建。</p></div>
+              <div class="grid two">
+                <label class="field" for="root"><span class="field-label">项目目录</span><input id="root" type="text" spellcheck="false" placeholder="例如 D:\项目\目录" autocomplete="off"></label>
+                <div class="field"><span class="field-label">最近项目</span><select id="recent-roots"><option value="">选择已保存的目录</option></select></div>
+              </div>
+              <div class="toolbar">
+                <button id="choose-directory" class="btn" type="button">选择目录…</button>
+                <span class="hint">选择器取消不会更改任何内容。切换项目会隔离当前项目草稿。</span>
+              </div>
+              <div class="grid two" style="margin-top:12px">
+                <label class="field" for="project-name"><span class="field-label">项目名称</span><input id="project-name" type="text" placeholder="留空时使用目录名" autocomplete="off"></label>
+              </div>
+            </section>
+            <section class="card" aria-label="目录规则">
+              <div class="card-head"><h2>目录规则</h2><p class="hint">hisui 使用项目默认层级；flat 平铺到根目录。四类目录均可修改。</p></div>
+              <div class="grid two">
+                <label class="field" for="profile"><span class="field-label">布局</span><select id="profile"><option value="hisui">hisui（分层）</option><option value="flat">flat（平铺）</option></select></label>
+                <label class="field" for="cls-layout"><span class="field-label">CLS 目录</span><select id="cls-layout"><option value="package">保留包层级</option><option value="fullname">文件名含完整包名</option></select></label>
+              </div>
+              <div class="grid four" style="margin-top:12px">
+                <label class="field" for="route-csp"><span class="field-label">CSP 目录</span><input id="route-csp" type="text" spellcheck="false" autocomplete="off"></label>
+                <label class="field" for="route-js"><span class="field-label">JS 目录</span><input id="route-js" type="text" spellcheck="false" autocomplete="off"></label>
+                <label class="field" for="route-css"><span class="field-label">CSS 目录</span><input id="route-css" type="text" spellcheck="false" autocomplete="off"></label>
+                <label class="field" for="route-cls"><span class="field-label">CLS 目录</span><input id="route-cls" type="text" spellcheck="false" autocomplete="off"></label>
+              </div>
+            </section>
+          </section>
+
+          <section id="tab-panel-history" class="tab-panel" data-panel-tab="history" role="tabpanel" aria-label="已有需求" hidden>
+            <section class="card" aria-label="已有需求">
+              <div class="card-head"><h2>已有需求</h2><p class="hint">查找需求后可重新生成提示词，无需再次导入。</p></div>
+              <div class="toolbar" style="margin-top:0"><input id="requirement-search" aria-label="需求搜索" type="text" maxlength="500" placeholder="编号、标题或目录名"><button id="search-requirements" class="btn" type="button">查找已有需求</button></div>
+              <div id="requirement-results" class="sources" aria-live="polite"></div>
+            </section>
+          </section>
+
+          <section id="tab-panel-plan" class="tab-panel" data-panel-tab="plan" role="tabpanel" aria-label="预览与导入" hidden>
+            <section class="card" aria-label="预览与导入">
+              <div class="card-head"><h2>预览与导入</h2><p class="hint">检查路径、重复及冲突后再导入；编辑任何内容后需重新预览。</p></div>
+              <div class="import-row">
+                <label class="field" for="conflict"><span class="field-label">同名文件策略</span><select id="conflict"><option value="skip">默认跳过</option><option value="backup-replace">备份后替换</option></select></label>
+                <span class="spacer"></span>
+                <button id="preview" class="btn" type="button">预览</button>
+                <button id="import" class="btn primary" type="button" disabled>导入</button>
+              </div>
+              <p id="preview-summary" class="summary" role="status">尚未预览。</p>
+              <div id="result" class="result" hidden></div>
+            </section>
+          </section>
+
+          <section id="tab-panel-prompts" class="tab-panel" data-panel-tab="prompts" role="tabpanel" aria-label="AI 提示词" hidden>
+            <section id="prompt-card" class="card" aria-label="交给 AI 的提示词">
+              <div class="card-head">
+                <h2>交给 AI 的提示词</h2>
+                <label class="prompt-choice hint"><input type="checkbox" id="prompt-remember" checked>记住上次选择</label>
+              </div>
+              <div class="prompt-row">
+                <div class="prompt-select"><select id="prompt-template" aria-label="提示词模板"></select></div>
+                <button id="prompt-new" class="btn" type="button">新建模板</button>
+                <button id="prompt-edit" class="btn" type="button">另存为自定义</button>
+              </div>
+              <p id="prompt-target"></p>
+              <p class="hint" id="prompt-directory"></p>
+              <textarea id="prompt-preview" aria-label="提示词预览" rows="8" spellcheck="false" hidden></textarea>
+              <div class="prompt-row prompt-actions">
+                <p id="prompt-status" class="status-line" role="status"></p>
+                <button id="prompt-reset" class="btn" type="button" hidden>重新生成</button>
+                <button id="prompt-copy" class="btn" type="button" disabled>复制提示词</button>
+              </div>
+              <p id="prompt-warning" class="status-line error" role="alert" hidden></p>
+              <div id="orca-send-row" class="prompt-row" hidden>
+                <div class="orca-destination">
+                  <p id="orca-project"></p>
+                  <p class="hint" id="orca-hint">按完整路径匹配本机工作区，未登记时自动添加。点击后在新 Codex 会话中执行上方提示词。</p>
+                </div>
+                <button id="orca-send" class="btn primary" type="button" aria-describedby="orca-project orca-hint" disabled>发送到 Orca 并开始开发</button>
+                <p id="orca-status" class="status-line" role="status" hidden></p>
+              </div>
+            </section>
+          </section>
+        </div>
+      </section>
+
+      <aside id="right-pane" class="side-pane right-pane" aria-label="项目目录树">
+        <div class="side-head">
+          <h2>项目文件（只读）</h2>
+          <div class="side-tools">
+            <button id="tree-refresh" class="btn small" type="button" title="刷新目录树">刷新</button>
+            <button id="collapse-right" class="btn small" type="button" title="收起右栏">›</button>
           </div>
-          <details id="remote-request-box" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--rule)">
-            <summary style="cursor:pointer;color:var(--muted-strong);font-size:13px">发送需求清单给院内（手动接收，按需展开）</summary>
-            <p class="field-help" style="margin-top:8px">只发送名称或限定 Web 目录的前缀规则（如 imedical/web/csp/dhcem*），不含源码或命令。院内需手动接收清单、预览后发布；服务端同一时刻仅保留一份请求，发送新请求会替换旧请求。</p>
-            <div class="grid two" style="margin-top:10px">
-              <label class="field" for="remote-req-project"><span class="field-label">目标医院项目（必填）</span><input id="remote-req-project" type="text" maxlength="100" autocomplete="off"></label>
-              <label class="field" for="remote-req-namespace"><span class="field-label">目标命名空间（必填）</span><input id="remote-req-namespace" type="text" maxlength="100" autocomplete="off" placeholder="例如 HIS 或 DHC-APP"></label>
-            </div>
-            <label class="field" for="remote-req-patterns" style="margin-top:10px"><span class="field-label">源名称（每行一个：精确 .cls .csp .js .css 或目录内前缀*）</span><textarea id="remote-req-patterns" rows="4" maxlength="60000" spellcheck="false" placeholder="web.Demo.cls&#10;/csp/his/test.csp&#10;imedical/web/csp/dhcem*"></textarea></label>
-            <div class="toolbar">
-              <button id="remote-req-send" class="btn small primary" type="button">发送需求清单</button>
-              <span class="hint">有效期 15 分钟，仅发名称</span>
-            </div>
-            <p id="remote-req-status" class="status-line" role="status" aria-live="polite"></p>
-          </details>
         </div>
-        <div id="paste-box" class="paste-box" hidden>
-          <div class="grid two">
-            <label class="field" for="paste-filename"><span class="field-label">文件名（可选）</span><input id="paste-filename" type="text" spellcheck="false" autocomplete="off" placeholder="例如 demo.js"></label>
-          </div>
-          <label class="field" for="paste-text" style="margin-top:10px"><span class="field-label">粘贴代码或图片</span><textarea id="paste-text" rows="8" spellcheck="false" placeholder="代码粘贴后点“追加到清单”；图片可直接 Ctrl+V / ⌘V，会自动加入需求附件并显示缩略图。"></textarea></label>
-          <p class="hint">代码按原文保存；可连续粘贴不同截图，每次使用本次粘贴内容，不读取剪贴板历史。</p>
-          <div class="paste-actions"><button id="cancel-paste" class="btn" type="button">取消</button><button id="add-paste" class="btn primary" type="button">追加到清单</button></div>
-        </div>
-        <div id="source-list" class="sources"></div>
-        <p id="source-empty" class="hint">尚未添加来源。可选择文件，或在“粘贴代码 / 图片”中直接粘贴。</p>
-      </section>
-      <section class="card" aria-label="需求附件">
-        <div class="card-head"><h2>需求附件</h2><p class="hint">图片、文档原样保存；也可在上方输入区直接粘贴截图。</p></div>
-        <div class="toolbar"><button id="choose-attachments" class="btn" type="button">选择需求附件…</button><button id="attachment-clipboard" class="btn" type="button">收集复制的附件</button><button id="capture-screenshot" class="btn" type="button">收集剪贴板截图</button></div>
-        <div id="attachment-list" class="sources"></div>
-      </section>
-      <section class="card" aria-label="预览与导入">
-        <div class="card-head"><h2>预览与导入</h2><p class="hint">先预览再导入；编辑任何内容后需重新预览。</p></div>
-        <div class="import-row">
-          <label class="field" for="conflict"><span class="field-label">同名文件策略</span><select id="conflict"><option value="skip">默认跳过</option><option value="backup-replace">备份后替换</option></select></label>
-          <span class="spacer"></span>
-          <button id="preview" class="btn" type="button">预览</button>
-          <button id="import" class="btn primary" type="button" disabled>导入</button>
-        </div>
-        <p id="preview-summary" class="summary" role="status">尚未预览。</p>
-        <div id="result" class="result" hidden></div>
-        <p id="status" class="status-line" role="status"></p>
-      </section>
-      <section id="prompt-card" class="card" aria-label="交给 AI 的提示词">
-        <div class="card-head">
-          <h2>交给 AI 的提示词</h2>
-          <label class="prompt-choice hint"><input type="checkbox" id="prompt-remember" checked>记住上次选择</label>
-        </div>
-        <div class="prompt-row">
-          <div class="prompt-select"><select id="prompt-template" aria-label="提示词模板"></select></div>
-          <button id="prompt-new" class="btn" type="button">新建模板</button>
-          <button id="prompt-edit" class="btn" type="button">另存为自定义</button>
-        </div>
-        <p id="prompt-target"></p>
-        <p class="hint" id="prompt-directory"></p>
-        <textarea id="prompt-preview" aria-label="提示词预览" rows="8" spellcheck="false" hidden></textarea>
-        <div class="prompt-row prompt-actions">
-          <p id="prompt-status" class="status-line" role="status"></p>
-          <button id="prompt-reset" class="btn" type="button" hidden>重新生成</button>
-          <button id="prompt-copy" class="btn" type="button" disabled>复制提示词</button>
-        </div>
-        <p id="prompt-warning" class="status-line error" role="alert" hidden></p>
-        <div id="orca-send-row" class="prompt-row" hidden>
-          <div class="orca-destination">
-            <p id="orca-project"></p>
-            <p class="hint" id="orca-hint">按完整路径匹配本机工作区，未登记时自动添加。点击后在新 Codex 会话中执行上方提示词。</p>
-          </div>
-          <button id="orca-send" class="btn primary" type="button" aria-describedby="orca-project orca-hint" disabled>发送到 Orca 并开始开发</button>
-          <p id="orca-status" class="status-line" role="status" hidden></p>
-        </div>
-      </section>
+        <div class="side-search hint" id="tree-root-label">未确认根目录</div>
+        <div id="tree-root" class="tree-scroll" role="tree" aria-label="项目文件树"></div>
+        <div class="side-foot"><p id="tree-status" class="hint" role="status" aria-live="polite"></p></div>
+      </aside>
     </div>
-    <footer class="app-footer">导入、生成和复制不会自动派工。自定义模板与选择偏好保存在本机，独立于项目中的需求材料。</footer>
+    <footer class="app-footer">
+      <span id="footer-project" class="footer-project">未选择项目</span>
+      <button id="footer-sources-btn" class="btn small footer-count" type="button" title="打开来源清单"><span id="footer-source-count">0 项来源</span></button>
+      <span id="footer-summary" class="footer-summary">尚未预览。</span>
+      <div class="footer-actions">
+        <button id="footer-code-btn" class="btn small" type="button">代码预览</button>
+        <button id="footer-preview-btn" class="btn small" type="button">预览导入</button>
+        <button id="footer-import" class="btn small primary" type="button" disabled>导入</button>
+        <button id="footer-open-plan" class="btn small" type="button">导入计划</button>
+      </div>
+      <p id="status" class="status-line" role="status"></p>
+    </footer>
   </div>
 </main>
+<dialog id="project-add-dialog" class="content-dialog" style="width:min(560px,94vw)" aria-labelledby="project-add-title">
+  <div class="preview-heading"><h2 id="project-add-title">新增项目</h2><button type="button" class="btn small" id="project-add-cancel-x">关闭</button></div>
+  <p class="hint" style="margin-top:8px">填写项目名和本地目录路径，或点击“选择目录…”调用系统目录选择器。保存只写入项目配置，不创建目录、不写入源码。</p>
+  <label class="field" style="margin-top:12px"><span class="field-label">项目名（可选）</span><input id="project-add-name" type="text" maxlength="200" autocomplete="off" placeholder="留空使用目录名"></label>
+  <label class="field" style="margin-top:12px"><span class="field-label">项目路径（必填）</span><input id="project-add-root" type="text" maxlength="4096" spellcheck="false" autocomplete="off" placeholder="例如 D:\项目\目录"></label>
+  <p id="project-add-note" class="status-line" role="status"></p>
+  <div class="prompt-row prompt-actions">
+    <button id="project-add-browse" type="button" class="btn">选择目录…</button>
+    <button id="project-add-cancel" type="button" class="btn">取消</button>
+    <button id="project-add-confirm" type="button" class="btn primary">保存并打开</button>
+  </div>
+</dialog>
 <dialog id="prompt-editor" class="content-dialog" aria-labelledby="prompt-editor-title">
   <div class="preview-heading"><h2 id="prompt-editor-title">新建模板</h2><button type="button" class="btn small" id="prompt-cancel">取消</button></div>
   <label class="field"><span class="field-label">模板名称</span><input id="prompt-name" type="text" maxlength="50" autocomplete="off" placeholder="例如，Orca · 前端修复"></label>
@@ -371,7 +588,7 @@
   </div>
 </dialog>
 <dialog id="content-preview" class="content-dialog" aria-labelledby="content-preview-title">
-  <div class="preview-heading"><h2 id="content-preview-title">内容预览</h2><button id="close-content-preview" class="btn small" type="button">关闭预览</button></div>
+  <div class="preview-heading"><h2 id="content-preview-title">图片预览</h2><button id="close-content-preview" class="btn small" type="button">关闭预览</button></div>
   <p id="content-preview-meta" class="hint" role="status"></p>
   <button id="image-size" class="btn small" type="button" hidden>原始尺寸</button>
   <pre id="content-code" class="content-code" tabindex="0" hidden></pre>

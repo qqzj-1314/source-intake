@@ -36865,6 +36865,18 @@ var importSchema = external_exports.object({
   preview_id: external_exports.uuid(),
   conflict: external_exports.enum(["skip", "backup-replace"]).default("skip")
 }).strict();
+var fsListSchema = external_exports.object({
+  root: external_exports.string().trim().min(1).max(4096),
+  relative_path: external_exports.string().max(4096).default(""),
+  offset: external_exports.number().int().min(0).max(1e6).default(0),
+  limit: external_exports.number().int().min(1).max(500).default(200)
+}).strict();
+var fsReadSchema = external_exports.object({
+  root: external_exports.string().trim().min(1).max(4096).optional(),
+  relative_path: external_exports.string().min(1).max(4096).optional(),
+  path: external_exports.string().trim().min(1).max(4096).optional(),
+  stage_id: external_exports.string().uuid().optional()
+}).strict();
 var saveSettingsSchema = external_exports.object({
   root: external_exports.string().trim().min(1).max(4096),
   project_name: external_exports.string().max(200).optional(),
