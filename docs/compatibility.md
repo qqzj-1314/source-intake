@@ -21,7 +21,7 @@ node plugin/doctor-launch.mjs --config plugin/.local/clients/generic.json
 
 0.6.0 的 context.schema_version=2，原有材料字段保留，新增 handoff。先读取上下文取得材料指纹，再显式追加工作记录；独立文件不会覆盖原始提示词。工作记录为执行者自报，状态不等于用户验收；材料指纹不覆盖项目源码。用法及文件系统限制见 [交接说明](../skill/source-intake/references/handoff.md)。
 
-0.8 的 BOS 查询是可选远端只读能力，两个凭据只从 MCP 服务器环境的 `IMEDWAY_GATEWAY_KEY`、`IMEDWAY_BOS_TOKEN` 读取。部署方须自行获得服务与数据授权；未配置时无需修改本地导入流程，也不会在启动时联网。工具注册和合成协议测试不替代各宿主的真实模型调用验证，仍以下表为准。
+0.8 的 BOS 查询是可选远端只读能力：桌面端可在「设置」中加密保存 `IMEDWAY_GATEWAY_KEY`、`IMEDWAY_BOS_TOKEN`（界面完整凭据优先，清除后回退启动时的进程环境变量），其他 MCP/CLI/Web 模式仍只从 MCP 服务器环境读取。部署方须自行获得服务与数据授权；未配置时无需修改本地导入流程，也不会在启动时联网。工具注册和合成协议测试不替代各宿主的真实模型调用验证，仍以下表为准。
 
 0.6 的 Qoder 原生交接、无依赖解压安装、Skill-only CLI 和四组 CI 结果见 [0.6 验收记录](verification-0.6.md)。
 

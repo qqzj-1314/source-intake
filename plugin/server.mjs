@@ -407,7 +407,7 @@ export async function createServer({
 
   server.registerTool('panel_bos_status', {
     title: '读取 BOS 配置与连接状态',
-    description: '只读显示服务端两个 BOS 环境变量是否均已配置，以及本连接是否已成功连接上游。configured 不代表已连接；本工具不会主动联网。App-only。',
+    description: '只读显示 BOS 凭据是否均已配置，以及本连接是否已成功连接上游。configured 不代表已连接；本工具不会主动联网。App-only。',
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },

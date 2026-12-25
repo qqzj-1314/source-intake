@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RuntimeInfo } from '../../shared/ipc';
-import { ALL_TAB_IDS, TAB_LABELS } from '../../shared/workspace/constants.ts';
+import { TAB_LABELS } from '../../shared/workspace/constants.ts';
 import { WorkspaceController } from '../../shared/workspace/controller.ts';
 import { basename } from '../../shared/workspace/helpers.ts';
 import type { ConflictStrategy } from '../../shared/workspace/types.ts';
@@ -18,6 +18,7 @@ import AttachmentsPanel from './components/AttachmentsPanel';
 import RulesPanel from './components/RulesPanel';
 import HistoryPanel from './components/HistoryPanel';
 import PlanPanel from './components/PlanPanel';
+import SettingsModal from './components/SettingsModal';
 
 export default function App({ controller: injectedController }: { controller?: WorkspaceController } = {}) {
   const [ownedController] = useState(() => injectedController ?? new WorkspaceController(
@@ -27,12 +28,16 @@ export default function App({ controller: injectedController }: { controller?: W
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement>(null);
   const tabsListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void controller.init();
     window.sourceIntakeDesktop.getRuntimeInfo?.().then(setRuntimeInfo).catch(() => {});
+    window.sourceIntakeDesktop.getSettings?.()
+      .then(view => { if (view?.workspace) controller.applyWorkspacePreferences(view.workspace); })
+      .catch(() => {});
   }, [controller]);
 
   const scrollActiveTabIntoView = () => {
@@ -79,7 +84,7 @@ export default function App({ controller: injectedController }: { controller?: W
   const renderActiveTab = () => {
     switch (activeTab) {
       case 'requirement': return <RequirementPanel />;
-      case 'bos': return <BosPanel />;
+      case 'bos': return <BosPanel onOpenSettings={() => setSettingsOpen(true)} />;
       case 'remote': return <RemotePanel />;
       case 'paste': return <PastePanel />;
       case 'code-preview': return <CodePreview />;
@@ -139,6 +144,9 @@ export default function App({ controller: injectedController }: { controller?: W
             >
               一键清屏
             </button>
+            <button type="button" className="rs-btn sm" aria-haspopup="dialog" data-testid="open-settings-button" onClick={() => setSettingsOpen(true)}>
+              设置
+            </button>
           </div>
         </header>
 
@@ -176,7 +184,7 @@ export default function App({ controller: injectedController }: { controller?: W
                 <button type="button" className="ws-tab-add" title="打开更多页签" aria-haspopup="menu" aria-expanded={tabMenuOpen} onClick={() => setTabMenuOpen(open => !open)}>＋</button>
                 {tabMenuOpen && (
                   <div className="ws-tab-menu" role="menu">
-                    {ALL_TAB_IDS.map(id => (
+                    {controller.getTabOrder().map(id => (
                       <button
                         key={id}
                         type="button"
@@ -245,6 +253,14 @@ export default function App({ controller: injectedController }: { controller?: W
 
           {!state.panes.rightCollapsed && <ProjectTree />}
         </div>
+
+        {settingsOpen && (
+          <SettingsModal
+            onClose={() => setSettingsOpen(false)}
+            onWorkspaceApplied={prefs => controller.applyWorkspacePreferences(prefs)}
+            onBosChanged={() => { void controller.refreshBosStatus(); }}
+          />
+        )}
 
         {state.imagePreview && (
           <div className="rs-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) controller.closeImagePreview(); }}>

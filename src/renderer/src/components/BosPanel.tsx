@@ -10,7 +10,7 @@ function formatFieldValue(value: unknown): string {
   return String(value);
 }
 
-export default function BosPanel() {
+export default function BosPanel({ onOpenSettings }: { onOpenSettings?: () => void } = {}) {
   const { controller, state } = useWorkspace();
   const d = useActiveDraft();
   const linked = linkedModeOf(d);
@@ -55,6 +55,17 @@ export default function BosPanel() {
             {linked && <span> · {d.requirement.title}</span>}
           </div>
         </div>
+
+        {state.ready && !state.bosConfigured && (
+          <div className="rs-banner" data-testid="bos-credentials-notice">
+            <span>尚未配置 BOS 凭据（IMEDWAY_GATEWAY_KEY / IMEDWAY_BOS_TOKEN），可在设置中直接填写并加密保存；不配置也可手工填写需求。</span>
+            {onOpenSettings && (
+              <button type="button" className="rs-btn sm" data-testid="bos-open-settings" onClick={onOpenSettings}>
+                打开设置配置 BOS
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="rs-grid two">
           <label className="rs-field">

@@ -78,6 +78,9 @@ npm run smoke        # 对已打包的 release/win-unpacked/源码导入.exe 执
 - 缺少任一随包可执行文件时自动回退到 `python script.py`（需本机 Python 3.10+，可用 `SOURCE_INTAKE_PYTHON` 指定解释器）。`plugin/engine.mjs` 通过 `SOURCE_INTAKE_ENGINE_BIN_DIR` 定位随包可执行文件目录，默认不设置，不影响原 MCP / Skill 入口。
 - 桌面工作区为**纯 React 界面**，不使用 iframe、自定义 `si-panel:` 协议或 DOM 桥接。全部 11 个页签（关联需求、BOS 查询、拉取代码、粘贴代码、代码预览、来源清单、需求附件、目录规则、已有需求、预览与导入、AI 提示词）以及项目侧栏、目录树和底栏都由 React 组件渲染。原 `window.__siBridge` 已从 `panel.js` 移除；插件自身的 MCP Apps 桥 `panel-bridge.js` 与原面板入口保持原样。
 - 状态与操作集中在可独立测试的纯状态控制器 `src/shared/workspace/controller.ts`（`WorkspaceController`），通过 `window.sourceIntakeDesktop.callTool` 调用复用后端 `plugin/server.mjs` 暴露的 `panel_*` 工具（内存 MCP 传输，见 `src/main/backend.ts`），业务规则（请求构造、BOS 归一化与关联、目录规则、预览令牌与冲突策略）与插件共用同一后端实现。草稿按规范化项目路径分别保存在 `drafts` 中，切换页签和 A→B→A 切换项目不会丢失；一键清屏只清理当前项目草稿。
+- 桌面端右上角 **设置** 提供统一配置入口：
+  - **BOS 查询凭据**：直接填写 `IMEDWAY_GATEWAY_KEY` 和 `IMEDWAY_BOS_TOKEN`（密码框，可切换显示；已保存项只显示末四位，留空表示不修改），或一键清除。凭据经 Electron `safeStorage`（Windows 上为 DPAPI）加密后保存在本机 `userData/desktop-settings.json`（如 `%APPDATA%/源码导入/desktop-settings.json`，具体目录随 Electron `userData` 而定），**不明文落盘**；系统安全存储不可用时只在本次会话内存生效并明确提示，绝不写明文。界面保存的完整一对凭据优先于启动时的进程环境变量，清除后自动回退到环境变量；密钥仅注入 BOS 客户端，不修改全局 `process.env`，因此不会传给 Python 或 Orca 子进程。保存后旧 BOS 连接立即断开，下次查询用新凭据重连，无需重启应用。
+  - **工作区页签偏好**：配置默认激活页签、默认打开的页签（至少保留一个）以及页签顺序（上移/下移调整，作用于“＋”菜单与默认打开排列）。点击 **保存工作区偏好** 后立即应用到当前界面，并作为下次启动和“恢复默认页签”的默认值。
 - 设置并发与模板记忆：`plugin/settings.mjs` 的 `saveProject` 与 `savePromptPreferences` 均使用原子 `mkdir` 锁目录与目录内唯一不可变持有者令牌文件的跨进程互斥锁：释放时只删自己的具体令牌文件并仅在目录为空（`rmdir` 遇 `ENOTEMPTY` 自动失败）时移除锁目录，回收只删已核实的特定死进程令牌文件或超期损坏令牌、绝不重命名挪走锁目录；兼容旧版遗留文件锁且在其持有者确认死亡并超期后才回收；活进程持有的锁不会因子系统休眠或 I/O 卡顿导致时间变旧而被抢占。项目设置按项目维度记录 `project_revisions`，且每个项目草稿绑定自己读取时的基准版本 `baseProjectRevision`：不同项目的并发修改在锁内合并，其他项目保存或全局刷新不会升级旧草稿的基准；同一项目的过期写入拒绝并反馈，冲突后后续自动保存也不会写回，用户可点击“重新读取最新项目规则/重新读取项目规则”显式载入最新基准后再编辑保存；提示词偏好的 `revision` 检查与写入在同一跨进程锁内完成。关闭“记住上次选择”时模板选择仅作用于当前会话，不写回持久化默认值。
 - 冒烟测试隔离：`scripts/smoke-desktop.mjs` 使用 `playwright-core` 的 `_electron.launch({ executablePath: 成品路径, args: ['--user-data-dir=' + 临时profile目录, '--disable-gpu'], env })` 启动打包成品，`env` 将 `APPDATA`、`LOCALAPPDATA`、`USERPROFILE`、`HOME` 全部指向预先创建的临时目录，清除 `IMEDWAY_*`（BOS 变量）、`ORCA_*`、`ELECTRON_RUN_AS_NODE`、`ELECTRON_RENDERER_URL`、`SOURCE_INTAKE_ENGINE`、`NODE_OPTIONS`，并指定无效的 `SOURCE_INTAKE_PYTHON` 强制使用随包内核 EXE。由 Playwright 自动分配临时本机调试端口供测试临时连接，脚本不指定固定端口，应用正常启动不需要调试参数；脚本不禁用沙箱、不使用固定 profile，结束后通过 `app.close()` 关闭并清理临时目录。
 - 若 Electron 二进制从 GitHub 下载失败，可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，或在本机打包时使用 `npx electron-builder --dir --config.electronDist=node_modules/electron/dist`。
@@ -137,7 +140,12 @@ npm run smoke        # 对已打包的 release/win-unpacked/源码导入.exe 执
 
 ### BOS 只读查询（可选）
 
-部署方获得相应内网服务授权后，仅在 **MCP 服务器进程环境**配置 `IMEDWAY_GATEWAY_KEY` 和 `IMEDWAY_BOS_TOKEN`。密钥不会传入面板、工具参数或日志；未配置或上游不可用不影响手工填写、预览、导入和交接等本地功能，启动时也不会自动连接 BOS。
+部署方获得相应内网服务授权后，可按使用入口配置 `IMEDWAY_GATEWAY_KEY` 和 `IMEDWAY_BOS_TOKEN`：
+
+- **桌面端（推荐）**：点击右上角 **设置**（或 BOS 页签未配置提示里的 **打开设置配置 BOS**），直接粘贴两个值并点 **保存凭据**。凭据用系统安全存储加密保存在 `desktop-settings.json`，界面只回显末四位；**界面保存的完整凭据优先于环境变量**，点 **清除界面凭据** 后回退到环境变量（环境变量在应用启动时读取，修改系统环境变量需重启应用）。若系统加密存储不可用，凭据仅保留在本次运行内存中，不会写入磁盘。
+- **MCP 服务器 / CLI / Web 模式**：仍在 **MCP 服务器进程环境**中配置这两个变量。
+
+密钥不会作为工具参数传递或写入日志；桌面端也不会把界面保存的密钥写进 `process.env`，因此 Python 内核子进程不会继承它。未配置或上游不可用不影响手工填写、预览、导入和交接等本地功能，启动时也不会自动连接 BOS。
 
 Codex 面板可按需求序号精确查询，也可按接受人、接受组、创建日期和标题筛选。高级筛选至少需要一个组或人，日期默认按香港时间从今天到明天。查询结果可展开查看 MCP 返回的字段，包括审批意见和附件信息。查询和选择不会覆盖当前需求，也不会下载文件。
 
@@ -153,7 +161,7 @@ Codex 面板可按需求序号精确查询，也可按接受人、接受组、�
 
 检查清单后，点“预览”再导入。材料随需求一起保存到项目的 `requirements/<需求目录>/attachments/`。JSON 快照的 `record` 字段保留查询时返回的内容，表单里编辑后的内容另存到 `requirement.json`。修改编号或切换至手工填写后，面板会移除当前清单中自动收集的 BOS 材料。
 
-通用 MCP 提供同名能力的 `intake_bos_status` / `intake_bos_query`，面板使用 App-only 的 `panel_bos_status` / `panel_bos_query`。`configured` 只表示两个变量齐全，不等于已经连接。查询会把用户输入的筛选条件发送到部署方授权的远端服务；认证头仅用于该远端 HTTPS 连接，不发送项目源码或附件。服务只读，不写回 BOS 状态。显式带入后的需求字段会按用户确认保存在本地项目快照中。面板不会自动执行、编译或发布导入的源码。
+通用 MCP 提供同名能力的 `intake_bos_status` / `intake_bos_query`，面板使用 App-only 的 `panel_bos_status` / `panel_bos_query`。`configured` 只表示当前生效来源的两个凭据齐全，不等于已经连接。查询会把用户输入的筛选条件发送到部署方授权的远端服务；认证头仅用于该远端 HTTPS 连接，不发送项目源码或附件。服务只读，不写回 BOS 状态。显式带入后的需求字段会按用户确认保存在本地项目快照中。面板不会自动执行、编译或发布导入的源码。
 
 换智能体继续工作时，`intake_context` 会同时读取已有交接记录，提示需求材料与记录时相比是否变化。`intake_append_handoff` 可保存已改文件、验证结果、未决问题和下一步；纯 Skill 也有 Python CLI。记录独立追加，保留原始需求和修改说明。材料相同不能证明业务源码或测试仍有效，交接状态也不代表用户已验收。用法见 [工作交接](skill/source-intake/references/handoff.md)。
 

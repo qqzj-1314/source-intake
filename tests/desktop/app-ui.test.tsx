@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/src/App';
 import { WorkspaceController } from '../../src/shared/workspace/controller.ts';
+import { defaultTabPreferences } from '../../src/shared/workspace/tab-preferences.ts';
 
 afterEach(() => cleanup());
 
@@ -54,10 +55,24 @@ function setupDomBackend(initial?: Partial<FakeBackendState>) {
     }
   });
 
+  let settingsView: any = {
+    revision: 'ds0',
+    workspace: defaultTabPreferences(),
+    bos: {
+      source: 'none', configured: false,
+      uiSaved: { gatewayKey: { hasValue: false }, bosToken: { hasValue: false } },
+      environment: { gatewayKey: { hasValue: false }, bosToken: { hasValue: false } },
+      encryptionAvailable: true, sessionOnly: false,
+    },
+  };
   (window as any).sourceIntakeDesktop = {
     callTool,
     getRuntimeInfo: async () => ({ appVersion: '0.8.0', platform: 'win32', electronVersion: '45', nodeVersion: '22', pythonPath: null, pluginDir: '', backendReady: true, backendError: null, savedProjectCount: null }),
     writeClipboard: vi.fn(async () => true),
+    getSettings: async () => settingsView,
+    saveWorkspaceSettings: async (input: any) => { settingsView = { ...settingsView, workspace: input.workspace }; return settingsView; },
+    saveBosCredentials: async () => settingsView,
+    clearBosCredentials: async () => settingsView,
   };
   return { callTool, toolCalls, fb };
 }

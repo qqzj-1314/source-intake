@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/src/App';
 import { WorkspaceController } from '../../src/shared/workspace/controller.ts';
+import { defaultTabPreferences } from '../../src/shared/workspace/tab-preferences.ts';
 
 afterEach(() => {
   cleanup();
@@ -51,10 +52,24 @@ function setupFsAndSlowImport() {
       default: return { structuredContent: {} };
     }
   });
+  const settingsView = {
+    revision: 'ds0',
+    workspace: defaultTabPreferences(),
+    bos: {
+      source: 'none', configured: false,
+      uiSaved: { gatewayKey: { hasValue: false }, bosToken: { hasValue: false } },
+      environment: { gatewayKey: { hasValue: false }, bosToken: { hasValue: false } },
+      encryptionAvailable: true, sessionOnly: false,
+    },
+  };
   (window as any).sourceIntakeDesktop = {
     callTool,
     getRuntimeInfo: async () => ({ backendReady: true, backendError: null }),
     writeClipboard: vi.fn(async () => true),
+    getSettings: async () => settingsView,
+    saveWorkspaceSettings: async () => settingsView,
+    saveBosCredentials: async () => settingsView,
+    clearBosCredentials: async () => settingsView,
   };
   return { callTool, fsListArgs, releaseImport: () => releaseImport({}) };
 }

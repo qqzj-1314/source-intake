@@ -73,6 +73,21 @@ try {
   assert.equal(await page.evaluate(() => location.protocol.startsWith('si-panel')), false);
   record('界面不存在 iframe、无 si-panel 协议加载');
 
+  await page.click('[data-testid="open-settings-button"]');
+  const settingsDialog = page.locator('.rs-modal[role="dialog"][aria-label="设置"]');
+  await settingsDialog.locator('input[aria-label="IMEDWAY_GATEWAY_KEY"]').waitFor({ state: 'visible', timeout: 15_000 });
+  assert.equal(await settingsDialog.locator('input[aria-label="IMEDWAY_GATEWAY_KEY"]').getAttribute('type'), 'password');
+  await settingsDialog.locator('input[aria-label="IMEDWAY_GATEWAY_KEY"]').fill('smoke-gateway-last-1234');
+  await settingsDialog.locator('input[aria-label="IMEDWAY_BOS_TOKEN"]').fill('smoke-token-last-5678');
+  await settingsDialog.locator('[data-testid="save-bos-credentials"]').click();
+  await settingsDialog.locator('[data-testid="bos-save-notice"]').filter({ hasText: /已加密保存|仅本次会话有效/ }).waitFor({ timeout: 15_000 });
+  assert.equal((await page.evaluate(() => document.body.textContent || '')).includes('smoke-gateway-last-1234'), false);
+  await settingsDialog.locator('[data-testid="clear-bos-credentials"]').click();
+  await settingsDialog.locator('[data-testid="bos-source-badge"]').filter({ hasText: '未配置' }).waitFor({ timeout: 15_000 });
+  await settingsDialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await settingsDialog.waitFor({ state: 'detached', timeout: 10_000 });
+  record('设置弹窗可加密保存并清除 BOS 凭据（密码框输入、无明文回显、即时生效）');
+
   await page.click('button[title="新增项目"]');
   await page.fill('input[aria-label="新增项目路径"]', projectA);
   await page.locator('.rs-modal input.rs-input').first().fill('项目A');
@@ -236,7 +251,7 @@ try {
       if (entry.isDirectory()) {
         if (entry.name === '__pycache__' || entry.name === '.local') offenders.push(full);
         else await walk(full);
-      } else if (/\.(pyc|env)$/.test(entry.name) || ['panel-settings.json', 'prompt-preferences.json', 'remote-reader.json'].includes(entry.name)) {
+      } else if (/\.(pyc|env)$/.test(entry.name) || ['panel-settings.json', 'prompt-preferences.json', 'remote-reader.json', 'desktop-settings.json'].includes(entry.name)) {
         offenders.push(full);
       }
     }

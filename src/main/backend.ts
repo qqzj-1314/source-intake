@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { BosClientManager, type BosClientFactory, type BosEnvValues } from './bos-client-manager';
 
 const MAX_ARGS_CHARS = 32 * 1024 * 1024;
 const CALL_TIMEOUT_MS = 310_000;
@@ -46,10 +47,13 @@ export interface DesktopBackendOptions {
   settingsDir?: string;
   remoteConfigPath?: string;
   engineBinDir?: string;
+  bosEnv?: BosEnvValues;
+  bosClientFactory?: BosClientFactory;
 }
 
 export interface DesktopBackend {
   callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+  updateBosEnv(env: BosEnvValues): Promise<void>;
   pythonPath(): string;
   close(): Promise<void>;
 }
@@ -84,11 +88,24 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
     }
   }
 
+  const initialBosEnv: BosEnvValues = options.bosEnv || {
+    IMEDWAY_GATEWAY_KEY: process.env.IMEDWAY_GATEWAY_KEY || '',
+    IMEDWAY_BOS_TOKEN: process.env.IMEDWAY_BOS_TOKEN || '',
+  };
+  let bosFactory = options.bosClientFactory;
+  if (!bosFactory) {
+    const bosUrl = pathToFileURL(join(options.pluginDir, 'bos-client.mjs')).href;
+    const bosModule = await import(/* @vite-ignore */ bosUrl) as { createBosClient(options: { env: BosEnvValues }): unknown };
+    bosFactory = opts => bosModule.createBosClient(opts) as ReturnType<BosClientFactory>;
+  }
+  const bosManager = new BosClientManager(initialBosEnv, bosFactory);
+
   let server: McpServerHandle;
   try {
     server = await serverModule.createServer({
       python: pythonPath,
       native: options.native,
+      bos: bosManager.client,
       ...(options.settingsDir ? { settingsDir: options.settingsDir } : {}),
       ...(options.remoteConfigPath ? { remote: { configPath: options.remoteConfigPath } } : {}),
       serverName: 'source_intake_desktop',
@@ -137,12 +154,14 @@ export async function startDesktopBackend(options: DesktopBackendOptions): Promi
       return task;
     },
     pythonPath: () => pythonPath,
+    updateBosEnv: env => bosManager.updateEnv(env),
     close() {
       return (closing ??= (async () => {
         if (previousBinDir === undefined) delete process.env.SOURCE_INTAKE_ENGINE_BIN_DIR;
         else process.env.SOURCE_INTAKE_ENGINE_BIN_DIR = previousBinDir;
         await server.close().catch(() => {});
         await client.close().catch(() => {});
+        await bosManager.close().catch(() => {});
       })());
     },
   };

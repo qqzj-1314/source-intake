@@ -1,27 +1,60 @@
-import { app, BrowserWindow, clipboard, ipcMain } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { IPC_CHANNELS, type RuntimeInfo } from '../shared/ipc';
 import { startDesktopBackend, type DesktopBackend } from './backend';
 import { createElectronNativeBridge } from './electron-native';
 import { resolveDesktopPaths } from './paths';
+import { DesktopSettingsStore } from './settings-store';
+import { createSafeStorageCipher } from './safe-storage-cipher';
+import { createSettingsIpcHandlers, createSettingsService, type SettingsService } from './settings-service';
+import type { BosEnvValues } from './bos-client-manager';
 
 let mainWindow: BrowserWindow | null = null;
 let backendPromise: Promise<DesktopBackend> | null = null;
+let settingsServicePromise: Promise<SettingsService> | null = null;
 let lastBackendError: string | null = null;
 const desktopPaths = resolveDesktopPaths({
   isPackaged: app.isPackaged,
   appPath: app.getAppPath(),
   resourcesPath: process.resourcesPath,
 });
+const processBosEnvSnapshot = {
+  IMEDWAY_GATEWAY_KEY: process.env.IMEDWAY_GATEWAY_KEY,
+  IMEDWAY_BOS_TOKEN: process.env.IMEDWAY_BOS_TOKEN,
+};
+
+function getSettingsService(): Promise<SettingsService> {
+  if (!settingsServicePromise) {
+    const cipher = createSafeStorageCipher();
+    settingsServicePromise = createSettingsService({
+      store: new DesktopSettingsStore({
+        filePath: join(app.getPath('userData'), 'desktop-settings.json'),
+        cipher,
+      }),
+      encryptionAvailable: () => cipher.isAvailable(),
+      processEnvSnapshot: processBosEnvSnapshot,
+      updateBackendBosEnv: async (env: BosEnvValues) => {
+        const backend = await getBackend();
+        await backend.updateBosEnv(env);
+      },
+    }).catch(error => {
+      settingsServicePromise = null;
+      throw error;
+    });
+  }
+  return settingsServicePromise;
+}
 
 function getBackend(): Promise<DesktopBackend> {
   if (!backendPromise) {
     const native = createElectronNativeBridge(() => mainWindow);
-    backendPromise = startDesktopBackend({
-      pluginDir: desktopPaths.pluginDir,
-      engineBinDir: desktopPaths.engineBinDir,
-      native,
-    })
+    backendPromise = getSettingsService()
+      .then(service => startDesktopBackend({
+        pluginDir: desktopPaths.pluginDir,
+        engineBinDir: desktopPaths.engineBinDir,
+        native,
+        bosEnv: service.getEffectiveBosEnv(),
+      }))
       .then(backend => {
         lastBackendError = null;
         return backend;
@@ -101,6 +134,19 @@ function registerIpc(): void {
       throw new Error(message);
     }
   });
+
+  const settingsHandlersPromise = getSettingsService().then(service => createSettingsIpcHandlers(service));
+  const withMainFrame = <T extends unknown[]>(fn: (service: Awaited<typeof settingsHandlersPromise>) => (...args: T) => Promise<unknown>) =>
+    async (event: IpcMainInvokeEvent, ...args: T) => {
+      if (event.senderFrame !== event.sender.mainFrame) throw new Error('仅主窗口可调用桌面接口');
+      const handlers = await settingsHandlersPromise;
+      return fn(handlers)(...args);
+    };
+
+  ipcMain.handle(IPC_CHANNELS.getSettings, withMainFrame(h => () => h.getSettings()));
+  ipcMain.handle(IPC_CHANNELS.saveWorkspaceSettings, withMainFrame(h => (payload: unknown) => h.saveWorkspace(payload)));
+  ipcMain.handle(IPC_CHANNELS.saveBosCredentials, withMainFrame(h => (payload: unknown) => h.saveBosCredentials(payload)));
+  ipcMain.handle(IPC_CHANNELS.clearBosCredentials, withMainFrame(h => (payload: unknown) => h.clearBosCredentials(payload)));
 }
 
 async function main(): Promise<void> {

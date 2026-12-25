@@ -22,7 +22,7 @@ export const BOS_QUERY_FIELDS = Object.freeze([
   'product', 'sgroup', 'source', 'status', 'suser', 'tgroup', 'title', 'tuser', 'type',
 ]);
 export const BOS_ERRORS = Object.freeze({
-  NOT_CONFIGURED: 'BOS 未配置：请仅在服务端设置 IMEDWAY_GATEWAY_KEY 和 IMEDWAY_BOS_TOKEN。',
+  NOT_CONFIGURED: 'BOS 未配置：桌面端可在“设置”中填写，其他模式请在服务端进程环境设置 IMEDWAY_GATEWAY_KEY 和 IMEDWAY_BOS_TOKEN。',
   FILTER_REQUIRED: 'BOS 查询必须提供 id，或至少一个按组或按人条件。',
   INVALID_ID: 'BOS id 必须为整数。',
   INVALID_BODY: 'BOS body 必须是可序列化且不超过 20000 字节的 JSON 对象。',

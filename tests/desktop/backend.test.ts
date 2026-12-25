@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startDesktopBackend, type DesktopBackend, type NativeBridge } from '../../src/main/backend';
+import type { BosClientLike } from '../../src/main/bos-client-manager';
 
 const pluginDir = resolve(process.cwd(), 'plugin');
 
@@ -117,4 +118,43 @@ describe('startDesktopBackend', () => {
     const { stdout } = await promisify(execFile)(join(engineBinDir, 'requirement_handoff' + exeSuffix), ['read', '--directory', dir!], { encoding: 'utf8' });
     expect(JSON.parse(stdout).ok).toBe(true);
   }, 90_000);
+
+  it('injects BOS env via manager and hot-swaps client on updateBosEnv without mutating process.env', async () => {
+    settingsDir = await mkdtemp(join(tmpdir(), 'si-desktop-bos-'));
+    const beforeEnvGw = process.env.IMEDWAY_GATEWAY_KEY;
+    const beforeEnvTk = process.env.IMEDWAY_BOS_TOKEN;
+    const closedCounts: number[] = [];
+    const usedEnvs: Array<{ IMEDWAY_GATEWAY_KEY: string; IMEDWAY_BOS_TOKEN: string }> = [];
+
+    backend = await startDesktopBackend({
+      pluginDir,
+      settingsDir: join(settingsDir, 'prefs'),
+      native: fakeNative(),
+      bosEnv: { IMEDWAY_GATEWAY_KEY: '', IMEDWAY_BOS_TOKEN: '' },
+      bosClientFactory: ({ env }) => {
+        const index = closedCounts.length;
+        closedCounts.push(0);
+        usedEnvs.push(env);
+        const client: BosClientLike = {
+          status: () => ({ configured: Boolean(env.IMEDWAY_GATEWAY_KEY && env.IMEDWAY_BOS_TOKEN), connected: false }),
+          query: async () => ({}),
+          close: async () => { closedCounts[index] += 1; },
+        };
+        return client;
+      },
+    });
+
+    const statusOf = async () => {
+      const res = await backend!.callTool('panel_bos_status', {}) as { structuredContent?: { configured?: boolean } };
+      return Boolean(res.structuredContent?.configured);
+    };
+    expect(await statusOf()).toBe(false);
+
+    await backend.updateBosEnv({ IMEDWAY_GATEWAY_KEY: 'ui-gw-secret', IMEDWAY_BOS_TOKEN: 'ui-tk-secret' });
+    expect(await statusOf()).toBe(true);
+    expect(closedCounts).toEqual([1, 0]);
+    expect(usedEnvs[1].IMEDWAY_GATEWAY_KEY).toBe('ui-gw-secret');
+    expect(process.env.IMEDWAY_GATEWAY_KEY).toBe(beforeEnvGw);
+    expect(process.env.IMEDWAY_BOS_TOKEN).toBe(beforeEnvTk);
+  });
 });

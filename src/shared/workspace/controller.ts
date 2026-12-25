@@ -1,4 +1,5 @@
-import { BUILT_IN_PROMPTS, DEFAULT_ROUTES, DEFAULT_TABS, IMAGE_NAME, KINDS, STATUS_TEXT } from './constants.ts';
+import { ALL_TAB_IDS, BUILT_IN_PROMPTS, DEFAULT_ROUTES, IMAGE_NAME, KINDS, STATUS_TEXT } from './constants.ts';
+import { defaultTabPreferences, normalizeTabPreferences, type WorkspaceTabPreferences } from './tab-preferences.ts';
 import {
   basename, buildBosQuery, buildDraftRequest, chosenTemplateById, createDefaultDraft, customPromptId, projectBaseRevision,
   draftSummary, findProjectRule, filteredRemoteFiles, foreignRemoteSourceCount, hongKongDate,
@@ -49,8 +50,11 @@ export class WorkspaceController {
   private pasteQueue: Array<{ epoch: number; key: string; files: ImagePasteFile[] }> = [];
   private processingPaste = false;
 
-  constructor(callToolRaw: ToolCallRaw, options: { initialRoot?: string } = {}) {
+  private tabPreferences: WorkspaceTabPreferences;
+
+  constructor(callToolRaw: ToolCallRaw, options: { initialRoot?: string; tabPreferences?: WorkspaceTabPreferences } = {}) {
     this.callToolRaw = callToolRaw;
+    this.tabPreferences = normalizeTabPreferences(options.tabPreferences ?? defaultTabPreferences());
     const initialRoot = options.initialRoot ?? '';
     const initialDraft = createDefaultDraft(initialRoot, undefined, { profile: 'hisui', routes: DEFAULT_ROUTES.hisui });
     const key = normalizeRoot(initialRoot);
@@ -74,7 +78,7 @@ export class WorkspaceController {
       bosConnected: false,
       activeKey: key,
       drafts: { [key]: initialDraft },
-      tabs: { open: [...DEFAULT_TABS], active: 'requirement' },
+      tabs: { open: [...this.tabPreferences.defaultOpenTabs], active: this.tabPreferences.defaultActiveTab },
       panes: { leftCollapsed: false, rightCollapsed: false },
       projectNotice: '',
       codeContent: emptyCodeContent(),
@@ -236,7 +240,7 @@ export class WorkspaceController {
       this.emit({
         bosConfigured: configured,
         bosConnected: connected,
-        bosConnectionText: !configured ? 'BOS 未配置；可继续手工填写。' : connected ? 'BOS 已连接；仅执行只读查询。' : 'BOS 已配置，尚未连接；首次查询才连接。',
+        bosConnectionText: !configured ? 'BOS 未配置；可在右上角“设置”中填写凭据，也可继续手工填写。' : connected ? 'BOS 已连接；仅执行只读查询。' : 'BOS 已配置，尚未连接；首次查询才连接。',
       });
     } catch (error) {
       this.emit({ bosConnectionText: `BOS 状态读取失败：${messageOf(error)}；仍可手工填写。` });
@@ -269,7 +273,21 @@ export class WorkspaceController {
   }
 
   restoreDefaultTabs(): void {
-    this.emit({ tabs: { open: [...DEFAULT_TABS], active: DEFAULT_TABS[0] } });
+    this.emit({ tabs: { open: [...this.tabPreferences.defaultOpenTabs], active: this.tabPreferences.defaultActiveTab } });
+  }
+
+  getTabOrder(): string[] {
+    return [...this.tabPreferences.tabOrder];
+  }
+
+  applyWorkspacePreferences(prefs: WorkspaceTabPreferences): void {
+    this.tabPreferences = normalizeTabPreferences(prefs);
+    this.emit({
+      tabs: {
+        open: [...this.tabPreferences.defaultOpenTabs],
+        active: this.tabPreferences.defaultActiveTab,
+      },
+    });
   }
 
   setTreeExpanded(rel: string, isExpanded: boolean): void {
@@ -2008,9 +2026,7 @@ export class WorkspaceController {
   }
 }
 
-const TAB_ID_LOOKUP: Record<string, true> = Object.fromEntries(Object.keys({
-  requirement: 1, bos: 1, remote: 1, paste: 1, 'code-preview': 1, sources: 1, attachments: 1, rules: 1, history: 1, plan: 1, prompts: 1,
-}).map(k => [k, true]));
+const TAB_ID_LOOKUP: Record<string, true> = Object.fromEntries(ALL_TAB_IDS.map(k => [k, true]));
 
 function parentFolder(root: string): string {
   const parts = String(root || '').replace(/[\\/]+$/, '').split(/[\\/]+/).filter(Boolean);
