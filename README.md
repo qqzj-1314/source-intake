@@ -6,11 +6,13 @@
 
 本项目以 [MIT License](LICENSE) 开源。独立 Skill 包同样附带许可证；预编译运行时的第三方许可见 [THIRD_PARTY_NOTICES](bin/THIRD_PARTY_NOTICES.md)。参与开发见 [贡献说明](CONTRIBUTING.md)。
 
-## 院内源码助手 1.2
+## 院内源码助手 2.1.0
 
-[下载 Windows 绿色版 ZIP](integrations/remote-source/院内源码助手-1.2-绿色版.zip) · [使用与绑定说明](integrations/remote-source/README.md)
+[下载 Windows 统一包](integrations/remote-source/院内源码助手-2.1.0-Windows统一包.zip) · [SHA-256](integrations/remote-source/院内源码助手-2.1.0-Windows统一包.zip.sha256) · [院端操作说明](integrations/remote-source/使用说明-2.1.txt) · [部署与回退](docs/部署与回退-2.1.md)
 
-公开包不含设备绑定或数据库凭据。院内端可在本地读取和预览，接收需求清单或发布前需由管理员单独提供本机专属的 1.2 绑定文件。
+所有院区共用一份压缩包。完整解压并保留同目录的 preset-v21.json，其中包含公开中转地址和验签公钥。请先向管理员核对地址与授权范围。需要开机自启时，以管理员身份运行 EXE 并在提交前勾选 Windows 服务。未勾选时关闭窗口会停止运行。
+
+院端填写医院、院区、环境及 Atelier 连接，测试后确认只读白名单，点击“连接远程并提交审核”。管理员在源码导入助手“＋ → 医院管理”中通过现场或电话核对核验码，审批通过后自动配对。不要上传数据库凭据、管理令牌或私钥。
 
 ## 安装
 

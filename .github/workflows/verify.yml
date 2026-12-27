@@ -62,6 +62,8 @@ jobs:
       - name: Linux Tk display dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb tk
+      - name: Install Python crypto dependency for exchange interoperability tests
+        run: python -m pip install --only-binary=:all: cryptography==48.0.0
       - name: Install locked dependencies
         run: npm --prefix plugin ci --ignore-scripts
       - name: Verify committed standalone runtime matches current source

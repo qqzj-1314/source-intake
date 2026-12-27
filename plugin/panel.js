@@ -25,6 +25,8 @@
     bosMultiMode: false, linkedRequirements: [],
     sources: [], nextSourceId: 1, sessionId: randomId(), preview: null, previewBlocked: false, revision: 0,
     remote: { manifest: null, selected: new Set() },
+    remoteV2: { routes: [], routeInfo: null, tasks: new Map(), waitSeq: 0, mode: 'v2', activeGroupId: null, pendingApply: null },
+    hospitalAdmin: { data: null, loading: false, bindSeq: 0 },
     projectKey: '', historyQuery: '', historyResponse: null,
     tabs: { open: ['requirement', 'remote', 'paste', 'code-preview'], active: 'requirement' },
     panes: { leftCollapsed: false, rightCollapsed: false },
@@ -38,6 +40,7 @@
     { id: 'sources', label: '来源清单' },
     { id: 'attachments', label: '需求附件' },
     { id: 'rules', label: '目录规则' },
+    { id: 'hospitals', label: '医院管理' },
     { id: 'history', label: '已有需求' },
     { id: 'plan', label: '预览与导入' },
     { id: 'prompts', label: 'AI 提示词' },
@@ -1123,6 +1126,8 @@
         invalidatePreview('来源清单已变化，请重新预览。');
         renderSources();
         if (entry.remoteSession) renderRemoteFiles();
+        if (entry.remoteV2TaskId) renderRemoteV2Files();
+        updateV2Controls();
         if (codeView.items.some(item => item.sourceId === entry.id)) {
           codeViewRevision++;
           codeView = { items: [], index: 0 };
@@ -1267,6 +1272,7 @@
     conflictSelect.value = 'skip';
     state.remote.manifest = null;
     state.remote.selected.clear();
+    resetRemoteV2Ui();
     $('remote-req-patterns').value = '';
     setRemoteReqStatus('');
     $('remote-search').value = '';
@@ -1812,6 +1818,7 @@
       updateProjectLabels();
       renderProjectList();
       void loadTree();
+      void applyProjectRouteBinding(state.root);
     } else if (normalizeRoot(next) !== state.projectKey) switchProject(next);
   }
   rootInput.addEventListener('input', () => {
@@ -2191,8 +2198,18 @@
     return new Set((state.remote.manifest?.files || []).map(file => file.id));
   }
 
+  function isRemoteSourceEntry(entry) {
+    return Boolean(entry && entry.role !== 'attachment' && (entry.remoteBatchId || entry.remoteSession || entry.remoteV2TaskId || entry.remoteName));
+  }
+
+  function importedRemoteEntry(entry) {
+    const s = entry?.preview?.status || '';
+    return ['written', 'replaced', 'skipped-same', 'skipped-existing'].includes(s);
+  }
+
   function foreignRemoteSourceCount(session) {
-    return state.sources.filter(entry => entry.remoteSession && entry.remoteSession !== session).length;
+    // Two-way isolation: 1.2 foreign sessions AND any 2.0 remote entries block mixing into a 1.2 pull.
+    return state.sources.filter(entry => isRemoteSourceEntry(entry) && entry.remoteSession !== session).length;
   }
 
   function remoteBatchBlockReason(session, incomingCount) {
@@ -2232,7 +2249,8 @@
     $('remote-select-filtered').disabled = disabled || !manifest;
     $('remote-clear-selection').disabled = disabled || !manifest || count === 0;
     $('remote-req-send').disabled = disabled;
-    const pulledRemoteCount = state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName)).length;
+    updateV2Controls();
+    const pulledRemoteCount = state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName || entry.remoteV2TaskId)).length;
     $('view-batch-btn').disabled = disabled || pulledRemoteCount === 0;
     $('view-batch-btn').textContent = pulledRemoteCount ? `查看本批源码（${pulledRemoteCount}）` : '查看本批源码';
   }
@@ -2394,6 +2412,7 @@
           id: `src-${state.nextSourceId}`, number: state.nextSourceId++, kind: 'path',
           path: item.path, role: 'source', text: '', filename: item.filename, destination: '',
           preview: null, imageUrl: '', remoteName: item.name || item.filename,
+          remoteBatchId: 'v1:' + session,
           remoteSession: session, remoteProject: project, stageId: item.stage_id || '', remoteId: manifestFile?.id || '',
         });
       }
@@ -2440,6 +2459,680 @@
     }
   });
 
+  function setRemoteV2Mode(mode) {
+    state.remoteV2.mode = mode === 'manual' ? 'manual' : 'v2';
+    const isV2 = state.remoteV2.mode === 'v2';
+    $('remote-v2-pane').hidden = !isV2;
+    $('remote-manual-pane').hidden = isV2;
+    $('remote-mode-v2').className = isV2 ? 'btn small primary' : 'btn small';
+    $('remote-mode-manual').className = isV2 ? 'btn small' : 'btn small primary';
+  }
+
+  function setRemoteV2Status(text, error = false) {
+    const line = $('remote-v2-status');
+    line.textContent = text || '';
+    line.className = `status-line${error ? ' error' : ''}`;
+  }
+
+  function selectedV2RouteId() {
+    const current = $('remote-v2-route').value;
+    if (current && state.remoteV2.routes.some(r => r.routeId === current)) return current;
+    return state.remoteV2.routes[0]?.routeId || '';
+  }
+
+  function selectedV2DeviceId() {
+    const devices = state.remoteV2.routeInfo?.devices || [];
+    const current = $('remote-v2-device').value;
+    if (current && devices.some(d => d.deviceId === current)) return current;
+    return devices.find(d => d.online && !d.disabled)?.deviceId || devices[0]?.deviceId || '';
+  }
+
+  function updateV2Controls() {
+    const routeId = selectedV2RouteId();
+    const deviceId = selectedV2DeviceId();
+    const hasPatterns = Boolean($('remote-v2-patterns').value.trim());
+    const info = state.remoteV2.routeInfo;
+    const disabledDevice = info?.devices?.find(d => d.deviceId === deviceId)?.disabled;
+    $('remote-v2-submit').disabled = state.busy || !state.ready || !routeId || !deviceId || !hasPatterns || Boolean(disabledDevice);
+    $('remote-v2-refresh-routes').disabled = state.busy || !state.ready;
+    let anyActive = false;
+    for (const task of state.remoteV2.tasks.values()) if (!task.finished && !task.stopped) anyActive = true;
+    $('remote-v2-stop-wait').disabled = !anyActive;
+    $('remote-v2-apply').disabled = !state.remoteV2.pendingApply;
+  }
+
+  function renderV2DeviceOptions() {
+    const select = $('remote-v2-device');
+    const previous = select.value;
+    clear(select);
+    const devices = state.remoteV2.routeInfo?.devices || [];
+    for (const d of devices) {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = `${d.name || d.deviceId.slice(0, 8)} · ${d.online && !d.disabled ? '在线' : d.disabled ? '已停用' : '离线'}`;
+      select.appendChild(opt);
+    }
+    if (previous && devices.some(d => d.deviceId === previous)) select.value = previous;
+    else select.value = devices.find(d => d.online && !d.disabled)?.deviceId || devices[0]?.deviceId || '';
+  }
+
+  function renderV2RouteInfo() {
+    const info = state.remoteV2.routeInfo;
+    const box = $('remote-v2-route-info');
+    renderV2DeviceOptions();
+    if (!info || info.error) {
+      box.hidden = !info;
+      if (info) box.textContent = info.message || '读取路由状态失败。';
+      $('remote-v2-online').textContent = info ? (info.code === 'ROUTE_DISABLED' ? '路由已停用/撤销' : '路由不可达') : '在线状态未知';
+      return;
+    }
+    box.hidden = false;
+    box.textContent = `医院：${info.hospital || info.label || '—'} ｜ 院区：${info.campus || '—'} ｜ 环境：${info.environment || '—'} ｜ 命名空间：${info.namespace || '—'} ｜ 策略指纹：${(info.policySha256 || '').slice(0, 16)}… ｜ 路由标识：${info.routeId}`;
+    $('remote-v2-online').textContent = info.online ? '在线（有在线院内设备）' : '当前离线（可提交限时排队任务）';
+    updateV2Controls();
+  }
+
+  function renderV2RouteOptions() {
+    const select = $('remote-v2-route');
+    const current = selectedV2RouteId();
+    clear(select);
+    for (const r of state.remoteV2.routes) {
+      const opt = document.createElement('option');
+      opt.value = r.routeId;
+      const hospital = r.hospital || r.label || r.routeId;
+      opt.textContent = r.error ? `${hospital} / ${r.environment || '环境未知'}（读取失败）` : `${hospital} / ${r.campus || ''} / ${r.environment || ''} / ${r.namespace || ''}`;
+      select.appendChild(opt);
+    }
+    select.value = current || state.remoteV2.routes[0]?.routeId || '';
+    state.remoteV2.routeInfo = state.remoteV2.routes.find(r => r.routeId === select.value) || null;
+    renderV2RouteInfo();
+  }
+
+  function renderV2Progress() {
+    const box = $('remote-v2-progress');
+    const tasks = [...state.remoteV2.tasks.values()].slice(-10).reverse();
+    box.hidden = tasks.length === 0;
+    clear(box);
+    for (const t of tasks) {
+      const line = el('div', 'hint', `任务 ${t.taskId.slice(0, 10)}… ｜ 目标 ${t.routeId} ｜ ${t.label}（${t.patternsCount} 项清单）${t.error ? ' · ' + t.error : ''}`);
+      box.appendChild(line);
+    }
+    updateV2Controls();
+  }
+
+  function renderRemoteV2Files() {
+    if (state.remoteV2.activeGroupId) {
+      const hasInGroup = state.sources.some(e => e.remoteBatchId === state.remoteV2.activeGroupId);
+      const activeInGroup = [...state.remoteV2.tasks.values()].some(t => t.batchId === state.remoteV2.activeGroupId && !t.finished && !t.stopped);
+      if (!hasInGroup && !activeInGroup) state.remoteV2.activeGroupId = null;
+    }
+    const container = $('remote-v2-files');
+    clear(container);
+    const v2Entries = state.sources.filter(entry => entry.remoteV2TaskId && entry.role !== 'attachment');
+    if (!v2Entries.length) {
+      container.appendChild(el('p', 'hint', '尚未自动接收 v2 源码。提交并完成后会自动加入待导入清单；也可切换到“1.2 手动接收”。'));
+      updateV2Controls();
+      return;
+    }
+    for (const entry of v2Entries) {
+      const row = el('div', 'source-item bos-result-select remote-file-row');
+      const wrap = el('div', 'remote-file-info');
+      wrap.appendChild(el('span', 'source-name', entry.remoteName || entry.filename));
+      wrap.appendChild(el('div', 'hint', `来自任务 ${String(entry.remoteV2TaskId).slice(0, 10)}… · 已校验暂存，未写入业务项目 · 本机文件 ${entry.filename}`));
+      const btn = el('button', 'btn small remote-preview-btn', '查看原文');
+      btn.type = 'button';
+      btn.addEventListener('click', () => { if (!state.busy) openSourceEntryPreview(entry); });
+      row.append(wrap, btn);
+      container.appendChild(row);
+    }
+    updateV2Controls();
+  }
+
+  function resetRemoteV2Ui() {
+    state.remoteV2.waitSeq++;
+    state.remoteV2.tasks.clear();
+    state.remoteV2.activeGroupId = null;
+    state.remoteV2.pendingApply = null;
+    if ($('remote-v2-patterns')) $('remote-v2-patterns').value = '';
+    if ($('remote-v2-status')) setRemoteV2Status('');
+    renderV2Progress();
+    renderRemoteV2Files();
+  }
+
+  function resetRemoteV2TrackingOnSwitch() {
+    // Stop tracking old-project async tasks so their late results cannot touch the newly selected project draft.
+    state.remoteV2.waitSeq++;
+    for (const task of state.remoteV2.tasks.values()) {
+      if (!task.finished) { task.stopped = true; task.finished = true; task.stale = true; task.label = '已失效（切换项目），未入列'; }
+    }
+    state.remoteV2.tasks.clear();
+    state.remoteV2.activeGroupId = null;
+    state.remoteV2.pendingApply = null;
+    if ($('remote-v2-status')) setRemoteV2Status('');
+    renderV2Progress();
+    renderRemoteV2Files();
+  }
+
+  async function refreshRemoteV2Routes() {
+    try {
+      const value = await hostCall('panel_remote_v2_status', {});
+      state.remoteV2.routes = Array.isArray(value?.routes) ? value.routes : [];
+      $('remote-v2-hint').textContent = value?.configured
+        ? `已加载 ${state.remoteV2.routes.length} 个 v2 路由配置（密钥仅存本机服务端）。选择目标路由和设备后一键提交。`
+        : (value?.message || '未配置 v2 路由凭据；仍可切换到 1.2 手动模式。');
+      if (value?.error) $('remote-v2-hint').textContent = `v2 配置读取失败：${value.message}`;
+      renderV2RouteOptions();
+    } catch (error) {
+      state.remoteV2.routes = [];
+      state.remoteV2.routeInfo = null;
+      $('remote-v2-hint').textContent = `读取 v2 路由配置失败：${error.message}`;
+      renderV2RouteInfo();
+      updateV2Controls();
+    }
+  }
+
+  function sleepV2(ms) {
+    return new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); });
+  }
+
+  function applyV2ReceivedItems(task, res) {
+    const unresolvedForeign = state.sources.filter(e => isRemoteSourceEntry(e) && e.remoteBatchId !== task.batchId && !importedRemoteEntry(e));
+    if (unresolvedForeign.length) {
+      state.remoteV2.pendingApply = task;
+      task.label = `已完成暂存，但待导入清单有 ${unresolvedForeign.length} 项其他批次远程源码，未混入`;
+      renderV2Progress();
+      updateV2Controls();
+      setRemoteV2Status(`本批结果已下载校验并保留在暂存区，但未加入待导入清单：当前存在 ${unresolvedForeign.length} 项其他批次未导入远程来源（1.2/2.0 单批次隔离）。请先导入或删除上一批后点“应用已收结果”（手工来源不受影响）。`, true);
+      return false;
+    }
+    const replacedImported = state.sources.filter(e => isRemoteSourceEntry(e) && e.remoteBatchId !== task.batchId && importedRemoteEntry(e)).length;
+    if (replacedImported > 0) {
+      state.sources = state.sources.filter(e => !(isRemoteSourceEntry(e) && e.remoteBatchId !== task.batchId && importedRemoteEntry(e)));
+    }
+    const routeLabel = task.routeLabel || task.routeId;
+    let added = 0;
+    for (const item of res.items) {
+      const remoteName = item.name || item.filename;
+      const dup = state.sources.some(entry => entry.remoteBatchId === task.batchId && (entry.remoteName || '').toLowerCase() === remoteName.toLowerCase());
+      if (dup) continue;
+      state.sources.push({
+        id: `src-${state.nextSourceId}`, number: state.nextSourceId++, kind: 'path',
+        path: item.path, role: 'source', text: '', filename: item.filename, destination: '',
+        preview: null, imageUrl: '', remoteName, remoteBatchId: task.batchId,
+        remoteV2TaskId: task.taskId, remoteProject: routeLabel, remoteSha256: item.sha256 || '', stageId: item.stage_id || '',
+      });
+      added++;
+    }
+    task.label = `已完成并自动接收 ${added} 项`;
+    if (state.remoteV2.pendingApply === task) state.remoteV2.pendingApply = null;
+    invalidatePreview('已自动接收远程 v2 源码，请重新预览确认后导入。');
+    renderSources();
+    renderRemoteV2Files();
+    renderV2Progress();
+    updateV2Controls();
+    const confirmNote = res.confirmed === false ? ` ${res.warning || '云端确认清理待重试或自动过期。'}` : ' 云端结果密文已确认清理。';
+    const replaceNote = replacedImported > 0 ? `（已替换 ${replacedImported} 项此前已导入的旧远程来源）` : '';
+    setRemoteV2Status(`任务已完成：自动下载并校验通过 ${res.items.length} 项，新增 ${added} 项到待导入来源清单${replaceNote}（尚未写入业务项目，单批次隔离生效）。请确认项目目录后预览并导入。${confirmNote}`);
+    setStatus(`v2 无人值守已自动接收 ${added} 项源码到待导入清单（手工来源已保留），请预览确认冲突后导入。`);
+    return true;
+  }
+
+  async function trackV2Task(task, seq) {
+    const epoch = task.epoch;
+    const rootAtSubmit = task.rootAtSubmit;
+    const stillCurrent = () => seq === state.remoteV2.waitSeq && !task.stopped && state.ready && epoch === state.epoch && state.root.trim() === rootAtSubmit;
+    const dropAsStale = () => {
+      task.finished = true;
+      task.stale = true;
+      task.label = '已失效（清屏/项目变更），结果未写入当前来源清单';
+    };
+    const hardDeadline = Date.now() + (task.timeoutSeconds || 900) * 1000 + 120000;
+    let consecutiveErrors = 0;
+    while (stillCurrent()) {
+      if (Date.now() > hardDeadline) {
+        if (!stillCurrent()) return dropAsStale();
+        task.finished = true;
+        task.label = '本机跟踪超时';
+        renderV2Progress();
+        setRemoteV2Status(`任务 ${task.taskId.slice(0, 10)}… 跟踪超时，已停止本机自动等待（未撤销云端任务；云端到期自动清理，未写入业务项目）。`, true);
+        return;
+      }
+      try {
+        const res = await hostCall('panel_remote_v2_wait', { routeId: task.routeId, taskId: task.taskId, waitSeconds: 15 });
+        if (!stillCurrent()) return dropAsStale();
+        consecutiveErrors = 0;
+        task.status = res?.status || task.status;
+        task.label = res?.message || (res?.status === 'leased' ? '院内已领取执行中' : res?.status === 'queued' ? '云端排队中' : task.label);
+        renderV2Progress();
+        if (!res?.done) continue;
+
+        task.finished = true;
+        if (res.ok && Array.isArray(res.items) && res.items.length) {
+          task.receivedResult = res;
+          applyV2ReceivedItems(task, res);
+        } else {
+          task.label = res.expired ? '任务已超时/过期清理' : (res.cancelled ? '任务已被云端取消清理' : '执行失败');
+          task.error = res.error || '院内返回失败';
+          renderV2Progress();
+          setRemoteV2Status(`v2 任务未成功：${res.error || '未知原因'}（未加入来源清单，未写入业务项目）。`, true);
+          setStatus(`v2 拉取失败：${res.error || '未知原因'}`, true);
+        }
+        return;
+      } catch (error) {
+        if (!stillCurrent()) return dropAsStale();
+        consecutiveErrors++;
+        task.label = `进度查询异常（第 ${consecutiveErrors} 次），重试中`;
+        renderV2Progress();
+        if (/本机.*停止|未撤销/.test(error.message) || ['AUTH', 'ROUTE_DISABLED', 'NOT_FOUND', 'CONFIG_MISSING', 'DEVICE_DISABLED'].includes(error.code) || /已停用|撤销|未配置|不存在|已过期|已清理/.test(error.message)) {
+          task.finished = true;
+          task.error = error.message;
+          renderV2Progress();
+          setRemoteV2Status(`v2 跟踪终止：${error.message}`, true);
+          return;
+        }
+        if (consecutiveErrors >= 5) {
+          task.finished = true;
+          task.error = error.message;
+          renderV2Progress();
+          setRemoteV2Status(`v2 进度跟踪多次失败已停止：${error.message}。可重新提交或稍后刷新。`, true);
+          return;
+        }
+        setRemoteV2Status(`进度查询暂时失败，正在重试：${error.message}`);
+      }
+      await sleepV2(2000);
+    }
+  }
+
+  $('remote-mode-v2').addEventListener('click', () => setRemoteV2Mode('v2'));
+  $('remote-mode-manual').addEventListener('click', () => setRemoteV2Mode('manual'));
+  $('remote-v2-refresh-routes').addEventListener('click', () => {
+    if (!state.busy) void refreshRemoteV2Routes().then(() => applyProjectRouteBinding(state.root.trim()));
+  });
+
+  $('remote-v2-bind-project').addEventListener('click', async () => {
+    if (!state.ready || state.busy) return;
+    const routeId = selectedV2RouteId();
+    const root = state.root.trim() || rootInput.value.trim();
+    if (!routeId || !root) { setRemoteV2Status('请先填写项目目录并选择要绑定的路由。', true); return; }
+    try {
+      await hostCall('panel_remote_v2_bind_project', { root, routeId });
+      setRemoteV2Status(`已将当前项目目录绑定到路由 ${routeId}；切换项目将自动选取并防止串院。`);
+      await applyProjectRouteBinding(root);
+    } catch (error) {
+      setRemoteV2Status('绑定项目路由失败：' + error.message, true);
+    }
+  });
+
+  function setHospitalAdminStatus(text, error = false) {
+    const line = $('hospital-admin-status');
+    if (!line) return;
+    line.textContent = text || '';
+    line.className = `status-line${error ? ' error' : ''}`;
+  }
+
+  function makeFieldInput(labelText, placeholder, value = '', type = 'text') {
+    const label = el('label', 'field');
+    const span = el('span', 'field-label', labelText);
+    const input = el('input');
+    input.type = type;
+    input.placeholder = placeholder || '';
+    input.value = value ?? '';
+    label.append(span, input);
+    return { label, input };
+  }
+
+  async function applyProjectRouteBinding(rootText) {
+    const cleanRoot = String(rootText || '').trim();
+    const seq = ++state.hospitalAdmin.bindSeq;
+    if (!state.ready || !cleanRoot) return null;
+    try {
+      const res = await hostCall('panel_remote_v2_get_binding', { root: cleanRoot });
+      if (seq !== state.hospitalAdmin.bindSeq || state.root.trim() !== cleanRoot) return null;
+      const hint = $('remote-v2-binding-hint');
+      if (res?.routeId) {
+        const found = state.remoteV2.routes.find(r => r.routeId === res.routeId);
+        if (found) {
+          $('remote-v2-route').value = found.routeId;
+          state.remoteV2.routeInfo = found;
+          renderV2RouteInfo();
+          if (hint) hint.textContent = `当前项目已绑定路由：${found.hospital || found.label} / ${found.campus || ''} / ${found.environment || ''}（切换项目自动选取，防串院保护已启用）`;
+          return found.routeId;
+        }
+        if (hint) hint.textContent = '当前项目绑定的路由尚未在本机配置目录中，请先完成审批配对。';
+      } else if (hint) {
+        hint.textContent = '当前项目未手工绑定路由；可点击“绑定当前项目到此路由”固定归属。';
+      }
+      return null;
+    } catch (error) {
+      if (seq === state.hospitalAdmin.bindSeq) {
+        const hint = $('remote-v2-binding-hint');
+        if (hint) hint.textContent = '查询项目路由绑定失败：' + error.message;
+      }
+      return null;
+    }
+  }
+
+  async function refreshHospitalAdmin({ quiet = false } = {}) {
+    if (!state.ready || state.hospitalAdmin.loading) return;
+    state.hospitalAdmin.loading = true;
+    if (!quiet) setHospitalAdminStatus('正在读取待审申请与设备在线状态…');
+    try {
+      const data = await hostCall('panel_remote_v2_admin_overview', {});
+      state.hospitalAdmin.data = data;
+      renderHospitalAdmin();
+      const menuBtn = document.querySelector?.('[data-menu-tab="hospitals"]');
+      if (menuBtn) menuBtn.textContent = `医院管理${data?.pendingCount ? ` (${data.pendingCount})` : ''}`;
+    } catch (error) {
+      $('hospital-admin-hint').textContent = '读取医院管理数据失败：' + error.message;
+      if (!quiet) setHospitalAdminStatus('刷新失败：' + error.message, true);
+    } finally {
+      state.hospitalAdmin.loading = false;
+    }
+  }
+
+  function statusLabelText(status) {
+    return ({ pending: '待审核', approved: '已通过', rejected: '已拒绝', expired: '已过期', cancelled: '已取消' })[status] || status;
+  }
+
+  function buildApplicationCard(a, data, isHistory) {
+    const card = el('div', 'summary');
+    const title = el('p', '', `${a.hospital} / ${a.campus} / ${a.environment} / ${a.namespace} ｜ ${statusLabelText(a.status)}${a.stage === 'preparing' ? '（发放准备中）' : ''}`);
+    const codeLine = el('p');
+    codeLine.appendChild(el('span', '', '现场核验码：'));
+    codeLine.appendChild(el('strong', '', a.verificationCode));
+    codeLine.appendChild(el('span', '', ` ｜ 设备：${a.deviceName} ｜ 指纹 ${String(a.deviceFingerprint || '').slice(0, 16)}…`));
+    const ps = a.policySummary || {};
+    const scopeLine = el('p', 'hint',
+      `白名单规模：类 ${ps.classCount ?? 0} · 包 ${ps.packageCount ?? 0} · Web目录 ${ps.webDirCount ?? 0} · 限额 ${ps.maxFiles ?? 0} 文件 ｜ 策略指纹 ${String(a.policySha256 || '').slice(0, 16)}… ｜ 申请 ${a.appId.slice(0, 10)}…`);
+    card.append(title, codeLine, scopeLine);
+    if (a.standardName) card.appendChild(el('p', 'hint', `标准名称/别名：${a.standardName}（原申请医院：${a.hospital} 已保留）`));
+    if (isHistory && (a.reason || a.identityLabel || a.routeId)) {
+      card.appendChild(el('p', 'hint',
+        `${a.identityLabel ? '审核身份：' + a.identityLabel + ' ｜ ' : ''}${a.reason ? '原因/备注：' + a.reason + ' ｜ ' : ''}${a.routeId ? '路由 ' + a.routeId.slice(0, 8) + '… / 设备 ' + String(a.deviceId || '').slice(0, 8) + '…' : ''}`));
+    }
+
+    const code = makeFieldInput('核验码（须与现场一致）', a.verificationCode);
+    const name = makeFieldInput('标准名称/别名（可选）', '例如 某某医院信息中心', a.standardName || '');
+    const routeLabel = el('label', 'field');
+    routeLabel.appendChild(el('span', 'field-label', '路由分配（默认自动匹配/新建）'));
+    const routeSelect = el('select');
+    const optNew = el('option', '', '自动匹配/新建独立路由');
+    optNew.value = '';
+    routeSelect.appendChild(optNew);
+    const candidateRoutes = (data?.routes || []).filter(r => r.status === 'active'
+      && r.hospital === a.hospital && r.campus === a.campus && r.environment === a.environment
+      && String(r.namespace).toLowerCase() === String(a.namespace).toLowerCase());
+    for (const r of candidateRoutes) {
+      const opt = el('option', '', `${r.alias || r.hospital} / ${r.campus} / ${r.environment}${r.localProfileAvailable ? '' : '（本机无密钥，仅只读）'}`);
+      opt.value = r.routeId;
+      routeSelect.appendChild(opt);
+    }
+    if (a.routeId && candidateRoutes.some(r => r.routeId === a.routeId)) routeSelect.value = a.routeId;
+    routeLabel.appendChild(routeSelect);
+
+    const replaceLabel = el('label', 'field');
+    replaceLabel.appendChild(el('span', 'field-label', '新设备显式替换旧设备（可选）'));
+    const replaceSelect = el('select');
+    const fillReplaceOptions = () => {
+      clear(replaceSelect);
+      const keep = el('option', '', '不替换旧设备（新增/独立设备）');
+      keep.value = '';
+      replaceSelect.appendChild(keep);
+      const chosen = routeSelect.value;
+      for (const r of candidateRoutes.filter(x => !chosen || x.routeId === chosen)) {
+        for (const d of (r.devices || []).filter(d => !d.revoked)) {
+          const opt = el('option', '', `废止旧设备：${d.name || d.deviceId.slice(0, 8)}（${d.deviceId.slice(0, 10)}…）`);
+          opt.value = d.deviceId;
+          replaceSelect.appendChild(opt);
+        }
+      }
+    };
+    fillReplaceOptions();
+    routeSelect.addEventListener('change', fillReplaceOptions);
+    replaceLabel.appendChild(replaceSelect);
+
+    const projectRoot = makeFieldInput('绑定本地项目目录（可选，默认当前项目）', '项目目录绝对路径', state.root.trim());
+    const reason = makeFieldInput(isHistory ? '备注（可选）' : '审批备注/拒绝原因（拒绝必填）', '备注或原因', '');
+
+    const onsiteLabel = el('label', 'field');
+    const onsite = el('input');
+    onsite.type = 'checkbox';
+    onsiteLabel.append(onsite, el('span', '', ' 已现场核对设备身份、环境与核验码'));
+
+    const actions = el('div', 'toolbar');
+    const approveBtn = el('button', 'btn small primary', isHistory ? '恢复下发（未完成上线）' : '通过并自动配对');
+    approveBtn.type = 'button';
+    approveBtn.disabled = Boolean(a.deviceRevoked);
+    replaceSelect.addEventListener('change', () => {
+      approveBtn.textContent = replaceSelect.value
+        ? (isHistory ? '恢复下发并替换旧设备' : '通过并显式替换废止旧设备')
+        : (isHistory ? '恢复下发（未完成上线）' : '通过并自动配对');
+    });
+    approveBtn.addEventListener('click', async () => {
+      if (!onsite.checked) { setHospitalAdminStatus('请先勾选“已现场核对设备身份、环境与核验码”。', true); return; }
+      if (!code.input.value.trim()) { setHospitalAdminStatus('请输入现场核验码后再审批。', true); return; }
+      approveBtn.disabled = true;
+      setHospitalAdminStatus(`正在审批并自动配对 ${a.hospital}…`);
+      try {
+        const res = await hostCall('panel_remote_v2_admin_approve', {
+          appId: a.appId, verificationCode: code.input.value.trim(), confirmedOnSite: true,
+          routeId: routeSelect.value || '', standardName: name.input.value.trim(),
+          reason: reason.input.value.trim(), replaceDeviceId: replaceSelect.value || '',
+          projectRoot: projectRoot.input.value.trim(), reissue: Boolean(isHistory),
+        });
+        setHospitalAdminStatus(`配对成功：路由 ${res.routeId}、设备 ${res.deviceId.slice(0, 10)}… 已加密下发并写入本机受保护路由配置，拉取列表已刷新。`);
+        state.hospitalAdmin.data = null;
+        await Promise.all([refreshHospitalAdmin({ quiet: true }), refreshRemoteV2Routes()]);
+        await applyProjectRouteBinding(state.root.trim());
+      } catch (error) {
+        setHospitalAdminStatus('审批未完成：' + error.message, true);
+        approveBtn.disabled = false;
+      }
+    });
+    actions.appendChild(approveBtn);
+
+    if (!isHistory) {
+      const rejectBtn = el('button', 'btn small', '拒绝申请');
+      rejectBtn.type = 'button';
+      rejectBtn.addEventListener('click', async () => {
+        if (!reason.input.value.trim()) { setHospitalAdminStatus('拒绝申请必须填写原因。', true); return; }
+        rejectBtn.disabled = true;
+        try {
+          await hostCall('panel_remote_v2_admin_reject', { appId: a.appId, reason: reason.input.value.trim() });
+          setHospitalAdminStatus(`已拒绝申请 ${a.appId.slice(0, 10)}…，未发放任何凭据。`);
+          await refreshHospitalAdmin({ quiet: true });
+        } catch (error) {
+          setHospitalAdminStatus('拒绝操作失败：' + error.message, true);
+          rejectBtn.disabled = false;
+        }
+      });
+      actions.appendChild(rejectBtn);
+    }
+
+    card.append(code.label, name.label, routeLabel, replaceLabel, projectRoot.label, reason.label, onsiteLabel, actions);
+    return card;
+  }
+
+  function renderHospitalAdmin() {
+    const data = state.hospitalAdmin.data;
+    const appsBox = $('hospital-admin-apps');
+    const histBox = $('hospital-admin-history');
+    const routesBox = $('hospital-admin-routes');
+    clear(appsBox); clear(histBox); clear(routesBox);
+    if (!data) return;
+    $('hospital-admin-pending-count').textContent = `待审 ${data.pendingCount || 0} 项`;
+    $('hospital-admin-hint').textContent = data.configured
+      ? `管理员身份：${data.adminLabel || '—'}（令牌仅在本机插件后台，不进入页面或院内包） · 服务地址 ${data.baseUrl || ''}`
+      : (data.message || '未开通本机管理身份。');
+
+    const pending = (data.applications || []).filter(a => a.status === 'pending');
+    if (!data.configured) {
+      appsBox.appendChild(el('p', 'hint', '请在部署时由管理员将管理令牌与签发密钥写入插件服务端 admin.json 后刷新本页。'));
+    } else if (!pending.length) {
+      appsBox.appendChild(el('p', 'hint', '当前没有待审核申请。院内端在“院内源码助手”点击连接远程后，申请会出现在这里。'));
+    }
+    for (const a of pending) appsBox.appendChild(buildApplicationCard(a, data, false));
+
+    const history = (data.applications || []).filter(a => a.status !== 'pending');
+    if (!history.length) histBox.appendChild(el('p', 'hint', '暂无审核历史记录。'));
+    for (const a of history) {
+      if (a.status === 'approved' && !a.completedAt && !a.deviceRevoked) {
+        histBox.appendChild(buildApplicationCard(a, data, true));
+      } else {
+        const info = el('div', 'summary');
+        info.appendChild(el('p', '', `${a.hospital} / ${a.campus} / ${a.environment} / ${a.namespace} ｜ ${statusLabelText(a.status)}${a.standardName ? ' ｜ 标准名 ' + a.standardName : ''}`));
+        info.appendChild(el('p', 'hint',
+          `${a.identityLabel ? '审核身份：' + a.identityLabel + ' ｜ ' : ''}${a.reason ? '原因/备注：' + a.reason + ' ｜ ' : ''}${a.deviceRevoked ? '原设备已撤销 ｜ ' : ''}${a.status === 'completed' || a.completedAt ? '已完成上线：设备配置已生效，不重复发放。' : '已终结/已撤销：如需接入请院端提交新申请并显式选择替换。'}`));
+        histBox.appendChild(info);
+      }
+    }
+
+    const routes = data.routes || [];
+    if (!routes.length) routesBox.appendChild(el('p', 'hint', '云端尚未建立路由。'));
+    for (const r of routes) {
+      const box = el('div', 'summary');
+      box.appendChild(el('p', '', `${r.alias || r.hospital} / ${r.campus} / ${r.environment} / ${r.namespace} ｜ 路由 ${r.routeId.slice(0, 8)}… ｜ ${r.status}${r.online ? ' ｜ 有在线设备' : ' ｜ 当前离线'}`));
+      if (r.alias) box.appendChild(el('p', 'hint', `标准名称 ${r.alias}（原医院 ${r.hospital} 保留）`));
+      const rActions = el('div', 'toolbar');
+      for (const [action, label] of [['disable', '停用路由'], ['enable', '启用路由'], ['revoke', '撤销路由']]) {
+        const btn = el('button', 'btn small', label);
+        btn.type = 'button';
+        btn.disabled = r.status === 'revoked' || (action === 'enable' && r.status === 'active');
+        btn.addEventListener('click', () => doAdminStatus('route', r.routeId, action));
+        rActions.appendChild(btn);
+      }
+      const bindBtn = el('button', 'btn small', '绑定当前项目到此路由');
+      bindBtn.type = 'button';
+      bindBtn.disabled = r.status !== 'active';
+      bindBtn.addEventListener('click', async () => {
+        const root = state.root.trim() || rootInput.value.trim();
+        if (!root) { setHospitalAdminStatus('请先在顶部填写本地项目目录再绑定。', true); return; }
+        try {
+          await hostCall('panel_remote_v2_bind_project', { root, routeId: r.routeId });
+          setHospitalAdminStatus(`已绑定项目目录到路由 ${r.routeId}，切换项目将自动选取。`);
+          await refreshRemoteV2Routes();
+          await applyProjectRouteBinding(root);
+        } catch (error) {
+          setHospitalAdminStatus('绑定失败：' + error.message, true);
+        }
+      });
+      rActions.appendChild(bindBtn);
+      box.appendChild(rActions);
+
+      for (const d of (r.devices || [])) {
+        const row = el('div', 'toolbar');
+        const stateText = d.revoked ? '已撤销' : d.disabled ? '已停用' : d.online ? '在线' : '离线';
+        row.appendChild(el('span', 'hint', `${d.name} ｜ ${stateText} ｜ ${d.deviceId.slice(0, 10)}… ｜ 身份 ${d.identityLabel || '—'}`));
+        for (const [action, label] of [['disable', '停用'], ['enable', '恢复'], ['revoke', '撤销']]) {
+          const btn = el('button', 'btn small', label);
+          btn.type = 'button';
+          btn.disabled = Boolean(d.revoked) || (action === 'enable' && !d.disabled);
+          btn.addEventListener('click', () => doAdminStatus('device', d.deviceId, action));
+          row.appendChild(btn);
+        }
+        box.appendChild(row);
+      }
+      routesBox.appendChild(box);
+    }
+  }
+
+  async function doAdminStatus(kind, id, action) {
+    const labelMap = { disable: '停用', enable: '恢复启用', revoke: '永久撤销' };
+    try {
+      await hostCall('panel_remote_v2_admin_set_status', { kind, id, action });
+      setHospitalAdminStatus(`${labelMap[action] || action}操作已完成，正在刷新状态与拉取路由…`);
+      await Promise.all([refreshHospitalAdmin({ quiet: true }), refreshRemoteV2Routes()]);
+    } catch (error) {
+      setHospitalAdminStatus(`${labelMap[action] || action}失败：` + error.message, true);
+    }
+  }
+
+  $('hospital-admin-refresh').addEventListener('click', () => { if (state.ready && !state.busy) void refreshHospitalAdmin(); });
+  $('hospital-admin-open-remote').addEventListener('click', () => { setRemoteV2Mode('v2'); activateTab('remote'); void refreshRemoteV2Routes(); });
+
+  setRemoteV2Mode('v2');
+  $('remote-v2-route').addEventListener('change', () => {
+    const routeId = selectedV2RouteId();
+    state.remoteV2.routeInfo = state.remoteV2.routes.find(r => r.routeId === routeId) || null;
+    renderV2RouteInfo();
+  });
+  $('remote-v2-device').addEventListener('change', updateV2Controls);
+  $('remote-v2-patterns').addEventListener('input', updateV2Controls);
+  $('remote-v2-stop-wait').addEventListener('click', () => {
+    state.remoteV2.waitSeq++;
+    for (const task of state.remoteV2.tasks.values()) if (!task.finished) { task.stopped = true; task.finished = true; task.label = '已停止本机跟踪（云端任务未撤销）'; }
+    renderV2Progress();
+    setRemoteV2Status('已停止本机跟踪（仅停止本机查询进度，未撤销云端任务）；云端任务仍按原有效期执行或到期清理，已接收暂存源码保留，未写入业务项目。');
+  });
+  $('remote-v2-apply').addEventListener('click', () => {
+    const task = state.remoteV2.pendingApply;
+    if (!task || !task.receivedResult) { updateV2Controls(); return; }
+    if (task.epoch !== state.epoch || state.root.trim() !== task.rootAtSubmit) {
+      state.remoteV2.pendingApply = null;
+      updateV2Controls();
+      setRemoteV2Status('该暂存结果属于此前项目上下文，已拒绝应用到当前项目；请在原项目或重新提交任务后再接收。', true);
+      return;
+    }
+    applyV2ReceivedItems(task, task.receivedResult);
+  });
+  $('remote-v2-view-batch').addEventListener('click', () => {
+    if (state.busy) return;
+    const entries = state.sources.filter(entry => entry.remoteV2TaskId && entry.role !== 'attachment');
+    if (!entries.length) { setRemoteV2Status('当前还没有 v2 已接收的暂存源码。', true); return; }
+    codeView = {
+      items: entries.map(entry => ({ sourceId: entry.id, label: entry.remoteName || entry.filename, path: entry.path, stageId: entry.stageId || '', origin: 'staged' })),
+      index: 0,
+    };
+    activateTab('code-preview');
+    void loadCodeViewItem(0);
+  });
+  $('remote-v2-submit').addEventListener('click', async () => {
+    if (state.busy || !state.ready) return;
+    const routeId = selectedV2RouteId();
+    const deviceId = selectedV2DeviceId();
+    const patterns = [...new Set($('remote-v2-patterns').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
+    const timeoutRaw = Number.parseInt($('remote-v2-timeout').value, 10);
+    const timeoutSeconds = Number.isFinite(timeoutRaw) ? Math.min(1800, Math.max(60, timeoutRaw)) : 900;
+    if (!routeId) { setRemoteV2Status('请先选择已配置的 v2 路由（无配置请先刷新或切换 1.2 手动模式）。', true); return; }
+    if (!deviceId) { setRemoteV2Status('目标路由未返回可选院内设备，请刷新在线状态。', true); return; }
+    if (!patterns.length) { setRemoteV2Status('请填写至少一行源码名称或白名单目录内前缀。', true); return; }
+    const pendingOldRemote = state.sources.filter(e => isRemoteSourceEntry(e) && !importedRemoteEntry(e));
+    if (pendingOldRemote.length) {
+      setRemoteV2Status(`待导入清单已有 ${pendingOldRemote.length} 项上一批未导入远程来源（含 1.2/2.0）。单面板待导入批次隔离：新单未提交、未叠加；请先导入、删除这些远程来源或清屏后再提交（手工来源不受影响）。`, true);
+      return;
+    }
+    const seq = state.remoteV2.waitSeq;
+    const epoch = state.epoch;
+    const rootAtSubmit = state.root.trim();
+    const batchId = 'v2grp:' + randomId();
+    state.remoteV2.activeGroupId = batchId;
+    const info = state.remoteV2.routeInfo;
+    const routeLabel = info?.hospital ? `${info.hospital} · ${info.environment || ''}` : routeId;
+    try {
+      $('remote-v2-submit').disabled = true;
+      setRemoteV2Status('正在用本机路由密钥加密并提交任务…');
+      const submitted = await hostCall('panel_remote_v2_submit', { routeId, deviceId, patterns, timeoutSeconds, projectRoot: rootAtSubmit });
+      if (epoch !== state.epoch || state.root.trim() !== rootAtSubmit || seq !== state.remoteV2.waitSeq) return;
+      if (!submitted?.taskId) throw new Error('提交返回缺少任务标识。');
+      const task = {
+        taskId: submitted.taskId, routeId, deviceId, timeoutSeconds, patternsCount: patterns.length,
+        routeLabel, batchId, epoch, rootAtSubmit,
+        label: submitted.deviceOnline === false ? '院内离线，限时排队中' : '已提交，排队中', finished: false, stopped: false, error: '',
+      };
+      state.remoteV2.tasks.set(task.taskId, task);
+      while (state.remoteV2.tasks.size > 30) state.remoteV2.tasks.delete(state.remoteV2.tasks.keys().next().value);
+      renderV2Progress();
+      setRemoteV2Status(submitted.warning ? `已提交任务 ${task.taskId.slice(0, 10)}…：${submitted.warning}` : `任务 ${task.taskId.slice(0, 10)}… 已提交，正在跟踪进度并将在完成后自动接收…`);
+      void trackV2Task(task, seq);
+    } catch (error) {
+      setRemoteV2Status(`提交失败：${error.message}（未写入业务项目）`, true);
+    } finally {
+      updateV2Controls();
+    }
+  });
+
+  setRemoteV2Mode('v2');
+
   function renderTabs() {
     const list = $('tab-list');
     clear(list);
@@ -2468,7 +3161,8 @@
     clear(menu);
     for (const def of TAB_DEFS) {
       const isOpen = state.tabs.open.includes(def.id);
-      const item = el('button', 'tab-menu-item', `${def.label}${isOpen ? '（已打开）' : ''}`);
+      const pendingSuffix = def.id === 'hospitals' && state.hospitalAdmin.data?.pendingCount ? ` (${state.hospitalAdmin.data.pendingCount})` : '';
+      const item = el('button', 'tab-menu-item', `${def.label}${pendingSuffix}${isOpen ? '（已打开）' : ''}`);
       item.type = 'button';
       item.setAttribute('role', 'menuitem');
       item.setAttribute('data-menu-tab', def.id);
@@ -2505,6 +3199,7 @@
     if (!state.tabs.open.includes(id)) state.tabs.open.push(id);
     state.tabs.active = id;
     if (id === 'paste') pasteBox.hidden = false;
+    if (id === 'hospitals' && state.ready) void refreshHospitalAdmin({ quiet: true });
     if (panelWidth() <= 660) {
       state.panes.leftCollapsed = state.panes.rightCollapsed = true;
       applyPaneLayout();
@@ -2823,11 +3518,13 @@
     const draft = cached || createDefaultDraft(nextText);
     state.projectKey = nextKey;
     applyDraft(draft, nextText, isFresh);
+    resetRemoteV2TrackingOnSwitch();
     recentSelect.value = (state.settings?.recent_roots || []).includes(nextText) ? nextText : '';
     renderProjectList();
     updateProjectLabels();
     updateControls();
     void loadTree({ restore: true });
+    void applyProjectRouteBinding(nextText);
     if (!silentStatus) setStatus(`已切换到项目：${nextText || '未填写路径'}；需求、来源、BOS、远端勾选与提示词目标均按项目隔离。`);
     return true;
   }
@@ -3093,7 +3790,7 @@
   }
 
   function showBatchPreview() {
-    const remoteEntries = state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName));
+    const remoteEntries = state.sources.filter(entry => entry.role !== 'attachment' && (entry.remoteSession || entry.remoteName || entry.remoteV2TaskId));
     if (!remoteEntries.length) {
       setRemoteStatus('当前项目尚未拉取远程源码；请先勾选并拉取后再查看本批原文。');
       return;
@@ -3302,6 +3999,7 @@
       setConnection('online', '已连接');
       void refreshBosStatus();
       void refreshRemoteStatus();
+      void refreshRemoteV2Routes().then(() => applyProjectRouteBinding(state.root.trim()));
       const warnings = state.settings?.warnings || [];
       if (warnings.length) setStatus(warnings.join('；'));
       else setStatus('请选择项目目录并添加来源；预览不会写入文件。');

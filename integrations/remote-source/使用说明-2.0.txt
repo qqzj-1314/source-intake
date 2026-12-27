@@ -1,0 +1,44 @@
+院内源码助手 2.0 | Windows 双模式（保留 1.2 手动 + 新增无人值守 v2）
+
+一、两种模式的关系
+1. 1.2 手动模式完全保留：界面右上角“打开 1.2 手动模式窗口”直接调用原 hospital.py，支持手动接收清单、预览、授权发布 15 分钟、结束授权（撤销），旧 院内连接.json 不会自动开启无人值守。
+2. 2.0 无人值守默认关闭。首次必须勾选“我已获院内明确授权开启无人值守只读导出”，否则配对注册、启动前台、安装/自启服务均被界面拒绝。
+3. 仅使用本机回环或受信 HTTPS 主动出站，程序不监听任何入站端口。源码内容、数据库密码、配对令牌、路由密钥均不出院内明文；云端中转只存密文与令牌哈希，且只记录任务/计数/身份审计（不接收明文文件名或清单），文件名明细只留在本院 ACL 保护目录的本地审计库（service_v2.py --state-dir <目录> local-audit 查询）。
+
+二、本机白名单策略（院内强制，默认拒绝）
+1. 策略文件为本地 JSON（界面默认 策略/策略文件路径 指向 policy.json），字段：version=1、classes（精确类名，如 web.Demo.cls）、packages（类包前缀，如 web，仅匹配 web.* 下的类，不含 web.cls 本身）、webDirs（Web 目录白名单，如 /csp/app/，不能为整站根 /）、maxFiles、maxBytes。
+2. 星号 * 只允许放在获批 Web 目录内的文件名前缀末尾（例如 /csp/app/dhcem*，非空前缀）。类名不允许目录路径，扩展名仅限 .cls/.csp/.js/.css。禁止 ..、%编码、反斜杠、冒号、点开头隐藏段、SQL/命令/数据/凭据文件。
+3. 前缀展开前校验一次，展开成具体文件后再逐项强制校验并在超 maxFiles 时拒绝整批，任何越权不读取任何文档字节。
+4. 策略指纹（SHA-256）在注册时与管理员配对包绑定，远端下发任务不能修改策略。修改本地白名单范围后需让管理员按新策略重新签发配对并重新注册，否则策略指纹不一致会拒绝执行（防策略被单方面篡改或错配）。
+
+三、首次配对注册与凭据交接（DPAPI 与访问控制）
+1. 管理员在云服务器运行 admin_v2.py 只签发令牌与策略摘要（服务端不接触 routeKey、不生成 .sib2），再在离线管理电脑运行 client_packager_v2.py（拒绝 --db、不开库）离线封装 routeKey 与令牌成 .sib2；严禁拷贝/同步云端活库到离线电脑签发。线下交付 .sib2 配对包和解锁口令（口令走独立渠道）。
+2. 填写 Atelier Web 地址、命名空间、账号、密码（建议院内只读最小权限账号；自签名证书沿用 1.2 指纹核对流程）。程序在消耗一次性令牌前会先核对医院/院区/环境/命名空间与配对包严格一致（同 namespace 不同环境直接拒绝）、验证 Atelier 密码、配对路由命名空间与中转 HTTPS 可达性；预检失败不会浪费一次性配对令牌。
+3. 注册响应返回后还会再核对 routeId、医院/院区/环境/命名空间与策略指纹一致才落盘凭据。点击“配对注册（保存本机用户凭据）”生成当前 Windows 用户域 DPAPI 加密的 user-credential.bin，用于免安装“前台无人值守”。不要把此文件拷给别的电脑或用户。
+4. 如需 Windows 服务（NT AUTHORITY\LocalService 最小权限身份运行，不是 LocalSystem；需以管理员身份运行界面）：Windows 服务安装仅支持自包含冻结 EXE 包（内置 Python 与 cryptography 依赖，`hospital_v2.exe --service` 直通 SCM 服务分发）。脚本/Python 源码模式不支持直接安装服务，请使用界面“前台无人值守（免安装）”或 `python service_v2.py --state-dir <目录> run-console` 调试宿主（两者均保留）。冻结 EXE 下先完成本机注册，再“交接凭据给 Windows 服务（机器 DPAPI+ACL）”：若状态目录已处于保护态，交接不会改写父目录 DACL，新凭据文件直接继承受保护父权限。服务程序放在受保护的 Program Files 专用目录（仅管理员/SYSTEM 可写，LocalService 只读执行，逐文件哈希校验）。程序/状态目录在解析前逐段排除链接与 junction、拒绝通用用户目录且不得互相嵌套；只对受管服务文件设置 ACL，绝不对无关文件递归改权限。运行期生成的 agent-status.json（原子替换）与 SQLite/WAL 文件自然继承父目录权限即可通过校验，不要求子文件单独 D:P；但状态子文件若含任何无关主体的读或写权限会拒绝启动/启用。权限按标准 SDDL 权限位解析（FR/FX 不误判为可写）。卸载服务自动清服务凭据。
+5. 边界说明：本机管理员/SYSTEM 在理论上可读取本机机器域 DPAPI 凭据，因此院内电脑本身须为可信终端；服务凭据与策略指纹只保存在院内，卸载服务会自动删除 service-credential.bin。绝不把凭据上传到云端。服务端在撤销请求人或停用/撤销设备、路由时会立即清理对应未完成任务与待取结果密文，重新启用也不会重跑旧任务。
+6. 建议前台免安装模式与 Windows 服务模式不要同时长期运行同一设备（云端租约仍保证任务不被覆盖，但同时运行会互相争抢领取）。卸载服务或“停用(禁自启)”可随时停止。
+
+四、服务入口与手动运行
+1. 前台免安装（无需管理员）：勾选授权 -> 点“启动前台无人值守（免安装）”；关闭窗口或点“停止前台”即停止领取新任务。
+2. Windows 服务（仅自包含冻结 EXE 包，需管理员权限运行界面）：交接服务凭据后 -> “安装并自启服务”（默认开机自启 SERVICE_AUTO_START），可“启动服务 / 停止服务（界面返回最新状态） / 停用(禁自启) / 启用自启 / 卸载并清除服务凭据 / 刷新服务状态”。脚本源码包请用上面的前台无人值守或 run-console。服务名固定 SourceIntakeHospitalV2，账户固定 NT AUTHORITY\LocalService，卸载只操作该专用服务。
+3. 命令行等价入口（在程序目录）：
+   python service_v2.py --state-dir "C:\ProgramData\SourceIntake\HospitalServiceV2" status
+   python service_v2.py --state-dir "C:\ProgramData\SourceIntake\HospitalServiceV2" install   # 仅自包含冻结 EXE 包（脚本源码请用 run-console 或界面前台）
+   python service_v2.py --state-dir "C:\ProgramData\SourceIntake\HospitalServiceV2" stop
+   python service_v2.py --state-dir "C:\ProgramData\SourceIntake\HospitalServiceV2" disable
+   python service_v2.py --state-dir "C:\ProgramData\SourceIntake\HospitalServiceV2" uninstall
+   python service_v2.py --state-dir "<目录>" run-console   # 控制台直接跑服务宿主，用于排障
+
+五、源码导入助手（接收端/插件）侧
+1. 将管理员签发的路由配置文件（每路由一个 JSON，含 baseUrl、routeId、requesterToken、routeKey）放到本机 %USERPROFILE%\.source-intake\remote-v2\routes\ 目录下（文件名建议 <routeId>.json）。
+2. 密钥与令牌只由插件服务端进程从该目录读取，面板页面只拿到路由名称、医院/院区/环境/命名空间、在线状态、设备列表、任务进度与校验后的暂存文件路径。
+3. 面板“拉取代码”页顶部可在“2.0 无人值守”与“1.2 手动接收”之间切换。2.0 选择路由和目标设备、填写每行源码名称后点“一键提交并自动接收”：自动展示排队/院内执行/离线限时排队进度，完成后自动下载核验（AES-256-GCM AAD 绑定 routeId/deviceId/taskId、密文与明文 SHA-256、大小、文件类型），向云端发送确认清理密文，并把暂存文件加入现有待导入来源清单（保留手工来源，冲突保护、预览、原件备份照旧）。
+4. 自动接收只写入系统临时隔离目录，绝不写入业务项目；只有你随后点击预览并确认导入，文件才会进入业务项目。面板实行单批次隔离（含 1.2 与 2.0 双向检查）：已有未导入远程批次时新提交会被阻止且不会叠加，旧批已导入后新批自动替换旧远程行而保留手工来源；清屏或切换项目后旧异步结果不会串到新来源清单。“停止跟踪”只停本机轮询并明确提示未撤销云端任务。超时/离线/停用/撤销/越权/密文篡改或清单外文件结果均有明确可恢复错误提示。
+
+六、常见排查
+- 401/403 鉴权失败：请求端凭据被撤销或路由已停用；到云端管理 CLI 检查状态或重新签发。
+- DEVICE_DISABLED：目标设备在云端被停用；联系管理员 enable-device。
+- POLICY_MISMATCH：本机 policy.json 指纹与注册时不一致；恢复获批策略文件或重新配对。
+- 证书相关错误：请核对 HTTPS 地址、系统时间与已绑定证书指纹，切勿全局关闭 TLS 校验。
+- 回退：停用并卸载 v2 服务（或删除本机 user-credential.bin），删除插件 ~/.source-intake/remote-v2/routes/ 下配置即恢复纯 1.2 手动流程。

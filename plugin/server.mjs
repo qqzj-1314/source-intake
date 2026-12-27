@@ -18,6 +18,8 @@ import { createOrcaTargets } from './orca-targets.mjs';
 import { bosQuerySchema, createBosClient, normalizeBosRequirement } from './bos-client.mjs';
 import { buildBosRawRecordSnapshot, collectBosMaterials, safeExtension } from './bos-materials.mjs';
 import { createRemoteReader } from './remote-reader.mjs';
+import { createRemoteV2Client } from './remote-v2-client.mjs';
+import { createRemoteV2Admin } from './remote-v2-admin.mjs';
 import { listProjectDirectory, readProjectFile, readPreviewTarget } from './file-browser.mjs';
 
 export const PANEL_URI = 'ui://source-intake/panel/v1';
@@ -62,11 +64,13 @@ function sanitizePaths(value) {
 }
 
 export async function createServer({
-  python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos, bosMaterials, remote,
+  python, engine, settingsDir, native, previewTtlMs, now, randomId, serverName = 'source_intake', bos, bosMaterials, remote, remoteV2, remoteV2Admin,
   orcaLauncher = async input => (await import('./orca-launch.mjs')).launchOrca(input),
 } = {}) {
   const orca = createOrcaTargets(orcaLauncher);
   const remoteReader = createRemoteReader({ ...(remote || {}), ...(now ? { now } : {}) });
+  const remoteV2Client = createRemoteV2Client({ ...(remoteV2 || {}), ...(now ? { now } : {}) });
+  const remoteV2AdminClient = createRemoteV2Admin({ ...(remoteV2?.configDir ? { configDir: remoteV2.configDir } : {}), ...(remoteV2Admin || {}) });
   const bosClient = bos || createBosClient();
   const bosMaterialOptions = { ...(bosMaterials || {}) };
   const pythonPath = python || await detectPython();
@@ -263,12 +267,13 @@ export async function createServer({
   const close = server.close.bind(server);
   server.close = async () => {
     await close();
-    await Promise.all([cleanupScreenshots(), cleanupBosMaterials(), remoteReader.close(), bosClient.close()]);
+    await Promise.all([cleanupScreenshots(), cleanupBosMaterials(), remoteReader.close(), remoteV2Client.close(), remoteV2AdminClient.close(), bosClient.close()]);
   };
   server.server.onclose = () => {
     void cleanupScreenshots();
     void cleanupBosMaterials();
     void remoteReader.close();
+    void remoteV2Client.close();
     void bosClient.close();
   };
 
@@ -506,6 +511,143 @@ export async function createServer({
     _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
   }, async ({ project, namespace, patterns }, extra) => {
     try { return result(await remoteReader.sendRequest({ project, namespace, patterns }, { signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_status', {
+    title: '读取 v2 无人值守路由与在线状态',
+    description: '读取本机 ~/.source-intake/remote-v2/routes/ 下配置的路由（或指定 routeId），查询医院/院区/环境/命名空间与设备在线状态。密钥与令牌仅留在服务端，绝不返回前端。App-only。',
+    inputSchema: z.object({ routeId: z.string().regex(/^[0-9a-f]{16}$/).optional() }).strict(),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ routeId }, extra) => {
+    try { return result(await remoteV2Client.status({ routeId, signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_submit', {
+    title: '一键提交 v2 无人值守源码任务',
+    description: '使用指定路由独立令牌与端到端密钥加密文件清单，绑定目标路由、设备和任务 ID 提交到 v2 中转队列。只提交名称，不含源码、命令或密钥。App-only。',
+    inputSchema: z.object({
+      routeId: z.string().regex(/^[0-9a-f]{16}$/),
+      deviceId: z.string().regex(/^[0-9a-f]{32}$/),
+      patterns: z.array(z.string().min(1).max(500)).min(1).max(500),
+      timeoutSeconds: z.number().int().min(60).max(1800).optional(),
+      projectRoot: z.string().max(4096).optional(),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ routeId, deviceId, patterns, timeoutSeconds, projectRoot }, extra) => {
+    try { return result(await remoteV2Client.submitTask({ routeId, deviceId, patterns, timeoutSeconds, projectRoot, signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_wait', {
+    title: '跟踪并自动接收校验 v2 任务结果',
+    description: '在限定时间窗口内跟踪指定 taskId 进度；完成后自动下载密文并核验 AES-256-GCM AAD、任务/目标/来源绑定、大小和 SHA-256，写入隔离临时目录后向云端确认清理，返回可预览的暂存路径供加入待导入清单。不写入业务项目。App-only。',
+    inputSchema: z.object({
+      routeId: z.string().regex(/^[0-9a-f]{16}$/),
+      taskId: z.string().regex(/^[0-9a-f]{32}$/),
+      waitSeconds: z.number().int().min(1).max(60).default(20),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ routeId, taskId, waitSeconds }, extra) => {
+    try {
+      const value = await remoteV2Client.waitTask({ routeId, taskId, waitMs: waitSeconds * 1000, signal: extra?.signal });
+      if (!value.items?.length) return result(value);
+      const items = [];
+      for (const item of value.items) {
+        const stageId = await registerStagedFile(item.path);
+        items.push({ ...item, ...(stageId ? { stage_id: stageId } : {}) });
+      }
+      return result({ ...value, items });
+    } catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_admin_overview', {
+    title: '医院管理：待审申请、站点与设备总览',
+    description: '读取云端待审核申请数量、申请核验信息、历史决定与路由/设备在线状态。仅面板可见；管理令牌与密钥绝不返回前端。App-only。',
+    inputSchema: z.object({}).strict(),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async (_input, extra) => {
+    try { return result(await remoteV2AdminClient.overview({ signal: extra?.signal })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_admin_approve', {
+    title: '医院管理：现场核验后通过并自动配对',
+    description: '校验核验码与现场核对确认后审批申请；插件后台生成/复用路由密钥并加密密封给目标设备公钥，自动写入本机受保护路由配置并刷新拉取列表，可同时绑定项目目录。管理令牌、私钥与 routeKey 不返回前端。App-only。',
+    inputSchema: z.object({
+      appId: z.string().regex(/^[0-9a-f]{24}$/),
+      verificationCode: z.string().min(4).max(32),
+      confirmedOnSite: z.literal(true),
+      routeId: z.string().regex(/^[0-9a-f]{16}$/).or(z.literal('')).optional(),
+      standardName: z.string().max(100).optional(),
+      reason: z.string().max(300).optional(),
+      replaceDeviceId: z.string().regex(/^[0-9a-f]{32}$/).or(z.literal('')).optional(),
+      projectRoot: z.string().max(4096).optional(),
+      reissue: z.boolean().optional(),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async (args) => {
+    try { return result(await remoteV2AdminClient.approveAndProvision(args)); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_admin_reject', {
+    title: '医院管理：拒绝接入申请',
+    description: '拒绝待审核申请并记录原因（必填）；被拒绝申请永不发放任何凭据。仅面板可见。App-only。',
+    inputSchema: z.object({
+      appId: z.string().regex(/^[0-9a-f]{24}$/),
+      reason: z.string().trim().min(1).max(300),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async (args) => {
+    try { return result(await remoteV2AdminClient.reject(args)); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_admin_set_status', {
+    title: '医院管理：停用/启用/撤销设备或路由',
+    description: '对指定路由或院内设备执行停用、恢复启用或永久撤销；撤销/停用立即清理云端未完成任务与待取结果密文。仅面板可见。App-only。',
+    inputSchema: z.object({
+      kind: z.enum(['device', 'route']),
+      id: z.string().min(16).max(32),
+      action: z.enum(['disable', 'enable', 'revoke']),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async (args) => {
+    try { return result(await remoteV2AdminClient.setStatus(args)); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_bind_project', {
+    title: '医院管理/拉取代码：关联本地项目目录与路由',
+    description: '手工将本地项目目录绑定到指定路由（routeId 为空则解除绑定），切换项目时自动选取并阻止跨院错路由提交。仅面板可见。App-only。',
+    inputSchema: z.object({
+      root: z.string().min(1).max(4096),
+      routeId: z.string().regex(/^[0-9a-f]{16}$/).or(z.literal('')),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ root, routeId }) => {
+    try { return result(await remoteV2AdminClient.bindProject({ root, routeId })); }
+    catch (error) { return toolError(error); }
+  });
+
+  server.registerTool('panel_remote_v2_get_binding', {
+    title: '拉取代码：查询项目目录绑定的路由',
+    description: '查询本地项目目录绑定的 v2 路由（只返回 routeId，不含密钥或令牌）。仅面板可见。App-only。',
+    inputSchema: z.object({ root: z.string().min(1).max(4096) }).strict(),
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL_URI, visibility: ['app'] } },
+  }, async ({ root }) => {
+    try { return result(await remoteV2AdminClient.getBinding({ root })); }
     catch (error) { return toolError(error); }
   });
 

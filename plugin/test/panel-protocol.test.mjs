@@ -9,6 +9,9 @@ const APP_ONLY = ['panel_state', 'panel_choose_directory', 'panel_choose_files',
   'panel_preview', 'panel_import', 'panel_save_settings', 'panel_save_prompts', 'panel_screenshot', 'panel_list_requirements',
   'panel_add_image', 'panel_image_preview', 'panel_bos_status', 'panel_bos_query', 'panel_bos_collect', 'panel_send_orca',
   'panel_remote_status', 'panel_remote_manifest', 'panel_remote_fetch', 'panel_remote_request',
+  'panel_remote_v2_status', 'panel_remote_v2_submit', 'panel_remote_v2_wait',
+  'panel_remote_v2_admin_overview', 'panel_remote_v2_admin_approve', 'panel_remote_v2_admin_reject',
+  'panel_remote_v2_admin_set_status', 'panel_remote_v2_bind_project', 'panel_remote_v2_get_binding',
   'panel_fs_list', 'panel_fs_read'];
 
 test('real MCP initialize/tools/resources expose the panel resource and app-only tools', async t => {
@@ -57,7 +60,9 @@ test('real MCP initialize/tools/resources expose the panel resource and app-only
     'remote-box', 'remote-config-hint', 'remote-refresh', 'remote-pull', 'remote-selected-count', 'remote-status',
     'remote-meta', 'remote-controls', 'remote-search', 'remote-match-input', 'remote-match', 'remote-select-filtered',
     'remote-clear-selection', 'remote-files', 'remote-request-box', 'remote-req-project', 'remote-req-namespace',
-    'remote-req-patterns', 'remote-req-send', 'remote-req-status']) {
+    'remote-req-patterns', 'remote-req-send', 'remote-req-status', 'remote-mode-v2', 'remote-mode-manual',
+    'remote-manual-pane', 'remote-v2-pane', 'remote-v2-route', 'remote-v2-device', 'remote-v2-patterns',
+    'remote-v2-submit', 'remote-v2-status']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   assert.match(html, /默认跳过/);

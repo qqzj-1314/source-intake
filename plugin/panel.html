@@ -138,6 +138,8 @@
     .paste-box textarea{min-height:180px}
     .paste-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
     #remote-box{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;margin-top:0;padding:10px;background:var(--surface)}
+    #remote-manual-pane,#remote-v2-pane{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+    #remote-v2-files{flex:1 0 80px;min-height:80px;overflow-y:auto;margin-top:6px}
     .remote-top{flex:0 1 auto;display:grid;grid-auto-rows:max-content;gap:6px;min-height:0;overflow-y:auto;overscroll-behavior:contain}
     .remote-top .field-help{display:none}
     .remote-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -354,6 +356,40 @@
 
           <section id="tab-panel-remote" class="tab-panel" data-panel-tab="remote" role="tabpanel" aria-label="拉取代码" hidden>
             <section id="remote-box" aria-label="远程拉取">
+              <div class="toolbar" style="margin-top:0">
+                <span class="badge">源码拉取</span>
+                <button id="remote-mode-v2" class="btn small primary" type="button">2.0 无人值守</button>
+                <button id="remote-mode-manual" class="btn small" type="button">1.2 手动接收</button>
+                <span class="hint">双模式并存 · 密钥只在本机服务端 · 导入前不落业务项目</span>
+              </div>
+              <div id="remote-v2-pane">
+                <div class="remote-top">
+                  <p id="remote-v2-hint" class="hint">正在读取本机 v2 路由配置…</p>
+                  <div class="grid two">
+                    <label class="field" for="remote-v2-route"><span class="field-label">选择路由（医院 / 院区 / 环境 / 命名空间）</span><select id="remote-v2-route"></select></label>
+                    <label class="field" for="remote-v2-device"><span class="field-label">目标院内设备</span><select id="remote-v2-device"></select></label>
+                  </div>
+                  <div class="remote-actions">
+                    <button id="remote-v2-refresh-routes" class="btn small" type="button">刷新路由与在线状态</button>
+                    <button id="remote-v2-bind-project" class="btn small" type="button">绑定当前项目到此路由</button>
+                    <span id="remote-v2-online" class="hint">在线状态未知</span>
+                  </div>
+                  <p id="remote-v2-binding-hint" class="hint"></p>
+                  <div id="remote-v2-route-info" class="summary" hidden></div>
+                  <label class="field" for="remote-v2-patterns" style="margin-top:6px"><span class="field-label">源码清单（每行一个精确类、白名单内类包类名、Web 文件或目录内前缀*）</span><textarea id="remote-v2-patterns" rows="4" maxlength="60000" spellcheck="false" placeholder="web.Demo.cls&#10;imedical/web/csp/dhcem*"></textarea></label>
+                  <div class="remote-actions">
+                    <label class="field" for="remote-v2-timeout" style="max-width:190px"><span class="field-label">有效期（秒 60-1800）</span><input id="remote-v2-timeout" type="number" min="60" max="1800" value="900"></label>
+                    <button id="remote-v2-submit" class="btn small primary" type="button">一键提交并自动接收</button>
+                    <button id="remote-v2-stop-wait" class="btn small" type="button" disabled>停止跟踪</button>
+                    <button id="remote-v2-apply" class="btn small" type="button" disabled>应用已收结果</button>
+                    <button id="remote-v2-view-batch" class="btn small" type="button">查看已收源码</button>
+                  </div>
+                  <p id="remote-v2-status" class="status-line" role="status" aria-live="polite"></p>
+                  <div id="remote-v2-progress" class="summary" hidden></div>
+                </div>
+                <div id="remote-v2-files" class="sources" aria-label="v2 已接收源码列表"></div>
+              </div>
+              <div id="remote-manual-pane">
               <div class="remote-top">
                 <div class="toolbar" style="margin-top:0"><span class="badge">远程拉取</span><span id="remote-config-hint" class="hint">正在读取本机远程拉取配置…</span></div>
                 <div class="remote-actions">
@@ -393,6 +429,7 @@
                   </div>
                   <p id="remote-req-status" class="status-line" role="status" aria-live="polite"></p>
                 </details>
+              </div>
               </div>
             </section>
           </section>
@@ -500,6 +537,33 @@
               </div>
               <p id="preview-summary" class="summary" role="status">尚未预览。</p>
               <div id="result" class="result" hidden></div>
+            </section>
+          </section>
+
+          <section id="tab-panel-hospitals" class="tab-panel" data-panel-tab="hospitals" role="tabpanel" aria-label="医院管理" hidden>
+            <section class="card" aria-label="医院管理总览">
+              <div class="card-head">
+                <h2>医院管理 <span id="hospital-admin-pending-count" class="badge">待审 0 项</span></h2>
+                <div class="toolbar">
+                  <button id="hospital-admin-refresh" class="btn small" type="button">刷新申请与在线状态</button>
+                  <button id="hospital-admin-open-remote" class="btn small" type="button">前往拉取代码</button>
+                </div>
+              </div>
+              <p class="hint">插件与 Web 共用本页面；管理令牌只保存在本机插件后台配置（admin.json），绝不进入前端页面或院内包。审批前请与院方现场核对核验码。</p>
+              <p id="hospital-admin-hint" class="hint">正在读取管理配置与申请…</p>
+              <p id="hospital-admin-status" class="status-line" role="status" aria-live="polite"></p>
+            </section>
+            <section class="card" aria-label="待审核接入申请">
+              <div class="card-head"><h2>待审核接入申请</h2><span class="hint">现场核对核验码后通过，后台自动密封发放并写入本机路由</span></div>
+              <div id="hospital-admin-apps" class="sources"></div>
+            </section>
+            <section class="card" aria-label="审核历史与恢复">
+              <div class="card-head"><h2>审核历史与恢复</h2><span class="hint">标准名保留原申请；可重复审批恢复中断（不会覆盖其他站点密钥）</span></div>
+              <div id="hospital-admin-history" class="sources"></div>
+            </section>
+            <section class="card" aria-label="路由与院内设备管理">
+              <div class="card-head"><h2>路由与院内设备管理</h2><span class="hint">在线状态、停用/撤销、项目目录绑定</span></div>
+              <div id="hospital-admin-routes" class="sources"></div>
             </section>
           </section>
 

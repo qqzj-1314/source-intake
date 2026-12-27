@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "0.8.0",
+  "version": "2.1.0",
   "build_tool": {
     "name": "esbuild",
     "version": "0.28.2"
@@ -21,8 +21,8 @@
     "plugin/bos-materials.mjs": "0942f5e7e3b59ba17440fea5d17b60ce0e2600153bb1561e4b5299f9ceb308b7",
     "plugin/contracts.mjs": "62a1a64975b83615f09f62389dd07c0df8c0d0250da042ca4f2347e843e5d202",
     "plugin/engine.mjs": "3d60216ec17e327fc14825ef3db17dfb48c3f1821398d64b70ff2d4aabb9cd15",
-    "plugin/package-lock.json": "435e4ee1ea18d448f37cf5d9044933d54cd0aa72bd9fa1b9848982e8ad3d1c3d",
-    "plugin/package.json": "164e4246729518703e5c664efebd7443c31a80c03d8b21e72065f507a692bf4b",
+    "plugin/package-lock.json": "0fac50b11417c478d6fcb44893312ff6c97a9c7cd47301f8d75ad62c70e2eea7",
+    "plugin/package.json": "6b982baef26ee22f8d379724a3c07f1727e86c74f6337a6adce7bb9b4febe575",
     "plugin/preview-cache.mjs": "c833b57181cc05e43f82f0bc4fd0d688c15ea81de4419921938e800408829d4c",
     "plugin/universal-server.mjs": "dcb8ecb95f27f19f995ccd78c6e53eaaf108a8d85314c77129aeda33cb2f9b7b",
     "scripts/doctor.mjs": "83a29db344060de236aaa59acaa8f0e99300fdf27debf878aee88c891fdfce9c"

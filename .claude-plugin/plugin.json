@@ -1,6 +1,6 @@
 {
   "name": "source-intake",
-  "version": "0.8.0",
+  "version": "2.1.0",
   "description": "Import source files and requirement materials with previews, original snapshots, supplemental instructions and optional read-only BOS lookup.",
   "skills": [
     "./skill/"

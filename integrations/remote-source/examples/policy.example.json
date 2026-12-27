@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "classes": [
+    "Demo.Sample.cls",
+    "web.IntakeView.cls"
+  ],
+  "packages": [
+    "web"
+  ],
+  "webDirs": [
+    "/csp/health/imedical/",
+    "imedical/web/csp/"
+  ],
+  "maxFiles": 300,
+  "maxBytes": 16777216
+}
