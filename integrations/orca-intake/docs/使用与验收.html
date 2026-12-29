@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>我的需求 · P2C 试用指南</title>
+<style>
+:root{color-scheme:light dark;--ink:#142637;--muted:#586778;--accent:#1059b1;--line:#dce3ec;--light:#f5f8fc;--ok:#206344;--page:#fff;--tag:#e4f4eb;--warn:#91450e}*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif}main{max-width:940px;margin:auto;padding:32px clamp(18px,5vw,60px) 70px}header,nav,.line{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;font-size:14px;color:var(--muted)}.brand{font-weight:700;display:flex;align-items:center;gap:9px;color:var(--ink);font-size:18px}.brand svg{color:var(--accent)}.tag{font-weight:600;background:var(--tag);color:var(--ok);border-radius:6px;padding:3px 10px;font-size:13px}nav{font-size:14px;margin:18px 0 30px}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:4px}h1,h2,h3{line-height:1.4;letter-spacing:-.02em}h1{font-size:clamp(28px,5vw,38px);margin:32px 0 12px}h2{font-size:23px;margin:40px 0 16px;border-top:1px solid var(--line);padding-top:24px}h3{font-size:17px;margin:0 0 6px}p{margin:8px 0 14px}p.intro{font-size:17px;color:var(--muted)}.box{padding:16px 20px;background:var(--light);border-radius:9px;margin-top:16px}.box p:last-child{margin-bottom:0}.warn{color:var(--warn)}.flow{padding:0;list-style:none;counter-reset:step}.flow li{position:relative;counter-increment:step;padding:0 0 14px 46px;min-height:60px}.flow li:before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;color:var(--accent);background:var(--light);width:30px;height:30px;border-radius:50%;font-weight:700}.flow p{margin:2px 0 8px;color:var(--muted)}details{border-bottom:1px solid var(--line)}summary{font-weight:600;cursor:pointer;padding:14px 0}details p{margin:0 0 16px;color:var(--muted)}summary:hover,summary:focus-visible{color:var(--accent)}code{display:inline-block;max-width:100%;background:var(--light);padding:2px 5px;border-radius:5px;font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}ul{padding-left:21px}footer{margin-top:38px;font-size:13px;color:var(--muted)}b{font-weight:650}
+@media(prefers-color-scheme:dark){:root{--ink:#f0f4fa;--muted:#b8c3d1;--accent:#94bdff;--line:#344255;--light:#1d2b3c;--page:#141e2a;--ok:#a6dfbe;--tag:#1b382a;--warn:#ffc593}}
+@media print{body{font-size:11pt}main{padding:0}header{font-size:10pt}nav{display:none}h2,h3,summary{break-after:avoid}details,.flow li{break-inside:avoid}details>*{display:block!important}}
+</style></head>
+<body><main>
+<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.2.3 · P2C 离线预演</span></header>
+<nav aria-label="指南目录"><a href="#start">第一次打开</a><a href="#local">本机补入</a><a href="#scope">核对范围</a><a href="#help">遇到问题</a><a href="#install">安装与停用</a></nav>
+<h1 id="start">从一条需求打开工作副本</h1>
+<p class="intro">在 Orca 右侧选择「我的需求」，点击「打开我的需求」。也可以从命令面板运行同名命令。已建档的单据会出现在「最近处理」。</p>
+<div class="box"><h3>先看一条已经导入的需求</h3>
+<p>选中档案后，点<b>打开入口</b>查看工作副本，点<b>打开需求说明</b>阅读建档时的需求。展开「查看文件」，可以只读查看原版、核对编码与摘要，或比较本地修改。展开「批次来源与文件清单」可查每批记录。</p>
+<p class="warn">这版已验证真实 BOS 和本地文件。医院尚未配对，远程取码只做过隔离演练。打开副本后如果仍有待核对引用，请先看清单。</p></div>
+<h2 id="local">没有配对设备时，使用本地源码</h2>
+<ol class="flow">
+<li><h3>查单</h3><p>「BOS 需求」默认按设置里的接受人查近 30 天，含开始与结束当天。输入完整数字单号可不限日期直查。输入标题后点查询。第一次连接先在设置里填写接受人并选择凭据来源。</p></li>
+<li><h3>核对归属</h3><p>核实医院名称。发起组只是线索，确认今后也适用时再勾选「记住此发起组的归属」。若当前只需保存需求，可先确认建档。需要归档附件的单据，请先选好附件并确认建档。</p></li>
+<li><h3>本地补入</h3><p>点「本地补入」选获准使用的普通文件。可跨目录追加，取消本次选择会保留清单。相同内容会去重，同位置不同内容时请移除错误版本。多文件可选择导入后打开的入口。</p></li>
+<li><h3>建档并导入</h3><p>未建档时点「建档并导入」，已有档案点「导入本地文件」。成功后 Orca 会打开对应目录里的工作副本。只修改工作副本，保留原选文件和原版快照。</p></li>
+</ol>
+<h2 id="scope">先区分配置问题和开发问题</h2>
+<p>打开「核对需求」，检查业务目标、不能改变的行为、版本、院区和已有配置依据。按每条需求选择处理方式，补上验收方法，再预览结论、保存核对。配置能解决的部分保留操作和回退办法。需要协同时，写清责任人和依赖。</p>
+<p>已确认要开发的部分才会显示源码定位。选择获准的入口样本或菜单，核对同名菜单参数、入口和依赖，再确认清单。没有索引时只确认已知入口。动态路径、模板和反向调用需要人工确认。</p>
+<details><summary>医院配对后，怎样验收设备只读取码</summary>
+<p>先用现有 2.1 工具完成授权和配对。核对医院、院区、版本、环境、命名空间、设备尾号及工作目录。请使用明确授权的相对路径，例如 <code>csp/med/DemoQueue.js</code>。核实后选择设备，在清单旁一次开始建档与取码。若无法确定身份或清单，停在本地补入。</p>
+<p>对照设备上的原件核验入口、摘要和字节数，检查实际打开的工作副本。只取已确认的文件。补取需要再确认，原批与后续批分别留存。此项须单独实测，模拟通过不代表现场通过。</p></details>
+<h2 id="help">遇到问题</h2>
+<details open><summary>BOS 需求数量和预期不同</summary>
+<p>先核对接受人和「创建时间」范围。数字单号不受日期限制。长列表可以加载更多，打开详情后才读取原文和附件信息。查询失败时可重试，标有「上次」的是相同条件的旧结果。真正的空结果会明确显示 0 条。</p></details>
+<details><summary>没有 BOS 凭据，或者想先离线试用</summary>
+<p>可以用「本地练习」或手工建档。已有 Windows 用户级 BOS 环境变量时，设置中勾选读取该环境，不用粘贴密钥。也可在系统密钥库可用时成对录入。切换账号或凭据会切换档案范围，请保留原资料。</p></details>
+<details><summary>提示同名冲突、未知编码或有本地修改</summary>
+<p>核对每个文件的来源、摘要和行号，保留正确的来源。未知编码只能核对原始字节。不要直接覆盖或删除已有编辑。需要撤回时，在对应批次展开「撤回本批导入」并确认。后续有修改时会停止，原件和记录保留。</p></details>
+<details><summary>关闭了 Orca，或连接中断</summary>
+<p>回到「最近处理」选原单。提交结果不明用「只查原任务」。有导入记录但还没打开时用「继续打开入口」。提示待核实时先核对原批，避免另开重复任务。没有可验证回执时，需要人工比对工作区和原件。</p></details>
+<details><summary>本机资料在哪里</summary>
+<p>工作副本保存在设置中的工作目录，默认是用户文档下的 Orca需求。档案页显示实际路径。批次原件和清单位于工作区内的 <code>.source-intake/batches</code>。插件另用 <code>%LOCALAPPDATA%\SourceIntakeOrca</code> 保存索引、准备记录、原始字节与练习数据。保留这两处资料，不要连同插件分发。</p></details>
+<h2 id="install">安装与停用</h2>
+<p>当前机器若已经能打开「我的需求」，无需再次安装。插件版本 0.2.3，已在 Windows 原版 Orca 1.4.324 上开发验证。需要本机 Python 3.10+ 标准安装及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
+<p>在其他获准的机器上，先解压整包。在本指南所在目录打开 PowerShell，运行 <code>orca plugin install ".\我的需求" --json</code>。核对插件来源、版本和权限，按当前 Orca 提示完成审批。插件运行于本机受信任的 Worker，可读写工作区和使用自身存储、密钥库。不要把自己的配置、密钥或医院文件发给别人。</p>
+<p>需要暂停时，在 Orca 插件管理中停用「我的需求」。工作目录与本机档案须另行保留。重新启用后先核对账号、位置和原批，再继续。</p>
+<footer>我的需求 · P2C 离线预演 · 2026 年 12 月 29 日<br>本版到取码、导入和恢复为止。不会自动发送 Bot 消息、调用模型、提交代码或写回医院业务系统。</footer>
+</main></body></html>

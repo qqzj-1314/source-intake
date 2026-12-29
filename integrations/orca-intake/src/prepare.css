@@ -1,0 +1,60 @@
+.inbox .pr, .inbox .pr-remote { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.inbox .pr .ib-line, .inbox .pr-remote .ib-line { gap: 4px 9px; justify-content: flex-start; }
+.inbox .pr-remote { margin-top: 10px; }
+.inbox .pr-remote .ib-field { margin: 7px 0; }
+.inbox .pr-remote .ib-line > .link { margin-left: auto; }
+.inbox .pr-remote .pr-actions, .inbox .pr-local .pr-actions { margin-top: 8px; justify-content: space-between; }
+.inbox .pr-actions .pr-main { margin-left: auto; }
+.inbox .pr-actions > .ib-hint { flex: 1 1 140px; }
+.inbox .pr button, .inbox .pr-remote button { white-space: normal; }
+.inbox .pr button:disabled, .inbox .pr-remote button:disabled { cursor: not-allowed; }
+.inbox .pr-top > .link { padding-inline: 0 7px; }
+.inbox .pr-top .quiet { margin-left: auto; }
+.inbox .pr .ib-fold { margin-block: 9px; padding-top: 9px; }
+.inbox .pr .ib-fold > summary { color: var(--hint); margin-bottom: 0; }
+.inbox .pr .ib-fold[open] > summary { margin-bottom: 6px; color: var(--ink); }
+.inbox .pr .ib-fold > button { margin-top: 7px; }
+.inbox .pr .ib-checkbox { margin: 5px 0; }
+.inbox .pr .ib-field { margin: 7px 0; }
+.inbox .pr-local { margin: 5px 0 14px; }
+.inbox .pr-files { margin: 10px 0; max-height: min(44vh, 460px); overflow-y: auto; overscroll-behavior: contain; }
+.inbox .pr-file { padding: 8px 5px; }
+.inbox .pr-file + .pr-file { border-top: 1px solid var(--border); }
+.inbox .pr-file .ib-line > code { flex: 1; min-width: 0; }
+.inbox .pr-file details { color: var(--hint); margin: 2px 0 5px; font-size: 12px; }
+.inbox .pr-file details > summary { cursor: pointer; }
+.inbox .pr-file details > .ib-hint { margin-top: 5px; }
+.inbox .pr-file .link, .inbox .pr-file .quiet, .inbox .pr-reader .link, .inbox .pr-reader .quiet {
+  font-size: 12px; min-height: 26px; padding: 3px 4px;
+}
+.inbox .pr-mark { flex: none; color: var(--hint); font-size: 12px; }
+.inbox .pr-written { color: var(--positive); }
+.inbox .pr-conflict, .inbox .pr-unknown { color: var(--risk); }
+.inbox .pr-reader:not(:empty) { margin-block: 9px; }
+.inbox .pr-reader .ib-line > .quiet { margin-left: auto; }
+.inbox .pr-code { margin-block: 7px; background: var(--light); }
+.inbox .pr-code-line { display: grid; grid-template-columns: 6.5ch 1fr; padding-right: 8px; }
+.inbox .pr-code-line .n { user-select: none; color: var(--hint); padding-right: 1.5ch; text-align: right;
+  background: var(--light); position: sticky; left: 0; }
+.inbox .pr-current, .inbox .pr-current .n { background: var(--highlight); }
+.inbox .pr-current .n { color: var(--brand); box-shadow: inset 2px 0 var(--brand); }
+.inbox .pr-nav { margin-top: 7px; }
+.inbox .pr-nav .ib-input { flex: 0 1 90px; min-width: 80px; min-height: 27px; padding: 3px 6px; }
+.inbox .pr-attention { margin-block: 7px; border-left: 2px solid var(--risk); padding-left: 8px; }
+.inbox .pr-alerts:not(:empty), .inbox .pr-message { margin-bottom: 6px; }
+.inbox .pr-entry { display: block; color: var(--ink); overflow-wrap: anywhere; margin-block: 6px; }
+.inbox .pr .pr-issues > summary { color: var(--risk); }
+.inbox .pr .pr-issues { border: 0; padding-top: 0; margin-block: 6px; }
+.inbox .pr-batch { border-top: 1px solid var(--border); margin-block: 8px; padding-top: 10px; }
+.inbox .pr-batch > .ib-line:first-child { justify-content: space-between; margin-bottom: 5px; }
+.inbox .pr-batch .pr-actions { margin-block: 8px; }
+.inbox .pr-batches .ib-fold .pr-batch { border: 0; padding-top: 0; }
+/* Keep a single emphasized action. Archiving alone remains available. */
+.inbox .ib-body:has(.pr-remote .pr-main:not(:disabled), :not([hidden]) > .pr-local .pr-main:not(:disabled)) + footer > button.primary,
+.inbox .ib-body:has(:not([hidden]) > .pr-local .pr-main:not(:disabled)) .pr-remote .pr-main {
+  background: var(--paper); color: var(--ink); font-size: 13px; border: 1px solid var(--border); font-weight: 500;
+}
+.inbox .ib-body:has(.pr-remote .pr-main:not(:disabled), :not([hidden]) > .pr-local .pr-main:not(:disabled)) + footer > button.primary:hover,
+.inbox .ib-body:has(:not([hidden]) > .pr-local .pr-main:not(:disabled)) .pr-remote .pr-main:hover {
+  background: var(--hover); color: var(--ink);
+}

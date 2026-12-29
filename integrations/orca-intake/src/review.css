@@ -1,0 +1,44 @@
+.inbox .rv { margin: 16px 0; border-block: 1px solid var(--border); overflow-wrap: anywhere; }
+.inbox .rv-top { display: flex; align-items: center; gap: 8px; padding: 8px 0; flex-wrap: wrap; }
+.inbox .rv-top button { margin-left: auto; }
+.inbox .rv-result { display: inline-flex; align-items: center; gap: 6px; min-height: 25px; padding: 2px 9px;
+  font-size: 12px; font-weight: 600; border-radius: 6px; color: var(--brand); background: var(--highlight); }
+.inbox .rv-result::before { content: ''; display: block; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.inbox .rv-result.rv-pending { background: color-mix(in srgb, var(--risk) 9%, transparent); color: var(--risk); }
+.inbox .rv-result.rv-configuration { background: color-mix(in srgb, var(--positive) 9%, transparent); color: var(--positive); }
+.inbox .rv .status { padding: 6px 0; }
+.inbox .rv-form { border-top: 1px solid var(--border); padding: 12px 0 0; font-size: 13px; }
+.inbox .rv-after:not(:empty), .inbox .rv-message:not(:empty) { padding-bottom: 10px; }
+.inbox .rv-form > .ib-line { margin-top: 16px; }
+.inbox .rv-form .ib-pair { grid-template-columns: repeat(auto-fit,minmax(min(140px,100%),1fr)); gap: 0 12px; }
+.inbox .rv-form .ib-field { margin-top: 10px; }
+.inbox .rv-form .ib-input { padding: 7px 9px; min-height: 32px; }
+.inbox .rv-form textarea { min-height: 58px; }
+.inbox .rv-form .ib-fold { margin-block: 10px; padding-top: 10px; }
+.inbox .rv-form .ib-fold > summary { font-weight: 500; }
+.inbox .rv-form .ib-fold[open] > summary { margin-bottom: 6px; }
+.inbox .rv-form .ib-checkbox { margin-top: 6px; }
+.inbox .rv-form .rv-clause { padding: 0; background: var(--paper); border: 1px solid var(--border); border-radius: 8px; }
+.inbox .rv-form .rv-clause[open] { padding: 0 12px 12px; }
+.inbox .rv-clause > summary { padding: 10px 12px; display: flex; align-items: center; gap: 7px; }
+.inbox .rv-clause[open] > summary { margin: 0 -12px; background: var(--light); border-radius: 8px 8px 0 0; }
+.inbox .rv-clause > summary::before { content: ''; display: block; width: 6px; height: 6px; flex: none;
+  border-bottom: 1px solid currentColor; border-right: 1px solid currentColor; transform: rotate(-45deg); }
+.inbox .rv-clause[open] > summary::before { transform: rotate(45deg); }
+.inbox .rv-caption { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox .rv-flags { margin: 7px 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(132px,100%),1fr)); gap: 0 6px; }
+.inbox .rv-cited:not(:empty), .inbox .rv-rule { margin: 9px 0; white-space: pre-wrap;
+  padding-left: 10px; border-left: 2px solid var(--border); }
+.inbox .rv-list { margin: 10px 0; }
+.inbox .rv-list ul { padding-left: 20px; }
+.inbox .rv-list li { margin-block: 3px; white-space: pre-wrap; }
+.inbox .rv-attachment { margin-block: 10px; }
+.inbox .rv-attachment pre { margin-block: 4px; }
+.inbox .rv-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 5px; }
+.inbox .rv-summary:empty { display: none; }
+.inbox .rv-summary .status { color: var(--ink); font-weight: 600; }
+.inbox .rv-knowledge .ib-fold > button, .inbox .rv-proof > button { margin-top: 8px; }
+.inbox .rv-form button { white-space: normal; }
+.inbox .rv-report textarea { font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+.inbox .rv-knowledge .ib-hint { margin-block: 6px; }
+.inbox .rv[inert] { opacity: .72; cursor: progress; }

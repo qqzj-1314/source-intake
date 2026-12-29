@@ -1,0 +1,481 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { JSDOM } from 'jsdom'
+import { deskFixture } from './desk-fixture'
+import { locatorFixture } from './locator-fixture'
+import { setupRig } from './prepare-rig'
+import { js } from './prepare-cases'
+import type { BatchView, PreparationView, StageFile } from '../src/prepare-types'
+import type { CaseHandle } from '../src/review-types'
+
+const html = readFileSync('dist/editor.html', 'utf8')
+const code = readFileSync('dist/editor.js', 'utf8')
+
+type Fixture = Awaited<ReturnType<typeof deskFixture>>
+type Params = Record<string, unknown>
+async function mount(t: TestContext, f: Fixture, previewFromList = true) {
+  const frame = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true })
+  t.after(() => frame.window.close())
+  const { window } = frame
+  const doc = window.document
+  const calls: { name: string; input: Params }[] = []
+  const pending = new Set<Promise<unknown>>()
+  const request = t.mock.fn((name: string, input: Params = {}) => {
+    const data = structuredClone(input)
+    calls.push({ name, input: data })
+    const task = Promise.resolve().then(() => f.session.actions[name](data)).then(response => structuredClone(response))
+    pending.add(task)
+    void task.then(() => pending.delete(task), () => pending.delete(task))
+    return task
+  })
+  async function idle() {
+    for (let turn = 0; turn < 30; turn++) {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      if (!pending.size) return
+      await Promise.allSettled([...pending])
+    }
+    assert.fail('请求未结束')
+  }
+  Object.assign(window, { orca: { plugin: { request } } })
+  window.eval(code)
+  await idle()
+  function get(selector: string, root: ParentNode = doc) {
+    const node = root.querySelector<HTMLElement>(selector)
+    assert.ok(node, selector + ' 缺失。' + doc.querySelector('.failure')?.textContent)
+    return node
+  }
+  function field(label: string, root: ParentNode = doc) {
+    return get('[aria-label="' + label + '"]', root) as HTMLInputElement
+  }
+  function fill(label: string, value: string, root: ParentNode = doc) {
+    const node = field(label, root)
+    node.value = value
+    node.dispatchEvent(new window.Event('input', { bubbles: true }))
+    node.dispatchEvent(new window.Event('change', { bubbles: true }))
+  }
+  async function click(label: string) {
+    field(label).click()
+    await idle()
+  }
+  async function preview() {
+    await click('BOS 需求')
+    get('.case-row').click()
+    await idle()
+  }
+  if (previewFromList) await preview()
+  function toggle(text: string) {
+    const node = [...doc.querySelectorAll('.pr label.ib-checkbox')].find(node => node.textContent === text)
+    assert.ok(node, text)
+    get('input', node).click()
+  }
+  const count = (name: string) => calls.filter(c => c.name === name).length
+  const latest = (name: string) => calls.findLast(c => c.name === name)!.input
+  return { doc, calls, get, field, fill, click, idle, toggle, count, latest }
+}
+
+
+
+function example(file: string, token: string, state: StageFile['state'] = 'ready'): StageFile {
+  return { file, bytes: 132, encoding: 'UTF-8 BOM', sha256: token.repeat(64), origin: '合成目录 ' + token, state }
+}
+function batch(extra: Partial<BatchView>): BatchView {
+  return {
+    id: 'job-1', at: '2026-11-01T00:00:00Z', kind: 'hospital', state: 'opened', message: '已打开合成副本。',
+    requested: ['Entry.js'], items: [example('Entry.js', 'a', 'written')], missing: [], discovered: [],
+    unresolved: [], entry: 'Entry.js', canOpen: true, canRevert: true, canPoll: false, canRetry: false,
+    canApply: false, ready: true, ...extra,
+  }
+}
+
+// The editor, archive, review and locator are real. Simulate edge responses at the P2C boundary
+// without a paired device, an Orca workspace or access to the user's files.
+function simulated(f: Fixture, initial: Partial<PreparationView> = {}) {
+  const state: PreparationView = { handle: f.handle, targets: [], revision: 0, local: [], conflicts: [],
+    batches: [], ready: false, ...initial }
+  const on = (action: string, run: (data: Params) => unknown) => {
+    f.session.actions[action] = async data => run(data)
+  }
+  on('prepareGet', data => {
+    state.handle = { ...data } as CaseHandle
+    return state
+  })
+  const archive = async (data: Params) => {
+    state.handle = await f.archive(data as CaseHandle)
+    return state
+  }
+  return { state, on, archive }
+}
+
+async function authorised(t: TestContext) {
+  const { f, get, suggest, freeze } = await locatorFixture(t)
+  const analysis = await suggest(await get(), { entry: 'Entry.js' })
+  const plan = (await freeze(analysis, { confirmed: true })).frozen!
+  return { f, plan }
+}
+
+test('A21 确认范围和已记住设备只需一次开始，按返回的档案刷新原单，不查询设备或授权模型', async t => {
+  const { f, plan } = await authorised(t)
+  const { state, on, archive } = simulated(f, { targetId: 'mine', targetLabel: '合成只读设备' })
+  on('prepareStart', async input => {
+    state.batches = [batch({ planId: plan.id, ack: 'confirmed' })]
+    state.selected = 'job-1'
+    return archive(input)
+  })
+  const ui = await mount(t, f)
+  assert.ok(ui.calls.filter(c => c.name.startsWith('prepare')).every(c => c.name === 'prepareGet'))
+  const start = ui.field('建档并取 1 个文件')
+  assert.match(ui.get('.pr-remote').textContent!, /合成只读设备/)
+  start.click()
+  start.click()
+  await ui.idle()
+  assert.equal(ui.count('prepareStart'), 1)
+  assert.deepEqual(Object.keys(ui.latest('prepareStart')).sort(),
+    ['epoch', 'hospital', 'key', 'planId', 'reviewDigest', 'targetId'].sort())
+  assert.equal(ui.latest('prepareStart').planId, plan.id)
+  assert.equal(ui.latest('prepareStart').reviewDigest, plan.reviewDigest)
+  assert.equal(ui.latest('prepareStart').targetId, 'mine')
+  assert.equal(ui.count('prepareTargets'), 0)
+  assert.equal(ui.count('file'), 0)
+  assert.equal(ui.count('recent'), 2)
+  assert.match(ui.get('.ib-location').textContent!, /已建档/)
+  assert.match(ui.get('.pr-batch').textContent!, /已打开/)
+  assert.equal(ui.latest('prepareGet').archiveId, state.handle.archiveId)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+  assert.equal(ui.doc.querySelector('.case-row.active, .case-row[aria-current=true]')?.textContent?.includes(f.info.title)
+    ?? ui.get('.case-row').textContent?.includes(f.info.title), true)
+})
+
+test('A22 选择设备必须显式列出并确认，编辑清单立即撤销操作入口', async t => {
+  const { f } = await authorised(t)
+  const { state, on } = simulated(f)
+  on('prepareTargets', () => {
+    state.targets = [
+      { id: 'closed', label: '离线设备', environment: '合成', namespace: 'NS-A', online: false },
+      { id: 'mine', label: '测试设备', environment: '合成', namespace: 'NS-B', online: true },
+    ]
+    return state
+  })
+  on('prepareBind', () => {
+    state.targetId = 'mine'
+    state.targetLabel = '已核实的设备'
+    return state
+  })
+  const ui = await mount(t, f)
+  assert.equal(ui.count('prepareTargets'), 0)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+  await ui.click('查看配对设备')
+  assert.equal(ui.count('prepareTargets'), 1)
+  assert.equal(ui.field('记住设备').disabled, true)
+  ui.fill('配对设备', 'closed')
+  assert.equal(ui.field('记住设备').disabled, false)
+  assert.match(ui.get('.pr-remote').textContent!, /当前离线/)
+  ui.fill('配对设备', 'mine')
+  await ui.click('记住设备')
+  assert.equal(ui.latest('prepareBind').targetId, 'mine')
+  assert.equal(ui.count('prepareStart'), 0)
+  const stale = ui.field('建档并取 1 个文件')
+  await ui.click('查看清单')
+  ui.fill('精确入口', 'Next.js')
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+  stale.click()
+  await ui.idle()
+  assert.equal(ui.count('prepareStart'), 0)
+})
+
+test('A23 重开时等待和回执未知只能核实原批，不允许新提交或自动轮询', async t => {
+  const { f, plan } = await authorised(t)
+  await f.archive()
+  const original = batch({ planId: plan.id, state: 'waiting', message: '等待回应', ack: 'waiting',
+    task: 'task-demo', canPoll: true, items: [], canRevert: false, ready: false, canOpen: false })
+  const { state, on } = simulated(f, { batches: [original], targetId: 'mine' })
+  on('prepareResume', () => {
+    state.batches = [batch({ ...original, state: 'uncertain', ack: 'unknown', message: '未核实远端回执' })]
+    return state
+  })
+  const ui = await mount(t, f, false)
+  assert.equal(ui.count('prepareResume'), 0)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+  await ui.click('只查原任务')
+  assert.equal(ui.latest('prepareResume').batch, original.id)
+  assert.equal(ui.count('prepareResume'), 1)
+  assert.match(ui.get('.pr-batch').textContent!, /结果未知/)
+  assert.equal(ui.count('prepareStart'), 0)
+  assert.equal(ui.count('prepareTargets'), 0)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+})
+
+test('A23 发送后断线只可显式重读本机记录，收到等待任务前不提供重复发起', async t => {
+  const { f, plan } = await authorised(t)
+  await f.archive()
+  const { state, on } = simulated(f, { targetId: 'mine' })
+  on('prepareStart', () => {
+    state.batches = [batch({ planId: plan.id, state: 'waiting', message: '正在核实', ack: 'waiting',
+      canPoll: true, items: [], ready: false, canRevert: false, canOpen: false })]
+    throw Error('模拟断线')
+  })
+  const ui = await mount(t, f, false)
+  await ui.click('取 1 个文件')
+  assert.equal(ui.count('prepareStart'), 1)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+  await ui.click('重新核实本单')
+  assert.ok(ui.field('只查原任务'))
+  assert.equal(ui.count('prepareStart'), 1)
+  assert.equal(ui.count('prepareResume'), 0)
+})
+
+test('A24 缺件和新增引用只补本人勾选项，保留原批和待核实提示', async t => {
+  const { f, plan } = await authorised(t)
+  await f.archive()
+  const first = batch({ planId: plan.id, ack: 'confirmed', ready: false,
+    missing: ['Missing.csp'], discovered: ['Extra.js', 'Further.js'], unresolved: ['调用参数待核实'] })
+  const { state, on } = simulated(f, { targetId: 'mine', batches: [first] })
+  on('prepareSupplement', () => {
+    const next = batch({ id: 'job-2', parent: first.id, planId: plan.id, state: 'waiting',
+      message: '等候补件', ack: 'waiting', canPoll: true, canOpen: false, canRevert: false, ready: false, items: [] })
+    state.batches = [next, first]
+    state.selected = next.id
+    return state
+  })
+  const ui = await mount(t, f, false)
+  assert.match(ui.get('.pr-batch').textContent!, /调用参数待核实/)
+  assert.equal(ui.field('确认补取所选文件').disabled, true)
+  assert.equal(ui.count('prepareSupplement'), 0)
+  await ui.click('补取 Missing.csp')
+  await ui.click('补取 Extra.js')
+  await ui.click('确认补取所选文件')
+  const input = ui.latest('prepareSupplement')
+  assert.equal(input.confirmed, true)
+  assert.equal(input.batch, 'job-1')
+  assert.deepEqual(input.files, ['Missing.csp', 'Extra.js'])
+  assert.match(ui.get('.pr-batches').textContent!, /等候补件.*原批次 job-1.*其他批次/s)
+  assert.equal(ui.count('prepareStart'), 0)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+})
+
+test('A25 无核对也能跨目录补入，取消和收起不丢选择，先只读预览再明确建档并导入', async t => {
+  const f = await deskFixture(t)
+  const { state, on, archive } = simulated(f)
+  const first = example('First.js', 'a')
+  const second = example('Second.csp', 'b')
+  const third = example('Third.css', 'c')
+  let picks = 0
+  on('preparePick', () => {
+    if (++picks === 1) { state.local = [first]; state.revision++ }
+    else if (picks === 2) { state.local = [first, second, third]; state.revision++ }
+    return state
+  })
+  on('prepareRead', p => {
+    const record = state.local.find(item => item.file === p.file)
+    return { ...record, start: 1, lines: ['<img src=x onerror="alert(1)">', '中文只读预览'], total: 2 }
+  })
+  on('prepareImport', async data => {
+    state.batches = [batch({ kind: 'local', requested: state.local.map(item => item.file),
+      entry: third.file, items: state.local.map(item => ({ ...item, state: 'written' })) })]
+    state.selected = 'job-1'
+    state.local = []
+    return archive(data)
+  })
+  const ui = await mount(t, f)
+  assert.equal(ui.count('preparePick'), 0)
+  assert.equal(ui.doc.querySelector('.pr-remote'), null)
+  await ui.click('本地补入')
+  await ui.click('选择本地文件')
+  await ui.click('追加本地文件')
+  await ui.click('追加本地文件')
+  await ui.click('关闭补入')
+  await ui.click('本地补入')
+  assert.equal(ui.doc.querySelectorAll('.pr-file').length, 3)
+  for (const file of [first, second, third]) {
+    await ui.click('只读查看 ' + file.file)
+    assert.equal(ui.latest('prepareRead').sha256, file.sha256)
+    assert.equal('batch' in ui.latest('prepareRead'), false)
+    assert.match(ui.get('.pr-reader').textContent!, /UTF-8 BOM/)
+    assert.ok(ui.get('.pr-reader').textContent!.includes(file.origin))
+    assert.equal(ui.doc.querySelectorAll('.pr-code .n').length, 2)
+    assert.match(ui.get('.pr-reader').textContent!, /<img/)
+    assert.equal(ui.doc.querySelector('.pr img'), null)
+  }
+  assert.equal(ui.count('prepareImport'), 0)
+  assert.equal(existsSync(f.baseDir), false)
+  ui.fill('导入后打开的文件', 'Third.css')
+  await ui.click('建档并导入')
+  assert.equal(ui.latest('prepareImport').entry, 'Third.css')
+  assert.equal(ui.latest('prepareImport').revision, 2)
+  assert.equal(ui.count('prepareTargets') + ui.count('prepareStart') + ui.count('reviewSave'), 0)
+  assert.match(ui.get('.pr-batch').textContent!, /已打开.*仍需核实/s)
+  assert.equal(ui.latest('prepareGet').archiveId, state.handle.archiveId)
+})
+
+test('A26 编码未知或同名冲突阻止导入，逐个移除携带对应摘要和最新修订号', async t => {
+  const f = await deskFixture(t)
+  const unknown = { ...example('Opaque.js', 'f', 'unknown'), encoding: '未知' }
+  const wanted = example('List.js', 'a')
+  const other = example('List.js', 'b')
+  const { state, on } = simulated(f, { revision: 7, local: [unknown, wanted, other], conflicts: ['编码未知', '同名不同内容'] })
+  on('prepareRemove', input => {
+    state.local = state.local.filter(file => file.sha256 !== input.sha256)
+    state.conflicts = state.local.length > 1 ? ['同名不同内容'] : []
+    state.revision++
+    return state
+  })
+  on('prepareRead', () => ({ ...unknown, start: 1, total: 1, issue: '仅可核对原始字节', lines: ['ff00'] }))
+  const ui = await mount(t, f)
+  await ui.click('本地补入')
+  assert.equal(ui.field('建档并导入').disabled, true)
+  await ui.click('只读查看 Opaque.js')
+  assert.match(ui.get('.pr-reader').textContent!, /仅可核对原始字节.*ff00/s)
+  await ui.click('移除 Opaque.js')
+  assert.equal(ui.latest('prepareRemove').revision, 7)
+  assert.equal(ui.latest('prepareRemove').sha256, unknown.sha256)
+  assert.equal(ui.field('建档并导入').disabled, true)
+  ui.doc.querySelectorAll<HTMLElement>('[aria-label="移除 List.js"]')[1].click()
+  await ui.idle()
+  assert.equal(ui.latest('prepareRemove').sha256, other.sha256)
+  assert.equal(ui.latest('prepareRemove').revision, 8)
+  assert.equal(ui.field('建档并导入').disabled, false)
+  assert.equal(ui.count('prepareImport'), 0)
+})
+
+test('已归档的单据固定显示源码入口和说明，多个引用折叠，切换状态时按钮同步更新', async t => {
+  const f = await deskFixture(t)
+  f.info.group = f.info.hospital
+  await f.archive()
+  const current = batch({ kind:'local', ready:false, unresolved:['第 1 行引用','第 7 行引用'] })
+  const {state,on} = simulated(f,{batches:[current]})
+  on('prepareOpen', () => {
+    state.batches = [batch({kind:'local', canOpen:false, canRevert:false, state:'blocked', ready:false})]
+    return state
+  })
+  const ui = await mount(t, f, false)
+  assert.equal(ui.get('.origin').textContent!.split(f.info.hospital).length,2)
+  assert.equal(ui.get('.pr-entry').textContent,'Entry.js')
+  assert.equal((ui.get('.pr-issues') as HTMLDetailsElement).open,false)
+  assert.match(ui.get('.pr-issues summary').textContent!,/2 项/)
+  assert.match(ui.get('.pr-issues').textContent!,/第 7 行引用/)
+  assert.equal(ui.get('footer .primary').textContent,'打开入口')
+  assert.equal(ui.get('footer .secondary').textContent,'打开需求说明')
+  await ui.click('打开入口')
+  assert.equal(ui.latest('prepareOpen').file,'Entry.js')
+  assert.equal(ui.latest('prepareOpen').batch,current.id)
+  assert.equal(ui.count('prepareImport')+ui.count('prepareStart'),0)
+  assert.equal(ui.doc.querySelector('footer [aria-label="打开入口"]'),null)
+  assert.equal(ui.get('footer .primary').textContent,'继续处理')
+})
+
+test('A27 已导入未打开只续办本批，按原始摘要对比后经明确确认才撤回', async t => {
+  const f = await deskFixture(t)
+  await f.archive()
+  const original = batch({ kind: 'local', state: 'imported', canRetry: true, ready: false, message: '工作区尚未打开' })
+  const { state, on } = simulated(f, { batches: [original] })
+  on('prepareResume', () => {
+    state.batches = [batch({ kind: 'local' })]
+    return state
+  })
+  on('prepareRead', () => ({
+    ...original.items[0], start: 1, lines: [], total: 1,
+    diff: [{ kind: 'remove', text: '旧版', before: 1, after: null }, { kind: 'add', text: '新版', before: null, after: 1 }],
+  }))
+  on('prepareRevert', () => {
+    state.batches = [batch({ kind: 'local', state: 'blocked', canRevert: false, canOpen: false,
+      ready: false, message: '已有后续修改，未撤回' })]
+    return state
+  })
+  const ui = await mount(t, f, false)
+  assert.equal(ui.count('prepareResume'), 0)
+  await ui.click('继续打开入口')
+  assert.equal(ui.latest('prepareResume').batch, original.id)
+  assert.equal(ui.count('prepareImport') + ui.count('prepareStart'), 0)
+  await ui.click('查看差异 Entry.js')
+  assert.equal(ui.latest('prepareRead').mode, 'diff')
+  assert.equal(ui.latest('prepareRead').batch, original.id)
+  assert.equal(ui.latest('prepareRead').sha256, original.items[0].sha256)
+  assert.equal(ui.get('.pr-code .remove code').textContent, '旧版')
+  assert.equal(ui.get('.pr-code .add code').textContent, '新版')
+  assert.equal(ui.field('确认撤回本批').disabled, true)
+  assert.equal(ui.count('prepareRevert'), 0)
+  ui.toggle('确认仅撤回本批未修改的文件，保留后续修改')
+  await ui.click('确认撤回本批')
+  assert.equal(ui.latest('prepareRevert').confirmed, true)
+  assert.equal(ui.latest('prepareRevert').batch, original.id)
+  assert.match(ui.get('.pr-batch').textContent!, /已有后续修改，未撤回/)
+  assert.equal(ui.doc.querySelector('[aria-label="确认撤回本批"]'), null)
+})
+
+test('A24 离线保留档案，继续取码需当前已确认范围，改动后移除旧按钮', async t => {
+  const { f, plan } = await authorised(t)
+  await f.archive()
+  const job = batch({ planId: plan.id, state: 'offline', items: [], canOpen: false, canRevert: false,
+    canRetry: true, ready: false, message: '设备离线，已保留档案。' })
+  simulated(f, { batches: [job], targetId: 'mine' })
+  const ui = await mount(t, f, false)
+  assert.match(ui.get('.pr-batch').textContent!, /设备离线/)
+  assert.equal(ui.count('prepareResume'), 0)
+  const stale = ui.field('继续取 1 个文件')
+  await ui.click('查看清单')
+  ui.fill('精确入口', 'Changed.js')
+  await ui.idle()
+  assert.equal(ui.doc.querySelector('[aria-label="继续取 1 个文件"]'), null)
+  stale.click()
+  assert.equal(ui.count('prepareResume'), 0)
+})
+
+test('A25/A27 打包界面经真实 Worker 选源、建档、核对副本并撤回，模拟宿主拒绝打开不重复导入', async t => {
+  const f = await deskFixture(t)
+  const path = join(f.parent, 'Entry.js')
+  const source = '\uFEFF// 合成样本\r\nconst probe = 42;\r\n'
+  await writeFile(path, source)
+  f.source.paths = [path]
+  const ui = await mount(t, f)
+  const current = async () => f.call<PreparationView>('prepareGet', ui.latest('prepareGet'))
+  await ui.click('本地补入')
+  await ui.click('选择本地文件')
+  assert.equal(ui.count('prepareRead'), 0)
+  await ui.click('只读查看 Entry.js')
+  assert.match(ui.get('.pr-code').textContent!, /probe = 42/)
+  assert.equal(existsSync(f.baseDir), false)
+  await ui.click('建档并导入')
+  assert.equal(ui.count('prepareImport'), 1)
+  assert.equal(ui.count('prepareStart'), 0)
+  assert.ok(ui.get('.ib-location'))
+  const view = await current()
+  const job = view.batches[0]
+  assert.equal(job.state, 'imported', job.message)
+  assert.equal(job.ready, false)
+  assert.equal(job.items[0].encoding, 'UTF-8 BOM')
+  assert.match(ui.get('.pr-batch').textContent!, /尚未打开/)
+  await ui.click('查看差异 Entry.js')
+  assert.match(ui.get('.pr-reader').textContent!, /字节相同/)
+  assert.equal(ui.latest('prepareRead').batch, job.id)
+  await ui.click('继续打开入口')
+  assert.equal(ui.count('prepareResume'), 1)
+  assert.equal(ui.count('prepareImport'), 1)
+  assert.equal((await current()).batches[0].state, 'imported')
+  ui.toggle('确认仅撤回本批未修改的文件，保留后续修改')
+  await ui.click('确认撤回本批')
+  assert.equal((await current()).batches[0].state, 'reverted')
+  assert.match(ui.get('.pr-batch').textContent!, /已撤回/)
+  assert.equal(readFileSync(path, 'utf8'), source)
+})
+
+test('A21 模拟设备经打包界面一次开始，真实 Worker 与 Python 引擎读取清单并打开对应临时副本', async t => {
+  const rig = await setupRig(t)
+  const permission = await rig.authorize()
+  const ui = await mount(t, rig.f)
+  assert.equal(rig.state.puts.length, 0)
+  assert.equal(ui.count('prepareTargets'), 0)
+  const start = ui.field('建档并取 1 个文件')
+  start.click()
+  start.click()
+  await ui.idle()
+  assert.deepEqual(rig.state.puts, [[js]])
+  assert.deepEqual(rig.state.opens, ['frontend/' + js])
+  assert.equal(ui.count('prepareStart'), 1)
+  assert.equal(ui.latest('prepareStart').planId, permission.plan.id)
+  assert.match(ui.get('.pr-batch').textContent!, /已打开/)
+  assert.equal(ui.doc.querySelector('.pr-main'), null)
+  assert.ok(ui.latest('prepareGet').archiveId)
+  assert.equal(ui.count('prepareImport') + ui.count('prepareSupplement'), 0)
+})

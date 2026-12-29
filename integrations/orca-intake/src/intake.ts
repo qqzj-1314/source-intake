@@ -1,0 +1,242 @@
+import { randomUUID } from 'node:crypto'
+import { createArchive } from './archive'
+import { flatten } from './archive-input'
+import { createBos } from './bos'
+import { field, digest, epochError, profiles, type Identity } from './profile'
+import { openState, privateHome } from './local'
+import { selectFiles } from './picker'
+import { openWorkspaceFile, type WorkspaceHost } from './workspace'
+import { legacyPreview } from './legacy'
+import type { ArchiveRecord, CaseInfo, CaseRow, Listings } from './case-types'
+import type { OrcaWorkerApi } from 'orca/worker'
+
+export type Params = Record<string,unknown>
+type Ticket = {info:CaseInfo;epoch:string;until:number;existing?:ArchiveRecord}
+export const inputObject=(input:unknown):Params=>{
+  if(input===null||typeof input!=='object'||Array.isArray(input))throw Error('请求内容无效。')
+  return input as Params
+}
+export function publicInfo({raw,linked,...safe}:CaseInfo):CaseInfo {
+  return {...safe,linked:linked.map(publicInfo)}
+}
+export function archiveRow(r:ArchiveRecord):CaseRow {
+  return {key:'archive-'+r.id,archiveId:r.id,root:r.root,archivedAt:r.updatedAt,version:r.version,info:publicInfo(r.info)}
+}
+function boundedRows(rows:CaseRow[]){
+  const out:CaseRow[]=[]
+  let size=0
+  for(const row of rows){
+    size+=Buffer.byteLength(JSON.stringify(row))
+    if(out.length>=100||size>768_000)break
+    out.push(row)
+  }
+  return out
+}
+type InboxSnapshot = Listings & {token:string}
+function listPage(saved:InboxSnapshot,offset=0):Listings {
+  const {rows:all,token,...rest}=saved
+  const rows=boundedRows(all.slice(offset))
+  if(!rows.length&&offset<all.length)throw Error('单条列表资料过大，请按单号直接查询。')
+  const end=offset+rows.length
+  return {...rest,rows,total:all.length,...(end<all.length?{next:token+':'+end}:{})}
+}
+function number(v:unknown) {
+  const s=field(v,'单号',20,true)
+  if(!/^[1-9]\d{0,19}$/.test(s))throw Error('请输入正确的数字需求序号。')
+  return s
+}
+const localTimeout=(e:unknown)=>{
+  const msg=e instanceof Error?e.message:''
+  return msg && msg.length<240 && /[\u4e00-\u9fa5]/.test(msg)&&!/(?:https?:|Bearer|[A-Za-z]:\\|TOKEN|GATEWAY|[\w\-]{30,})/i.test(msg)?msg:'BOS 请求未完成，请核对连接和账号后重试。'
+}
+function day(value:unknown){
+  const date=field(value,'日期',10)
+  if(!date)return ''
+  const ms=Date.parse(date)
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==date)throw Error('请输入有效日期。')
+  return date
+}
+
+export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.ProcessEnv;bos?:typeof createBos;pick?:typeof selectFiles}={}) {
+  const home=deps.home??privateHome()
+  const auth=profiles(host,deps.env)
+  const tickets=new Map<string,Ticket>()
+  const cache=new Map<string,InboxSnapshot>()
+  let client:ReturnType<typeof createBos>|undefined, clientKey=''
+  let changes=Promise.resolve()
+  const write=<T>(fn:()=>Promise<T>)=>{
+    const pending=changes.then(fn)
+    changes=pending.then(()=>{},()=>{})
+    return pending
+  }
+  const getBos=(identity:Identity)=>{
+    if(!identity.settings.configured)throw Error('当前没有完整的 BOS 凭据，可在设置中配置，或先手工建档。')
+    if(!client||clientKey!==identity.settings.epoch){
+      const old=client
+      client=(deps.bos||createBos)(identity.pair)
+      clientKey=identity.settings.epoch
+      if(old)void old.close().catch(()=>{})
+    }
+    return client
+  }
+  const state=async(epoch:unknown)=>{
+    const identity=await auth.requireCurrent(epoch)
+    return {identity,archive:createArchive(home,identity.profile)}
+  }
+  async function createPreview(info:CaseInfo,identity:Identity,warning?:string){
+    const {settings,profile}=identity
+    const store=createArchive(home,profile)
+    const existing=(await store.list()).find(r=>r.info.number===info.number && r.info.source===info.source)
+    const suggested=existing?.info.hospital || (info.group?await store.suggest(info.group):'')
+    const key=randomUUID()
+    await auth.requireCurrent(settings.epoch)
+    for(const [k,v] of tickets) if(v.until<Date.now())tickets.delete(k)
+    if(tickets.size>=100)tickets.delete(tickets.keys().next().value!)
+    tickets.set(key,{info:structuredClone(info),epoch:settings.epoch,existing,until:Date.now()+30*60_000})
+    const issues:string[]=warning?[warning]:[]
+    if(info.hospital && suggested && info.hospital!==suggested)issues.push('来源医院与已登记的归属不一致，请先核对。')
+    if(flatten(info).some(f=>f.critical&&f.state!=='verified'))issues.push('存在未核实的关键附件，可先建档，不能据此直接取码。')
+    return {key,info:publicInfo(info),suggested,issues,archiveId:existing?.id,root:existing?.root,version:existing?.version,archivedAt:existing?.updatedAt}
+  }
+  function ticket(key:unknown,id:Identity){
+    const item=tickets.get(String(key))
+    if(!item||item.epoch!==id.settings.epoch||item.until<Date.now())throw Error('预览已过期，请重新打开这条需求。')
+    return item
+  }
+  async function timeline(phase:string,scope:string,started:number,outcome:string){
+    const db=await openState(home)
+    try{
+      db.exec('CREATE TABLE IF NOT EXISTS intake_events(run TEXT PRIMARY KEY,scope TEXT,stage TEXT,started INTEGER,elapsed INTEGER,outcome TEXT) STRICT')
+      db.prepare('INSERT INTO intake_events VALUES(?,?,?,?,?,?)').run(randomUUID(),scope,phase,started,Math.max(0,Date.now()-started),outcome)
+    }finally{db.close()}
+  }
+  async function lookup<T>(identity:Identity,stage:string,fn:()=>Promise<T>){
+    const now=Date.now()
+    let status='failed'
+    try {
+      const result=await fn()
+      await auth.requireCurrent(identity.settings.epoch)
+      status='ok'
+      return result
+    }catch(e){throw Error(localTimeout(e))}
+    finally{await timeline(stage,identity.profile.scope,now,status)}
+  }
+  async function recent(p:Params):Promise<Listings>{
+    const {identity,archive}=await state(p.epoch)
+    const all=(await archive.list()).map(archiveRow)
+    const rows=boundedRows(all)
+    await auth.requireCurrent(p.epoch)
+    return {rows,at:new Date().toISOString(),account:identity.settings.account,...(rows.length<all.length?{error:'当前显示最近 '+rows.length+' 条，更多档案可按单号查找。'}:{})}
+  }
+  async function search(p:Params,signal?:AbortSignal):Promise<Listings>{
+    const {identity,archive}=await state(p.epoch)
+    const {acceptor,account,epoch}=identity.settings
+    if(!acceptor)throw Error('请先在设置中填写 BOS 接受人。')
+    const query=field(p.query,'搜索内容',200)
+    const date=day(p.date),date2=day(p.date2)
+    if(date&&date2&&date>date2)throw Error('开始日期不能晚于结束日期。')
+    const key=digest(JSON.stringify([epoch,acceptor,query,date,date2]))
+    if(p.next!==undefined){
+      const saved=cache.get(key)
+      const cursor=field(p.next,'下一页',60,true)
+      const [token,pos]=cursor.split(':')
+      const offset=Number(pos)
+      if(!saved||token!==saved.token||!Number.isSafeInteger(offset)||offset<1||
+        offset>=saved.rows.length||cursor!==token+':'+offset)throw Error('列表已更新，请重新查询。')
+      await auth.requireCurrent(epoch)
+      return listPage(saved,offset)
+    }
+    try{
+      const items=await lookup(identity,'list',()=>getBos(identity).list(acceptor,{query,date:date||undefined,date2:date2||undefined},signal))
+      const active=new Map((await archive.list()).filter(x=>x.info.source==='BOS').map(x=>[x.info.number,x]))
+      const all=items.map(info=>{
+        const existing=active.get(info.number)
+        return {info:publicInfo(info),key:'list-'+info.number,archiveId:existing?.id,root:existing?.root,version:existing?.version}
+      })
+      const saved={rows:all,account,at:new Date().toISOString(),token:randomUUID()}
+      const result=listPage(saved)
+      await auth.requireCurrent(epoch)
+      if(cache.size>=10&&!cache.has(key))cache.delete(cache.keys().next().value!)
+      cache.set(key,saved)
+      return result
+    }catch(e){
+      await auth.requireCurrent(epoch)
+      const previous=cache.get(key)
+      if(previous)return {...listPage(previous),stale:true,error:localTimeout(e)}
+      throw e
+    }
+  }
+  async function detail(p:Params,signal?:AbortSignal){
+    const {identity}=await state(p.epoch)
+    const requested=number(p.number)
+    const info=await lookup(identity,'detail',()=>getBos(identity).detail(requested,signal))
+    if(info.number!==requested)throw Error('返回单号与所查不一致。')
+    return createPreview(info,identity)
+  }
+  async function manual(p:Params){
+    const {identity}=await state(p.epoch)
+    return createPreview({number:field(p.number,'单号',90)||'MANUAL-'+randomUUID().slice(0,12),
+      source:'manual',title:field(p.title,'标题',400,true),hospital:field(p.hospital,'医院',160),
+      summary:field(p.summary,'描述',80_000),linked:[],attachments:[]},identity)
+  }
+  async function legacy(p:Params,signal?:AbortSignal){
+    const {identity}=await state(p.epoch)
+    const paths=await (deps.pick||selectFiles)(undefined,signal)
+    if(!paths.length)return null
+    if(paths.length!==1)throw Error('请选择一个旧档案的 requirement.json。')
+    return createPreview(await legacyPreview(paths[0]),identity,'旧档案仅导入文字，按本地材料记录。未跟随文件中记录的路径或链接。')
+  }
+  async function file(p:Params,signal?:AbortSignal) {
+    const {identity,archive}=await state(p.epoch)
+    const t=ticket(p.key,identity)
+    const info=structuredClone(t.info)
+    const hospital=field(p.hospital,'医院',160,true)
+    if(info.source==='BOS' && info.hospital && info.hospital!==hospital)throw Error('与来源医院不一致，请重新核对。')
+    info.hospital=hospital
+    const linkId=field(p.linkId,'关联档案',128)
+    const linked=linkId?await archive.get(linkId):null
+    if(linked&&(info.source!=='BOS'||linked.info.source!=='manual'||linked.info.hospital!==hospital))throw Error('只能将同医院的手工档案关联到这条 BOS 需求。')
+    const selected=p.selected??[]
+    const eligible=flatten(info)
+    if(!Array.isArray(selected)||selected.length>20||selected.some(id=>!eligible.some(a=>a.id===id)))throw Error('所选附件不属于这次预览。')
+    const files:Record<string,Uint8Array>=Object.create(null)
+    let size=0
+    for(const a of eligible){
+      if(!selected.includes(a.id))continue
+      if(signal?.aborted)throw Error('已取消下载。')
+      await auth.requireCurrent(p.epoch)
+      try {
+        const data=await getBos(identity).download(a.id,signal)
+        size+=data.byteLength
+        if(size>64*1024*1024)throw Error('附件超过大小限制。')
+        files[a.id]=data
+      }catch{a.state='failed'}
+    }
+    if(signal?.aborted)throw Error('已取消建档。')
+    await auth.requireCurrent(p.epoch)
+    const record=await archive.file(info,{remember:p.remember===true,linkId:linkId||undefined,files,expectedVersion:linked?.version??t.existing?.version??0})
+    t.existing=record
+    return archiveRow(record)
+  }
+  const actions:Record<string,(p:Params,signal?:AbortSignal)=>Promise<unknown>>={
+    settings:async()=>(await auth.current()).settings,
+    saveSettings:p=>write(async()=>{
+      const result=await auth.update(p)
+      tickets.clear()
+      cache.clear()
+      const old=client; client=undefined
+      if(old)await old.close().catch(()=>{})
+      return result
+    }),
+    recent,search,detail,legacy,manual,file:(p,s)=>write(()=>file(p,s)),
+    openCase:async p=>{
+      const {archive}=await state(p.epoch)
+      const saved=await archive.get(field(p.archiveId,'档案',128,true))
+      await auth.requireCurrent(p.epoch)
+      await openWorkspaceFile(saved.root,'需求说明.md',{host:host as unknown as WorkspaceHost,register:true})
+      return {path:saved.root}
+    }
+  }
+  return {home,state,write,ticket,actions,host,pick:deps.pick||selectFiles,close:async()=>{await client?.close()}}
+}
+export type Intake=ReturnType<typeof intake>

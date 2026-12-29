@@ -1,0 +1,1885 @@
+{
+  "kind": "synthetic",
+  "metrics": {
+    "total": 30,
+    "top3": 1,
+    "coverage": 1,
+    "rejected": 10,
+    "precise": 20,
+    "wrong": 0
+  },
+  "cases": [
+    {
+      "scope": "A",
+      "query": "请为会诊明细统计增加会诊人筛选，导出同步",
+      "label": "AConsult.csp",
+      "required": [
+        "AConsult.csp",
+        "AConsult.js",
+        "web.AConsult.cls",
+        "AConsultXls.csp"
+      ],
+      "top": [
+        "AConsult.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "AConsult.csp",
+      "files": [
+        {
+          "file": "AConsult.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「会诊明细统计」",
+          "sha256": "8b5cf602db3dcb4602258ac966a44c2d723d6169d726b40891619758d2bef4a1"
+        },
+        {
+          "file": "AConsult.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AConsult.csp 第 2 行引用 AConsult.js",
+          "sha256": "621f1165bb1d67e4e13b0a52c86b36b8fa30e243df3a476f47afd20b69142cf6"
+        },
+        {
+          "file": "web.AConsult.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "AConsult.js 第 1 行引用 web.AConsult.cls",
+          "sha256": "cf5d4ef4f8d83f0d5de156913650472a2f640cf66afaac0f8762421c988387b1"
+        },
+        {
+          "file": "AConsultXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AConsult.js 第 2 行引用 AConsultXls.csp",
+          "sha256": "577951f44fa07c51393e3c8409b564c1ff3815b3717428d2a7f294fea7ecd7ef"
+        }
+      ],
+      "links": [
+        {
+          "from": "AConsult.csp",
+          "line": 2,
+          "reference": "AConsult.js",
+          "to": "AConsult.js"
+        },
+        {
+          "from": "AConsult.js",
+          "line": 1,
+          "reference": "web.AConsult.cls",
+          "to": "web.AConsult.cls"
+        },
+        {
+          "from": "AConsult.js",
+          "line": 2,
+          "reference": "AConsultXls.csp",
+          "to": "AConsultXls.csp"
+        },
+        {
+          "from": "AConsultXls.csp",
+          "line": 1,
+          "reference": "web.AConsult.cls",
+          "to": "web.AConsult.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "急诊的“预检分诊记录”新增绿色通道原因",
+      "label": "ATriage.csp",
+      "required": [
+        "ATriage.csp",
+        "ATriage.js",
+        "web.ATriage.cls",
+        "ATriageXls.csp"
+      ],
+      "top": [
+        "ATriage.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "ATriage.csp",
+      "files": [
+        {
+          "file": "ATriage.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「预检分诊记录」",
+          "sha256": "dbc89e65a0f4431500a4273dc5a5aea4b26a33dc903327c00de93a0635555979"
+        },
+        {
+          "file": "ATriage.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ATriage.csp 第 2 行引用 ATriage.js",
+          "sha256": "26efab2b92a1e44bdd73d6ee9416947c182687183ce65d26f2a800489f4b355c"
+        },
+        {
+          "file": "web.ATriage.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "ATriage.js 第 1 行引用 web.ATriage.cls",
+          "sha256": "037a2bb8e7b9e84a6628b62bb10e37a3b946e238e8b8912f3a77b1711ebf1ee2"
+        },
+        {
+          "file": "ATriageXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ATriage.js 第 2 行引用 ATriageXls.csp",
+          "sha256": "65c3d29f61a8ddc46b278a36f118bda3c6bc4d7f7648c007c78f137e3f304676"
+        }
+      ],
+      "links": [
+        {
+          "from": "ATriage.csp",
+          "line": 2,
+          "reference": "ATriage.js",
+          "to": "ATriage.js"
+        },
+        {
+          "from": "ATriage.js",
+          "line": 1,
+          "reference": "web.ATriage.cls",
+          "to": "web.ATriage.cls"
+        },
+        {
+          "from": "ATriage.js",
+          "line": 2,
+          "reference": "ATriageXls.csp",
+          "to": "ATriageXls.csp"
+        },
+        {
+          "from": "ATriageXls.csp",
+          "line": 1,
+          "reference": "web.ATriage.cls",
+          "to": "web.ATriage.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "护士执行单按条码定位就诊，支持打印",
+      "label": "ANurse.csp",
+      "required": [
+        "ANurse.csp",
+        "ANurse.js",
+        "web.ANurse.cls",
+        "ANurseXls.csp"
+      ],
+      "top": [
+        "ANurse.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "ANurse.csp",
+      "files": [
+        {
+          "file": "ANurse.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「护士执行单」",
+          "sha256": "e7799b38ff1a1cf20a4ee7c77dfa1e3c5e0399e2e2ca730f4f1a86b827f8e5a1"
+        },
+        {
+          "file": "ANurse.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ANurse.csp 第 2 行引用 ANurse.js",
+          "sha256": "19d72626300f7291fbac27dc0a8d25592ae294096d7dfce4d5ff7a56fc248933"
+        },
+        {
+          "file": "web.ANurse.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "ANurse.js 第 1 行引用 web.ANurse.cls",
+          "sha256": "fd9215accad3d059113683f023e45242b207289ad8566081515c6386892c1f78"
+        },
+        {
+          "file": "ANurseXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ANurse.js 第 2 行引用 ANurseXls.csp",
+          "sha256": "3363fda53e716e2e5dc20fc12fc0902757a53f5bb87702655fe07e40baf1db38"
+        }
+      ],
+      "links": [
+        {
+          "from": "ANurse.csp",
+          "line": 2,
+          "reference": "ANurse.js",
+          "to": "ANurse.js"
+        },
+        {
+          "from": "ANurse.js",
+          "line": 1,
+          "reference": "web.ANurse.cls",
+          "to": "web.ANurse.cls"
+        },
+        {
+          "from": "ANurse.js",
+          "line": 2,
+          "reference": "ANurseXls.csp",
+          "to": "ANurseXls.csp"
+        },
+        {
+          "from": "ANurseXls.csp",
+          "line": 1,
+          "reference": "web.ANurse.cls",
+          "to": "web.ANurse.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "改处方明细查询，增加收费状态",
+      "label": "ADrug.csp",
+      "required": [
+        "ADrug.csp",
+        "ADrug.js",
+        "web.ADrug.cls",
+        "ADrugXls.csp"
+      ],
+      "top": [
+        "ADrug.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "ADrug.csp",
+      "files": [
+        {
+          "file": "ADrug.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「处方明细查询」",
+          "sha256": "f4b4540aded87ef1059e2a54a4718112c7a3dd43e0a130b7b3aa008a8f9cbf36"
+        },
+        {
+          "file": "ADrug.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ADrug.csp 第 2 行引用 ADrug.js",
+          "sha256": "2bb3038c143d989387ff053aec89ac52f58ec61a27ebd1372c707faf4e39c749"
+        },
+        {
+          "file": "web.ADrug.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "ADrug.js 第 1 行引用 web.ADrug.cls",
+          "sha256": "7e8dc935bddca501f29ded083afd0b58529c4421e1d2e81040ac9172b2e5859c"
+        },
+        {
+          "file": "ADrugXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ADrug.js 第 2 行引用 ADrugXls.csp",
+          "sha256": "14e91c4542b5a82d21770d7f9cc9c81b6da1c963e6e504d0d4042d16528845e2"
+        }
+      ],
+      "links": [
+        {
+          "from": "ADrug.csp",
+          "line": 2,
+          "reference": "ADrug.js",
+          "to": "ADrug.js"
+        },
+        {
+          "from": "ADrug.js",
+          "line": 1,
+          "reference": "web.ADrug.cls",
+          "to": "web.ADrug.cls"
+        },
+        {
+          "from": "ADrug.js",
+          "line": 2,
+          "reference": "ADrugXls.csp",
+          "to": "ADrugXls.csp"
+        },
+        {
+          "from": "ADrugXls.csp",
+          "line": 1,
+          "reference": "web.ADrug.cls",
+          "to": "web.ADrug.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "卒中检诊登记要加拍照入口",
+      "label": "AStroke.csp",
+      "required": [
+        "AStroke.csp",
+        "AStroke.js",
+        "web.AStroke.cls",
+        "AStrokeXls.csp"
+      ],
+      "top": [
+        "AStroke.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "AStroke.csp",
+      "files": [
+        {
+          "file": "AStroke.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「卒中检诊登记」",
+          "sha256": "7c5f21983f218380c56272da61f15d3aea762b155e3998b4f1522f13e92bd3a2"
+        },
+        {
+          "file": "AStroke.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AStroke.csp 第 2 行引用 AStroke.js",
+          "sha256": "a37b4065795ee4c75421f493417914ebd772668a8d3eee5103736631b91e70c8"
+        },
+        {
+          "file": "web.AStroke.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "AStroke.js 第 1 行引用 web.AStroke.cls",
+          "sha256": "0121f4108f7d7edb91e41a9c76cfafeab4b444dd13fe4d0c905c7dec99d7f06c"
+        },
+        {
+          "file": "AStrokeXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AStroke.js 第 2 行引用 AStrokeXls.csp",
+          "sha256": "7af929e47eb25a7ddd8dbb55dcfc41958aabe546f9d763448609765ea2e261bc"
+        }
+      ],
+      "links": [
+        {
+          "from": "AStroke.csp",
+          "line": 2,
+          "reference": "AStroke.js",
+          "to": "AStroke.js"
+        },
+        {
+          "from": "AStroke.js",
+          "line": 1,
+          "reference": "web.AStroke.cls",
+          "to": "web.AStroke.cls"
+        },
+        {
+          "from": "AStroke.js",
+          "line": 2,
+          "reference": "AStrokeXls.csp",
+          "to": "AStrokeXls.csp"
+        },
+        {
+          "from": "AStrokeXls.csp",
+          "line": 1,
+          "reference": "web.AStroke.cls",
+          "to": "web.AStroke.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "病区统计报表按月统计",
+      "label": "AWard.csp",
+      "required": [
+        "AWard.csp",
+        "AWard.js",
+        "web.AWard.cls",
+        "AWardXls.csp"
+      ],
+      "top": [
+        "AWard.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "AWard.csp",
+      "files": [
+        {
+          "file": "AWard.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「病区统计报表」",
+          "sha256": "6b847c319acbb00f8c4dd52508d189930f35d37f91238513e07ff82196ff37ac"
+        },
+        {
+          "file": "AWard.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AWard.csp 第 2 行引用 AWard.js",
+          "sha256": "30c3a4cedf2cf10f629962482aa7ee028ea196e0f5da78e4d1a5171b1485791d"
+        },
+        {
+          "file": "web.AWard.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "AWard.js 第 1 行引用 web.AWard.cls",
+          "sha256": "d4b062b9a3ef20b12cdbfc5ff40c9073a98c4243ea306b5909e6bf0a8131f1a3"
+        },
+        {
+          "file": "AWardXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AWard.js 第 2 行引用 AWardXls.csp",
+          "sha256": "7a479fe7299740f2b2df17484841b8df0459622e01f0afe57e61e8a6c83f07d3"
+        }
+      ],
+      "links": [
+        {
+          "from": "AWard.csp",
+          "line": 2,
+          "reference": "AWard.js",
+          "to": "AWard.js"
+        },
+        {
+          "from": "AWard.js",
+          "line": 1,
+          "reference": "web.AWard.cls",
+          "to": "web.AWard.cls"
+        },
+        {
+          "from": "AWard.js",
+          "line": 2,
+          "reference": "AWardXls.csp",
+          "to": "AWardXls.csp"
+        },
+        {
+          "from": "AWardXls.csp",
+          "line": 1,
+          "reference": "web.AWard.cls",
+          "to": "web.AWard.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "采血排队列表支持跨科室显示",
+      "label": "ABlood.csp",
+      "required": [
+        "ABlood.csp",
+        "ABlood.js",
+        "web.ABlood.cls",
+        "ABloodXls.csp"
+      ],
+      "top": [
+        "ABlood.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "ABlood.csp",
+      "files": [
+        {
+          "file": "ABlood.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「采血排队列表」",
+          "sha256": "4de4a2273dfd397d36b594daf1e3d5557de950d08db7f002d1d2215b9e7dc9a6"
+        },
+        {
+          "file": "ABlood.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ABlood.csp 第 2 行引用 ABlood.js",
+          "sha256": "7a12d1e71a28c87474d01f7ca7cdc48a5465c72bce1c2c4ad8427be7a0a9bcc4"
+        },
+        {
+          "file": "web.ABlood.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "ABlood.js 第 1 行引用 web.ABlood.cls",
+          "sha256": "3e8530ac3fb7d38b1af6decd178f0f631f57e53f9756a840e46d49e8ea1b6b9d"
+        },
+        {
+          "file": "ABloodXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ABlood.js 第 2 行引用 ABloodXls.csp",
+          "sha256": "60993d7e537ce45b976589f5b544aa95bd1969094b99c7520dcd24bb37131149"
+        }
+      ],
+      "links": [
+        {
+          "from": "ABlood.csp",
+          "line": 2,
+          "reference": "ABlood.js",
+          "to": "ABlood.js"
+        },
+        {
+          "from": "ABlood.js",
+          "line": 1,
+          "reference": "web.ABlood.cls",
+          "to": "web.ABlood.cls"
+        },
+        {
+          "from": "ABlood.js",
+          "line": 2,
+          "reference": "ABloodXls.csp",
+          "to": "ABloodXls.csp"
+        },
+        {
+          "from": "ABloodXls.csp",
+          "line": 1,
+          "reference": "web.ABlood.cls",
+          "to": "web.ABlood.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "医生站里病案归档清单增加筛选",
+      "label": "AAudit.csp",
+      "required": [
+        "AAudit.csp",
+        "AAudit.js",
+        "web.AAudit.cls",
+        "AAuditXls.csp"
+      ],
+      "top": [
+        "AAudit.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "AAudit.csp",
+      "files": [
+        {
+          "file": "AAudit.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「病案归档清单」",
+          "sha256": "071bd4977091635efaa037824c02b74a18585b11ce63a17f7de187eaf988f318"
+        },
+        {
+          "file": "AAudit.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AAudit.csp 第 2 行引用 AAudit.js",
+          "sha256": "39f49aa98d98e05c53b28983d969c0c302dcc29dadd2c8af097be064b49b9151"
+        },
+        {
+          "file": "web.AAudit.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "AAudit.js 第 1 行引用 web.AAudit.cls",
+          "sha256": "c0e0dcf653d1e17b0f69d99f14218ba674b10f5c9c08c1885bdeeae050f40dbe"
+        },
+        {
+          "file": "AAuditXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AAudit.js 第 2 行引用 AAuditXls.csp",
+          "sha256": "673f7ccb5b4422eb59c5db66fb78d8f915db60841352f3043779715530b827dc"
+        }
+      ],
+      "links": [
+        {
+          "from": "AAudit.csp",
+          "line": 2,
+          "reference": "AAudit.js",
+          "to": "AAudit.js"
+        },
+        {
+          "from": "AAudit.js",
+          "line": 1,
+          "reference": "web.AAudit.cls",
+          "to": "web.AAudit.cls"
+        },
+        {
+          "from": "AAudit.js",
+          "line": 2,
+          "reference": "AAuditXls.csp",
+          "to": "AAuditXls.csp"
+        },
+        {
+          "from": "AAuditXls.csp",
+          "line": 1,
+          "reference": "web.AAudit.cls",
+          "to": "web.AAudit.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "检验结果浏览元素对齐",
+      "label": "ALab.csp",
+      "required": [
+        "ALab.csp",
+        "ALab.js",
+        "web.ALab.cls",
+        "ALabXls.csp"
+      ],
+      "top": [
+        "ALab.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "ALab.csp",
+      "files": [
+        {
+          "file": "ALab.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「检验结果浏览」",
+          "sha256": "38d30a76ae502033c406040182963e73d3e623a240fcf5eb5547028e600c41ec"
+        },
+        {
+          "file": "ALab.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ALab.csp 第 2 行引用 ALab.js",
+          "sha256": "f296c6065de0da7981b131a97bdb1fa73cfb0f0821082050e80f725134c1edee"
+        },
+        {
+          "file": "web.ALab.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "ALab.js 第 1 行引用 web.ALab.cls",
+          "sha256": "89f1b462f8d4f78a484a729424bc109555ba03dabe85e1c079d00b10d3a44d36"
+        },
+        {
+          "file": "ALabXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "ALab.js 第 2 行引用 ALabXls.csp",
+          "sha256": "9ba4cf1df1d9842debc3c26e4b849f6c6fbc9acb7adab5b34755c2eed470dd80"
+        }
+      ],
+      "links": [
+        {
+          "from": "ALab.csp",
+          "line": 2,
+          "reference": "ALab.js",
+          "to": "ALab.js"
+        },
+        {
+          "from": "ALab.js",
+          "line": 1,
+          "reference": "web.ALab.cls",
+          "to": "web.ALab.cls"
+        },
+        {
+          "from": "ALab.js",
+          "line": 2,
+          "reference": "ALabXls.csp",
+          "to": "ALabXls.csp"
+        },
+        {
+          "from": "ALabXls.csp",
+          "line": 1,
+          "reference": "web.ALab.cls",
+          "to": "web.ALab.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "补打记录查询中展示工号",
+      "label": "APrint.csp",
+      "required": [
+        "APrint.csp",
+        "APrint.js",
+        "web.APrint.cls",
+        "APrintXls.csp"
+      ],
+      "top": [
+        "APrint.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "APrint.csp",
+      "files": [
+        {
+          "file": "APrint.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「补打记录查询」",
+          "sha256": "be80bc3cd84a1d3b12a5f4550073ae932f429aa42dad522fc304b0f14d61def9"
+        },
+        {
+          "file": "APrint.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "APrint.csp 第 2 行引用 APrint.js",
+          "sha256": "d28decd97e575610f80caaa005a85f53ffe033e333bfa66d87078889efe0ff4e"
+        },
+        {
+          "file": "web.APrint.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "APrint.js 第 1 行引用 web.APrint.cls",
+          "sha256": "b2f7ded16ba0bba2627785f556f87a6c50e2c7bd20363a691b1bddc0168b187d"
+        },
+        {
+          "file": "APrintXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "APrint.js 第 2 行引用 APrintXls.csp",
+          "sha256": "c9893d0508b02b859e2e9936721499e250ce8ae413bab6b125082583618f3d79"
+        }
+      ],
+      "links": [
+        {
+          "from": "APrint.csp",
+          "line": 2,
+          "reference": "APrint.js",
+          "to": "APrint.js"
+        },
+        {
+          "from": "APrint.js",
+          "line": 1,
+          "reference": "web.APrint.cls",
+          "to": "web.APrint.cls"
+        },
+        {
+          "from": "APrint.js",
+          "line": 2,
+          "reference": "APrintXls.csp",
+          "to": "APrintXls.csp"
+        },
+        {
+          "from": "APrintXls.csp",
+          "line": 1,
+          "reference": "web.APrint.cls",
+          "to": "web.APrint.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "A",
+      "query": "同名会诊页",
+      "label": "",
+      "required": [],
+      "top": [
+        "AEast.csp",
+        "AWest.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "",
+      "files": [],
+      "links": [],
+      "warnings": [
+        "多个同名或不同业务入口均匹配，请明确选择。"
+      ]
+    },
+    {
+      "scope": "A",
+      "query": "动态调用页",
+      "label": "",
+      "required": [],
+      "top": [
+        "AD.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "AD.csp",
+      "files": [
+        {
+          "file": "AD.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「动态调用页」",
+          "sha256": "14084fbf54e0acf9171dbbd7b2fc88ebd0d6a4790da204b4a7dae0d49162b92c"
+        }
+      ],
+      "links": [
+        {
+          "from": "AD.csp",
+          "line": 2,
+          "reference": "动态后台调用 L2",
+          "issue": "需人工确认后台类"
+        }
+      ],
+      "warnings": [
+        "AD.csp 第 2 行 · 需人工确认后台类 · 动态后台调用 L2"
+      ]
+    },
+    {
+      "scope": "A",
+      "query": "无效导出页",
+      "label": "",
+      "required": [],
+      "top": [
+        "AM.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "AM.csp",
+      "files": [
+        {
+          "file": "AM.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「无效导出页」",
+          "sha256": "e7ab0017b10c5b59c040be5011451a7b56027537fc5102cf765f6ffe1aa3a28c"
+        },
+        {
+          "file": "Missing.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "AM.csp 第 2 行引用 Missing.csp"
+        }
+      ],
+      "links": [
+        {
+          "from": "AM.csp",
+          "line": 2,
+          "reference": "Missing.csp",
+          "issue": "授权样本缺件，请确认精确路径后补取",
+          "to": "Missing.csp"
+        }
+      ],
+      "warnings": [
+        "AM.csp 第 2 行 · 授权样本缺件，请确认精确路径后补取 · Missing.csp",
+        "待核实的缺件 · Missing.csp"
+      ]
+    },
+    {
+      "scope": "A",
+      "query": "跨目录页面",
+      "label": "",
+      "required": [],
+      "top": [
+        "AP.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "AP.csp",
+      "files": [
+        {
+          "file": "AP.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「跨目录页面」",
+          "sha256": "dd66784b7fa43bac2455df1de2a1c87cbe0a31dee9a9017e2dd8688c63e50695"
+        }
+      ],
+      "links": [
+        {
+          "from": "AP.csp",
+          "line": 2,
+          "reference": "../other.js",
+          "issue": "引用越界、动态或路径不受支持"
+        }
+      ],
+      "warnings": [
+        "AP.csp 第 2 行 · 引用越界、动态或路径不受支持 · ../other.js"
+      ]
+    },
+    {
+      "scope": "A",
+      "query": "找不到的菜单",
+      "label": "",
+      "required": [],
+      "top": [],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "",
+      "files": [],
+      "links": [],
+      "warnings": [
+        "无匹配入口，请提供授权样本或手工指定文件。"
+      ]
+    },
+    {
+      "scope": "B",
+      "query": "请为会诊明细统计增加会诊人筛选，导出同步",
+      "label": "BConsult.csp",
+      "required": [
+        "BConsult.csp",
+        "BConsult.js",
+        "web.BConsult.cls",
+        "BConsultXls.csp"
+      ],
+      "top": [
+        "BConsult.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BConsult.csp",
+      "files": [
+        {
+          "file": "BConsult.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「会诊明细统计」",
+          "sha256": "a0532b762046cfc0fd0d29142b1181df7dcee952e612b0d6e148fc0950be3ab1"
+        },
+        {
+          "file": "BConsult.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BConsult.csp 第 2 行引用 BConsult.js",
+          "sha256": "e97af89634ce98b96b30377553b0bda2423005b5b7aaf1e5ed5dcb813b227440"
+        },
+        {
+          "file": "web.BConsult.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BConsult.js 第 1 行引用 web.BConsult.cls",
+          "sha256": "4d95b5a22df58ef4cc0f75b24d1121090773953c82831c0c9e6e54d10a41af79"
+        },
+        {
+          "file": "BConsultXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BConsult.js 第 2 行引用 BConsultXls.csp",
+          "sha256": "749876decd014f44c98e590c2130974c1eae066752e9924f512dac2beb5692c4"
+        }
+      ],
+      "links": [
+        {
+          "from": "BConsult.csp",
+          "line": 2,
+          "reference": "BConsult.js",
+          "to": "BConsult.js"
+        },
+        {
+          "from": "BConsult.js",
+          "line": 1,
+          "reference": "web.BConsult.cls",
+          "to": "web.BConsult.cls"
+        },
+        {
+          "from": "BConsult.js",
+          "line": 2,
+          "reference": "BConsultXls.csp",
+          "to": "BConsultXls.csp"
+        },
+        {
+          "from": "BConsultXls.csp",
+          "line": 1,
+          "reference": "web.BConsult.cls",
+          "to": "web.BConsult.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "急诊的“预检分诊记录”新增绿色通道原因",
+      "label": "BTriage.csp",
+      "required": [
+        "BTriage.csp",
+        "BTriage.js",
+        "web.BTriage.cls",
+        "BTriageXls.csp"
+      ],
+      "top": [
+        "BTriage.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BTriage.csp",
+      "files": [
+        {
+          "file": "BTriage.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「预检分诊记录」",
+          "sha256": "2e37053e365f3482c24ed6a482979b18f630442ad298af4c4471ba25617f9a06"
+        },
+        {
+          "file": "BTriage.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BTriage.csp 第 2 行引用 BTriage.js",
+          "sha256": "2fca03f683638bb9b48c59460f739b10d86f4dfee7ee8f297b35b91a0bc513d3"
+        },
+        {
+          "file": "web.BTriage.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BTriage.js 第 1 行引用 web.BTriage.cls",
+          "sha256": "39aee818adfb6b7538a77de62e9fea280429ac7c59661b45464bc47754b92960"
+        },
+        {
+          "file": "BTriageXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BTriage.js 第 2 行引用 BTriageXls.csp",
+          "sha256": "3bb358737bc9dcc275aeb829522483c8df74141887848fd7846a6a9898edc95a"
+        }
+      ],
+      "links": [
+        {
+          "from": "BTriage.csp",
+          "line": 2,
+          "reference": "BTriage.js",
+          "to": "BTriage.js"
+        },
+        {
+          "from": "BTriage.js",
+          "line": 1,
+          "reference": "web.BTriage.cls",
+          "to": "web.BTriage.cls"
+        },
+        {
+          "from": "BTriage.js",
+          "line": 2,
+          "reference": "BTriageXls.csp",
+          "to": "BTriageXls.csp"
+        },
+        {
+          "from": "BTriageXls.csp",
+          "line": 1,
+          "reference": "web.BTriage.cls",
+          "to": "web.BTriage.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "护士执行单按条码定位就诊，支持打印",
+      "label": "BNurse.csp",
+      "required": [
+        "BNurse.csp",
+        "BNurse.js",
+        "web.BNurse.cls",
+        "BNurseXls.csp"
+      ],
+      "top": [
+        "BNurse.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BNurse.csp",
+      "files": [
+        {
+          "file": "BNurse.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「护士执行单」",
+          "sha256": "0a15e729fd2a4bb3bb87a38981f367393258ce7bc4eba51d8889377a61b243b7"
+        },
+        {
+          "file": "BNurse.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BNurse.csp 第 2 行引用 BNurse.js",
+          "sha256": "28aa26c4bcc759865d1a2cf22085b101144cf2e33ca13f3aec30066d11373ce2"
+        },
+        {
+          "file": "web.BNurse.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BNurse.js 第 1 行引用 web.BNurse.cls",
+          "sha256": "3a7d52f086c212f07fdaaa2038452d0d370fedfd063c2d2d5f7898d0cdac283b"
+        },
+        {
+          "file": "BNurseXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BNurse.js 第 2 行引用 BNurseXls.csp",
+          "sha256": "4a98b1352f2fd0f4dd19d733b25a32899002c2311fd8fba4e3756b373adba2e1"
+        }
+      ],
+      "links": [
+        {
+          "from": "BNurse.csp",
+          "line": 2,
+          "reference": "BNurse.js",
+          "to": "BNurse.js"
+        },
+        {
+          "from": "BNurse.js",
+          "line": 1,
+          "reference": "web.BNurse.cls",
+          "to": "web.BNurse.cls"
+        },
+        {
+          "from": "BNurse.js",
+          "line": 2,
+          "reference": "BNurseXls.csp",
+          "to": "BNurseXls.csp"
+        },
+        {
+          "from": "BNurseXls.csp",
+          "line": 1,
+          "reference": "web.BNurse.cls",
+          "to": "web.BNurse.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "改处方明细查询，增加收费状态",
+      "label": "BDrug.csp",
+      "required": [
+        "BDrug.csp",
+        "BDrug.js",
+        "web.BDrug.cls",
+        "BDrugXls.csp"
+      ],
+      "top": [
+        "BDrug.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BDrug.csp",
+      "files": [
+        {
+          "file": "BDrug.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「处方明细查询」",
+          "sha256": "1c7dd1656a5dd9641a920227d33231373bf27a2b05d0c573fae494736592dcb4"
+        },
+        {
+          "file": "BDrug.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BDrug.csp 第 2 行引用 BDrug.js",
+          "sha256": "988aa9d24b61087ca3ab9a3235c69572da5542a5b809ce8e9c91d9f185221948"
+        },
+        {
+          "file": "web.BDrug.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BDrug.js 第 1 行引用 web.BDrug.cls",
+          "sha256": "d07f05e7b20fb8c9cb88a883d9cc6a4931efb61cd534b6f8c5a27c51f28aa913"
+        },
+        {
+          "file": "BDrugXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BDrug.js 第 2 行引用 BDrugXls.csp",
+          "sha256": "84aaabb83a1da837c479badd40af54b8abab3e3609cde987875ce2ec765913a5"
+        }
+      ],
+      "links": [
+        {
+          "from": "BDrug.csp",
+          "line": 2,
+          "reference": "BDrug.js",
+          "to": "BDrug.js"
+        },
+        {
+          "from": "BDrug.js",
+          "line": 1,
+          "reference": "web.BDrug.cls",
+          "to": "web.BDrug.cls"
+        },
+        {
+          "from": "BDrug.js",
+          "line": 2,
+          "reference": "BDrugXls.csp",
+          "to": "BDrugXls.csp"
+        },
+        {
+          "from": "BDrugXls.csp",
+          "line": 1,
+          "reference": "web.BDrug.cls",
+          "to": "web.BDrug.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "卒中检诊登记要加拍照入口",
+      "label": "BStroke.csp",
+      "required": [
+        "BStroke.csp",
+        "BStroke.js",
+        "web.BStroke.cls",
+        "BStrokeXls.csp"
+      ],
+      "top": [
+        "BStroke.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BStroke.csp",
+      "files": [
+        {
+          "file": "BStroke.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「卒中检诊登记」",
+          "sha256": "4c17ab3887c42dd98fa5b9967d0b71dda9f05c656226a3203513d5e5550ad747"
+        },
+        {
+          "file": "BStroke.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BStroke.csp 第 2 行引用 BStroke.js",
+          "sha256": "9f3c1f6b5056a5f9484175b70103f5074614a23dd5700a5648f1ba0ab26c1bd4"
+        },
+        {
+          "file": "web.BStroke.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BStroke.js 第 1 行引用 web.BStroke.cls",
+          "sha256": "e9918e769a9e42aa4d6afb384de989cbe6bd33322cdabacca2a48bb8b2c36394"
+        },
+        {
+          "file": "BStrokeXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BStroke.js 第 2 行引用 BStrokeXls.csp",
+          "sha256": "a05d3dfc14082252f77adc932fdf3e2b974641a7102d0497769c6ba3872f12dc"
+        }
+      ],
+      "links": [
+        {
+          "from": "BStroke.csp",
+          "line": 2,
+          "reference": "BStroke.js",
+          "to": "BStroke.js"
+        },
+        {
+          "from": "BStroke.js",
+          "line": 1,
+          "reference": "web.BStroke.cls",
+          "to": "web.BStroke.cls"
+        },
+        {
+          "from": "BStroke.js",
+          "line": 2,
+          "reference": "BStrokeXls.csp",
+          "to": "BStrokeXls.csp"
+        },
+        {
+          "from": "BStrokeXls.csp",
+          "line": 1,
+          "reference": "web.BStroke.cls",
+          "to": "web.BStroke.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "病区统计报表按月统计",
+      "label": "BWard.csp",
+      "required": [
+        "BWard.csp",
+        "BWard.js",
+        "web.BWard.cls",
+        "BWardXls.csp"
+      ],
+      "top": [
+        "BWard.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BWard.csp",
+      "files": [
+        {
+          "file": "BWard.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「病区统计报表」",
+          "sha256": "78c8225e1d68a0cc896c368613a7076020210b0240a3600844d6d7e0b0bee97e"
+        },
+        {
+          "file": "BWard.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BWard.csp 第 2 行引用 BWard.js",
+          "sha256": "f27521743577a80d583af3082d608d49e622d8f22103206273056fcd922bb246"
+        },
+        {
+          "file": "web.BWard.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BWard.js 第 1 行引用 web.BWard.cls",
+          "sha256": "7a30702f0ceb219fdd17a390dcfbba8dd498a502d5cb275aa51940d8978243ec"
+        },
+        {
+          "file": "BWardXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BWard.js 第 2 行引用 BWardXls.csp",
+          "sha256": "52f19542b38e97e039842fd339ca601a681074f440abc28562f32e2d2505e6ca"
+        }
+      ],
+      "links": [
+        {
+          "from": "BWard.csp",
+          "line": 2,
+          "reference": "BWard.js",
+          "to": "BWard.js"
+        },
+        {
+          "from": "BWard.js",
+          "line": 1,
+          "reference": "web.BWard.cls",
+          "to": "web.BWard.cls"
+        },
+        {
+          "from": "BWard.js",
+          "line": 2,
+          "reference": "BWardXls.csp",
+          "to": "BWardXls.csp"
+        },
+        {
+          "from": "BWardXls.csp",
+          "line": 1,
+          "reference": "web.BWard.cls",
+          "to": "web.BWard.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "采血排队列表支持跨科室显示",
+      "label": "BBlood.csp",
+      "required": [
+        "BBlood.csp",
+        "BBlood.js",
+        "web.BBlood.cls",
+        "BBloodXls.csp"
+      ],
+      "top": [
+        "BBlood.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BBlood.csp",
+      "files": [
+        {
+          "file": "BBlood.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「采血排队列表」",
+          "sha256": "9bc7ee3fe47c4b90ba597fe16e11548da942d95a93179b36c86997deca8a7adc"
+        },
+        {
+          "file": "BBlood.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BBlood.csp 第 2 行引用 BBlood.js",
+          "sha256": "073d61adca78444405350f00b04984823f17a62e897df30660a61b2fc44d2f00"
+        },
+        {
+          "file": "web.BBlood.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BBlood.js 第 1 行引用 web.BBlood.cls",
+          "sha256": "bc27909094d33c44189077dbfe22a99c8fd2491ebc77004653a70457032bc289"
+        },
+        {
+          "file": "BBloodXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BBlood.js 第 2 行引用 BBloodXls.csp",
+          "sha256": "c490ec3bb867a30cde316dd6973bc695c081549b1bd9991ba00f37e2dcb8b692"
+        }
+      ],
+      "links": [
+        {
+          "from": "BBlood.csp",
+          "line": 2,
+          "reference": "BBlood.js",
+          "to": "BBlood.js"
+        },
+        {
+          "from": "BBlood.js",
+          "line": 1,
+          "reference": "web.BBlood.cls",
+          "to": "web.BBlood.cls"
+        },
+        {
+          "from": "BBlood.js",
+          "line": 2,
+          "reference": "BBloodXls.csp",
+          "to": "BBloodXls.csp"
+        },
+        {
+          "from": "BBloodXls.csp",
+          "line": 1,
+          "reference": "web.BBlood.cls",
+          "to": "web.BBlood.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "医生站里病案归档清单增加筛选",
+      "label": "BAudit.csp",
+      "required": [
+        "BAudit.csp",
+        "BAudit.js",
+        "web.BAudit.cls",
+        "BAuditXls.csp"
+      ],
+      "top": [
+        "BAudit.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BAudit.csp",
+      "files": [
+        {
+          "file": "BAudit.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「病案归档清单」",
+          "sha256": "08a228122af70fea3b5a64ef679bb35daf76d9ddeb612a213a84db01e90023c7"
+        },
+        {
+          "file": "BAudit.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BAudit.csp 第 2 行引用 BAudit.js",
+          "sha256": "dd8e54a77a816578eed5aad0a52f733f15fd62ea46ba5865fdb07816ff8e1d8e"
+        },
+        {
+          "file": "web.BAudit.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BAudit.js 第 1 行引用 web.BAudit.cls",
+          "sha256": "5f70f6f8d6a4017ad1fb50307da9f538117288481462d5f970e8b54dea443550"
+        },
+        {
+          "file": "BAuditXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BAudit.js 第 2 行引用 BAuditXls.csp",
+          "sha256": "9388c78ca20a0a0cc6009f9b0b4afe451a424f761f469a9b112acf2261b896fa"
+        }
+      ],
+      "links": [
+        {
+          "from": "BAudit.csp",
+          "line": 2,
+          "reference": "BAudit.js",
+          "to": "BAudit.js"
+        },
+        {
+          "from": "BAudit.js",
+          "line": 1,
+          "reference": "web.BAudit.cls",
+          "to": "web.BAudit.cls"
+        },
+        {
+          "from": "BAudit.js",
+          "line": 2,
+          "reference": "BAuditXls.csp",
+          "to": "BAuditXls.csp"
+        },
+        {
+          "from": "BAuditXls.csp",
+          "line": 1,
+          "reference": "web.BAudit.cls",
+          "to": "web.BAudit.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "检验结果浏览元素对齐",
+      "label": "BLab.csp",
+      "required": [
+        "BLab.csp",
+        "BLab.js",
+        "web.BLab.cls",
+        "BLabXls.csp"
+      ],
+      "top": [
+        "BLab.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BLab.csp",
+      "files": [
+        {
+          "file": "BLab.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「检验结果浏览」",
+          "sha256": "8fc7d7f76967390797f51aa34826f6478dba6528f69a11fe85bf592b9a2d7037"
+        },
+        {
+          "file": "BLab.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BLab.csp 第 2 行引用 BLab.js",
+          "sha256": "4d1ab3b5971711489061e8a3afec7893fc41346c186f02911f5579e354bdca85"
+        },
+        {
+          "file": "web.BLab.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BLab.js 第 1 行引用 web.BLab.cls",
+          "sha256": "0f17cba6a7379212016915d8c4d657e80d886fa4141ca2e118bfad5cecca2583"
+        },
+        {
+          "file": "BLabXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BLab.js 第 2 行引用 BLabXls.csp",
+          "sha256": "e33dbfb295ff96f06d4cc0794a40770f6f117666ca413b9ef931a819fb88ad7a"
+        }
+      ],
+      "links": [
+        {
+          "from": "BLab.csp",
+          "line": 2,
+          "reference": "BLab.js",
+          "to": "BLab.js"
+        },
+        {
+          "from": "BLab.js",
+          "line": 1,
+          "reference": "web.BLab.cls",
+          "to": "web.BLab.cls"
+        },
+        {
+          "from": "BLab.js",
+          "line": 2,
+          "reference": "BLabXls.csp",
+          "to": "BLabXls.csp"
+        },
+        {
+          "from": "BLabXls.csp",
+          "line": 1,
+          "reference": "web.BLab.cls",
+          "to": "web.BLab.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "补打记录查询中展示工号",
+      "label": "BPrint.csp",
+      "required": [
+        "BPrint.csp",
+        "BPrint.js",
+        "web.BPrint.cls",
+        "BPrintXls.csp"
+      ],
+      "top": [
+        "BPrint.csp"
+      ],
+      "coverage": 1,
+      "accepted": true,
+      "wrong": false,
+      "entry": "BPrint.csp",
+      "files": [
+        {
+          "file": "BPrint.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「补打记录查询」",
+          "sha256": "5912c24ca4598be764a82c72c7f1b7868bb262c5953c92aee9234634e839b359"
+        },
+        {
+          "file": "BPrint.js",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BPrint.csp 第 2 行引用 BPrint.js",
+          "sha256": "ef8c2b833e7e7741737e419393dad5f01ed65f9b1da3e95aac6f2a26ff8b2620"
+        },
+        {
+          "file": "web.BPrint.cls",
+          "role": "dependency",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "BPrint.js 第 1 行引用 web.BPrint.cls",
+          "sha256": "326013aeb9cdc2df6071b0339fa6c4211fe1f2bac9cc5004a9e222dd2a23080a"
+        },
+        {
+          "file": "BPrintXls.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BPrint.js 第 2 行引用 BPrintXls.csp",
+          "sha256": "9807546b3da6aab820da5c1ef9f6f29db7ded0d495a41ee60bbd1b7cdc673ef3"
+        }
+      ],
+      "links": [
+        {
+          "from": "BPrint.csp",
+          "line": 2,
+          "reference": "BPrint.js",
+          "to": "BPrint.js"
+        },
+        {
+          "from": "BPrint.js",
+          "line": 1,
+          "reference": "web.BPrint.cls",
+          "to": "web.BPrint.cls"
+        },
+        {
+          "from": "BPrint.js",
+          "line": 2,
+          "reference": "BPrintXls.csp",
+          "to": "BPrintXls.csp"
+        },
+        {
+          "from": "BPrintXls.csp",
+          "line": 1,
+          "reference": "web.BPrint.cls",
+          "to": "web.BPrint.cls"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "scope": "B",
+      "query": "同名会诊页",
+      "label": "",
+      "required": [],
+      "top": [
+        "BEast.csp",
+        "BWest.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "",
+      "files": [],
+      "links": [],
+      "warnings": [
+        "多个同名或不同业务入口均匹配，请明确选择。"
+      ]
+    },
+    {
+      "scope": "B",
+      "query": "动态调用页",
+      "label": "",
+      "required": [],
+      "top": [
+        "BD.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "BD.csp",
+      "files": [
+        {
+          "file": "BD.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「动态调用页」",
+          "sha256": "14084fbf54e0acf9171dbbd7b2fc88ebd0d6a4790da204b4a7dae0d49162b92c"
+        }
+      ],
+      "links": [
+        {
+          "from": "BD.csp",
+          "line": 2,
+          "reference": "动态后台调用 L2",
+          "issue": "需人工确认后台类"
+        }
+      ],
+      "warnings": [
+        "BD.csp 第 2 行 · 需人工确认后台类 · 动态后台调用 L2"
+      ]
+    },
+    {
+      "scope": "B",
+      "query": "无效导出页",
+      "label": "",
+      "required": [],
+      "top": [
+        "BM.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "BM.csp",
+      "files": [
+        {
+          "file": "BM.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「无效导出页」",
+          "sha256": "e7ab0017b10c5b59c040be5011451a7b56027537fc5102cf765f6ffe1aa3a28c"
+        },
+        {
+          "file": "Missing.csp",
+          "role": "dependency",
+          "line": 2,
+          "purpose": "fetch",
+          "reason": "BM.csp 第 2 行引用 Missing.csp"
+        }
+      ],
+      "links": [
+        {
+          "from": "BM.csp",
+          "line": 2,
+          "reference": "Missing.csp",
+          "issue": "授权样本缺件，请确认精确路径后补取",
+          "to": "Missing.csp"
+        }
+      ],
+      "warnings": [
+        "BM.csp 第 2 行 · 授权样本缺件，请确认精确路径后补取 · Missing.csp",
+        "待核实的缺件 · Missing.csp"
+      ]
+    },
+    {
+      "scope": "B",
+      "query": "跨目录页面",
+      "label": "",
+      "required": [],
+      "top": [
+        "BP.csp"
+      ],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "BP.csp",
+      "files": [
+        {
+          "file": "BP.csp",
+          "role": "entry",
+          "line": 1,
+          "purpose": "fetch",
+          "reason": "页面标题「跨目录页面」",
+          "sha256": "dd66784b7fa43bac2455df1de2a1c87cbe0a31dee9a9017e2dd8688c63e50695"
+        }
+      ],
+      "links": [
+        {
+          "from": "BP.csp",
+          "line": 2,
+          "reference": "../other.js",
+          "issue": "引用越界、动态或路径不受支持"
+        }
+      ],
+      "warnings": [
+        "BP.csp 第 2 行 · 引用越界、动态或路径不受支持 · ../other.js"
+      ]
+    },
+    {
+      "scope": "B",
+      "query": "找不到的菜单",
+      "label": "",
+      "required": [],
+      "top": [],
+      "coverage": 0,
+      "accepted": false,
+      "wrong": false,
+      "entry": "",
+      "files": [],
+      "links": [],
+      "warnings": [
+        "无匹配入口，请提供授权样本或手工指定文件。"
+      ]
+    }
+  ]
+}

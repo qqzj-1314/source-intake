@@ -39249,7 +39249,7 @@ var BOS_QUERY_FIELDS = Object.freeze([
   "type"
 ]);
 var BOS_ERRORS = Object.freeze({
-  NOT_CONFIGURED: "BOS 未配置：请仅在服务端设置 IMEDWAY_GATEWAY_KEY 和 IMEDWAY_BOS_TOKEN。",
+  NOT_CONFIGURED: "BOS 未配置：桌面端可在“设置”中填写，其他模式请在服务端进程环境设置 IMEDWAY_GATEWAY_KEY 和 IMEDWAY_BOS_TOKEN。",
   FILTER_REQUIRED: "BOS 查询必须提供 id，或至少一个按组或按人条件。",
   INVALID_ID: "BOS id 必须为整数。",
   INVALID_BODY: "BOS body 必须是可序列化且不超过 20000 字节的 JSON 对象。",
@@ -39321,12 +39321,16 @@ function normalizeQuery(input2) {
   }
   return { args, limit: query.limit };
 }
-function normalizeTransportError(error62, fallback) {
+function normalizeTransportError(error62, fallback, stage) {
   if (error62 instanceof BosError) throw error62;
   const code = error62?.code ?? error62?.status ?? error62?.cause?.code ?? error62?.cause?.status;
   if (error62?.name === "UnauthorizedError" || code === 401 || code === 403 || /\b(?:401|403|unauthorized|forbidden)\b/i.test(error62?.message || "")) fail("AUTH");
   if (error62?.name === "AbortError") fail("CANCELED");
-  if (code === -32001 || code === "ETIMEDOUT" || error62?.name === "TimeoutError") fail("TIMEOUT");
+  if (code === -32001 || code === "ETIMEDOUT" || code === 504 || error62?.name === "TimeoutError" || ["UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(code)) {
+    const timeout = new BosError("TIMEOUT", BOS_ERRORS.TIMEOUT);
+    timeout.stage = stage;
+    throw timeout;
+  }
   fail(fallback);
 }
 function verifyToolContract(listed) {
@@ -39335,6 +39339,7 @@ function verifyToolContract(listed) {
   if (!tool || schema?.type !== "object" || !Array.isArray(schema.required) || !BOS_QUERY_FIELDS.every((field) => schema.required.includes(field) && schema.properties?.[field]?.type === "string")) {
     fail("CONTRACT");
   }
+  return Object.fromEntries(schema.required.filter((field) => typeof field === "string" && schema.properties[field]?.type === "string" && !BOS_QUERY_FIELDS.includes(field)).map((field) => [field, ""]));
 }
 function sanitizeValue(value, state, depth = 0) {
   if (typeof value === "string") {
@@ -39366,7 +39371,8 @@ function sanitizeValue(value, state, depth = 0) {
   }
   return Object.fromEntries(entries);
 }
-function parseResponse(response, limit) {
+var INBOX_KEYS = ["需求号", "标题", "接受人", "接收人", "操作时间", "创建时间", "医院", "医院名称", "发起组"];
+function parseResponse(response, limit, inbox = false) {
   if (response?.isError) fail("REJECTED");
   if (!Array.isArray(response?.content) || response.content.length !== 1 || response.content[0]?.type !== "text" || typeof response.content[0].text !== "string" || response.content[0].text.length > 2e6) {
     fail(response?.content?.[0]?.text?.length > 2e6 ? "TOO_LARGE" : "MALFORMED");
@@ -39384,7 +39390,8 @@ function parseResponse(response, limit) {
   const items = payload.data.slice(0, limit).map((record2) => {
     if (!isRecord(record2)) fail("MALFORMED");
     const state = { truncated: false };
-    const sanitized = sanitizeValue(record2, state);
+    const fields = inbox ? Object.fromEntries(INBOX_KEYS.filter((k) => Object.hasOwn(record2, k)).map((k) => [k, record2[k]])) : record2;
+    const sanitized = sanitizeValue(fields, state);
     trimmedItems.push(state.truncated);
     if (Buffer.byteLength(JSON.stringify(sanitized)) > 2e5) fail("TOO_LARGE");
     return sanitized;
@@ -39403,6 +39410,7 @@ function createBosClient({
   let client = null;
   let connecting = null;
   let connected = false;
+  let requiredDefaults = {};
   const credentials = () => ({
     gateway: env.IMEDWAY_GATEWAY_KEY || "",
     token: env.IMEDWAY_BOS_TOKEN || ""
@@ -39427,16 +39435,20 @@ function createBosClient({
         Authorization: `Bearer ${gateway}`,
         "X-Gateway-Upstream-BOS-MCP-TOKEN": token
       };
-      const transport = transportFactory ? transportFactory({ url: new URL(endpoint), headers }) : new StreamableHTTPClientTransport(new URL(endpoint), { requestInit: { headers } });
+      const transport = transportFactory ? transportFactory({ url: new URL(endpoint), headers }) : new StreamableHTTPClientTransport(new URL(endpoint), {
+        requestInit: { headers, redirect: "error", credentials: "omit" }
+      });
       const nextClient = clientFactory ? clientFactory() : new Client({ name: "source-intake-bos", version: "1" });
       nextClient.onclose = () => reset(nextClient);
+      let stage = "initialize";
       try {
         await nextClient.connect(transport, { timeout: timeoutMs });
+        stage = "tools/list";
         const listed = await nextClient.listTools(void 0, { timeout: timeoutMs });
-        verifyToolContract(listed);
+        requiredDefaults = verifyToolContract(listed);
       } catch (error62) {
         await closeClient(nextClient);
-        normalizeTransportError(error62, "CONNECTION");
+        normalizeTransportError(error62, "CONNECTION", stage);
       }
       client = nextClient;
       connected = true;
@@ -39451,19 +39463,21 @@ function createBosClient({
       const { gateway, token } = credentials();
       return { configured: Boolean(gateway && token), connected };
     },
-    async query(input2, { signal } = {}) {
+    async query(input2, { signal, projection } = {}) {
       const { args, limit } = normalizeQuery(input2);
+      const inbox = projection === "personal-inbox";
+      if (inbox && (!args.tuser || args.id || !args.date || !args.date2 || args.body !== void 0 || input2.limit !== void 0)) fail("FILTER_REQUIRED");
       if (signal?.aborted) fail("CANCELED");
       const activeClient = await connect();
       if (signal?.aborted) fail("CANCELED");
       let response;
       try {
-        response = await activeClient.callTool({ name: BOS_TOOL_NAME, arguments: args }, void 0, { timeout: timeoutMs, signal });
+        response = await activeClient.callTool({ name: BOS_TOOL_NAME, arguments: { ...requiredDefaults, ...args } }, void 0, { timeout: timeoutMs, signal });
       } catch (error62) {
         await closeClient(activeClient);
-        normalizeTransportError(error62, "QUERY");
+        normalizeTransportError(error62, "QUERY", "tools/call");
       }
-      return parseResponse(response, limit);
+      return parseResponse(response, inbox ? 500 : limit, inbox);
     },
     async close() {
       if (connecting) await connecting.catch(() => {

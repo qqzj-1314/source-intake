@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "id": "source-intake",
+  "name": "我的需求",
+  "description": "P2C 离线预演 · 在 Orca 查看 BOS 需求、核对范围、自动建档并保留源码原件。",
+  "version": "0.2.3",
+  "license": "MIT",
+  "engines": { "orca": ">=1.4.324" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "contributes": {
+    "commands": [{ "id": "openDesk", "title": "打开我的需求", "when": "global" }],
+    "panels": [{ "id": "intake", "title": "我的需求", "icon": "layers", "entry": "panel.html", "ui": "html" }],
+    "customEditors": [{ "id": "desk", "title": "我的需求", "extensions": [".bosdesk"], "entry": "editor.html", "priority": "default", "contentKind": "text", "frame": "isolated" }]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" }, { "kind": "workspace:write" },
+    { "kind": "storage:own" }, { "kind": "secrets:own" }
+  ]
+}

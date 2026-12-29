@@ -1,0 +1,112 @@
+/* Formal inbox only. The practice view and native Orca surfaces keep their own layout. */
+.inbox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.inbox .ib-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  border-bottom: 1px solid var(--border); min-height: 66px; padding: 9px var(--gutter); }
+.inbox .ib-top h1 { margin-right: 6px; }
+.inbox .ib-top .ib-hint { text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+  max-width: 18%; border-radius: 6px; background: var(--light); padding: 2px 7px; }
+.inbox .ib-top .secondary { margin-left: auto; margin-right: 6px; }
+.inbox .ib-top .ib-tool { padding-inline: 7px; }
+.inbox > .status, .inbox > .failure { margin: auto; padding: var(--gutter); }
+.inbox .desk { grid-template-rows: minmax(0,1fr); }
+.inbox .list { padding-top: 12px; }
+.inbox .ib-tabs, .inbox .ib-line, .inbox .ib-attachment, .inbox .ib-checkbox, .inbox .ib-attachment > label {
+  display: flex; align-items: center; gap: 8px; }
+.inbox .ib-tabs { flex: none; margin: 0 14px 13px; gap: 2px; }
+.inbox .ib-tabs button[aria-pressed=true] { color: var(--ink); font-weight: 600; background: var(--hover); }
+.inbox .ib-tabs button:last-child { margin-left: auto; padding-inline: 8px; }
+.inbox .ib-tabs .ib-tool span, .inbox .filter .ib-tool span { display: none; }
+.inbox .filter .link { padding-inline: 4px; }
+.inbox .filter { margin-inline: 14px; gap: 5px; }
+.inbox .ib-hint { display: block; color: var(--hint); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.inbox .ib-dates { font-size: 12px; margin: 12px 17px 0; color: var(--hint); }
+.inbox summary { cursor: pointer; border-radius: 2px; overflow-wrap: anywhere; }
+.inbox summary:hover { color: var(--brand); }
+.inbox .ib-dates .ib-pair { display: block; }
+.inbox .ib-dates .ib-field { display: grid; grid-template-columns: auto 1fr; align-items: center; margin: 6px 0; }
+.inbox .ib-notice:not(:empty) { margin: 6px 16px; min-height: 38px; max-height: 27vh; overflow-y: auto; }
+.inbox .ib-notice .status, .inbox .ib-notice .failure { padding-block: 4px; }
+.inbox .ib-notice:not(:empty) ~ .rows > .empty { display: none; }
+.inbox .result-label { margin: 12px 17px 4px; overflow-wrap: anywhere; }
+.inbox .rows { flex: 1; padding-inline: 9px; }
+.inbox .case-row { padding-block: 10px; }
+.inbox .row-info { flex-wrap: wrap; gap: 4px 8px; }
+.inbox .number { overflow-wrap: anywhere; }
+.inbox .hospital { flex: 1 1 47px; }
+.inbox .ib-kind { font-size: 11px; color: var(--hint); }
+.inbox .ib-bottom { flex: none; padding: 6px 12px; border-top: 1px solid var(--border); }
+.inbox .ib-start { margin: auto; padding: 40px 20px; display: flex; flex-direction: column;
+  gap: 12px; align-items: center; text-align: center; color: var(--hint); }
+.inbox .ib-start h2 { font-size: 17px; color: var(--ink); }
+.inbox .ib-start > svg { width: 32px; height: 32px; stroke-width: 1.3; color: var(--hint); }
+.inbox .ib-start button { margin-top: 8px; }
+.inbox .ib-line { flex-wrap: wrap; justify-content: space-between; }
+.inbox .ib-line > input { flex: 1; min-width: min(100%, 118px); }
+.inbox .ib-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 0 16px; }
+.inbox .ib-input { border: 1px solid var(--border); padding: 8px 10px; font: inherit;
+  color: var(--ink); background: var(--paper); width: 100%; min-width: 0; border-radius: 7px; }
+.inbox .ib-input:disabled { opacity: .65; }
+.inbox textarea { resize: vertical; min-height: 98px; }
+.inbox .ib-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink); margin-top: 18px; }
+.inbox .ib-field > span:first-child { font-weight: 600; }
+.inbox .ib-checkbox { margin-top: 10px; font-size: 13px; cursor: pointer; }
+.inbox input[type=checkbox] { margin: 0; width: 15px; height: 15px; flex: none; accent-color: var(--brand); }
+.inbox .ib-body > .ib-hint, .inbox .ib-fields > .ib-hint { margin-top: 8px; }
+.inbox .ib-fold { margin-block: 16px; border-top: 1px solid var(--border); padding-top: 15px; }
+.inbox .ib-fold summary { font-weight: 500; font-size: 13px; }
+.inbox .ib-fold[open] summary { margin-bottom: 12px; }
+.inbox .ib-original pre { font-family: inherit; }
+.inbox pre { display: block; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.7;
+  font-size: 13px; background: var(--light); max-height: 36vh; overflow: auto; padding: 12px; border-radius: 6px; }
+.inbox .ib-linked { margin-top: 10px; border-left: 2px solid var(--border); padding-left: 12px; overflow-wrap: anywhere; }
+.inbox .ib-linked .summary { font-size: 13px; margin-top: 5px; }
+.inbox .ib-attachments { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 12px; }
+.inbox .ib-attachments h3 { margin: 0; }
+.inbox .ib-attachment { justify-content: space-between; flex-wrap: wrap; padding: 8px 0; font-size: 13px; }
+.inbox .ib-attachment > label { min-width: 0; flex: 1; align-items: flex-start; overflow-wrap: anywhere; }
+.inbox .ib-attachment > label:has(input) { cursor: pointer; }
+.inbox .ib-attachment input, .inbox .ib-attachment svg { margin-top: 3px; }
+.inbox .ib-state { color: var(--hint); font-size: 12px; }
+.inbox .ib-failed { color: var(--risk); }
+.inbox .ib-verified { color: var(--positive); }
+.inbox .ib-attachment .ib-fold { width: 100%; border: 0; margin: 0; padding: 0 0 0 22px; color: var(--hint); }
+.inbox .ib-location { margin: 16px 0 10px; border: 1px solid var(--border); background: var(--light);
+  border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+.inbox .ib-location h3 { margin: 0 0 6px; }
+.inbox .ib-location code { font-size: 12px; }
+.inbox .ib-comparison table { table-layout: fixed; width: 100%; border-collapse: collapse; margin: 14px 0;
+  font-size: 12px; overflow-wrap: anywhere; }
+.inbox .ib-comparison :is(th, td) { padding: 7px; text-align: left; vertical-align: top; border: 1px solid var(--border); white-space: pre-wrap; }
+.inbox .ib-comparison th:first-child { width: min(64px, 24%); }
+.inbox .ib-different { background: var(--highlight); }
+.inbox footer { gap: 7px; flex-wrap: wrap; }
+.inbox footer .feedback { flex-basis: min(100px, 30%); }
+.inbox footer .feedback:empty { display: none; }
+.inbox footer button:disabled { cursor: not-allowed; }
+.inbox .feedback .failure { padding-block: 0; }
+.inbox .ib-extension:empty { display: none; }
+@media (max-width: 695px) {
+  .inbox .ib-top { padding-block: 6px; min-height: 52px; gap: 2px; }
+  .inbox .ib-top .ib-tool span, .inbox .ib-top .ib-hint { display: none; }
+  .inbox .ib-top .secondary { margin-right: 3px; }
+  .inbox .ib-top .ib-tool { padding: 6px; }
+  .inbox .ib-body { padding-top: 8px; }
+  .inbox .ib-tabs { margin-block: 0 9px; }
+  .inbox .list { padding-top: 8px; }
+  .inbox .filter { min-height: 35px; }
+}
+@media (max-width: 440px) {
+  .inbox footer { flex-direction: row; align-items: center; justify-content: flex-end; gap: 6px; }
+  .inbox footer .feedback { width: 100%; flex: 1 0 100%; }
+  .inbox footer .primary { flex: 1; }
+}
+@media (max-width: 318px) {
+  .inbox .ib-top .secondary svg { display: none; }
+  .inbox .ib-top .secondary { padding-inline: 5px; }
+  .inbox .ib-tabs button { padding-inline: 7px; }
+}
+@media (max-height: 500px) {
+  .inbox .ib-top { min-height: 42px; padding-block: 5px; }
+  .inbox .ib-dates[open] { max-height: 110px; overflow-y: auto; }
+  .inbox .result-label { margin-block: 4px; }
+}
