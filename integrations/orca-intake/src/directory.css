@@ -73,6 +73,17 @@
 .dx-hit .ib-checkbox input { margin-top: 2px; }
 .dx-deps { max-height: 32vh; overflow: auto; padding-right: 8px; }
 .dx-deps .ib-hint { margin-left: 23px; }
+.dx-query-preview { max-height: 10em; overflow: auto; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.dx-evidence { margin: 6px 0; padding-inline-start: 9px; border-left: 2px solid var(--brand); color: var(--hint); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.dx-proof { font-size: 12px; line-height: 1.6; color: var(--brand); overflow-wrap: anywhere; }
+.dx-focus { border-radius: 6px; background: var(--light); padding: 10px; margin-block: 8px; overflow-wrap: anywhere; }
+.dx-focus .dx-path { display: block; margin-top: 5px; }
+.dx-ref { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.dx-ref .dx-path { margin: 4px 0; }
+.dx-trails details, .dx-picks details { margin-block: 8px; }
+.dx-trails details[open] { max-height: 32vh; overflow: auto; }
+.dx-trails summary, .dx-picks details summary { color: var(--brand); font-size: 13px; cursor: pointer; }
+.dx-trails .ib-hint { overflow-wrap: anywhere; }
 @media(max-width:760px) {
   .dx-tools { grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
   .dx-query { grid-row: 2; }

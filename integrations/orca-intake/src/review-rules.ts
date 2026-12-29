@@ -102,7 +102,10 @@ const preserved = /^(?:保留|维持|沿用|保持|仍按|继续使用)|(?:保�
 const operationBan = /禁止(?:用户)?(?:操作|点击|执行|保存|提交|编辑|修改|打印)|禁用|不可(?:操作|点击|执行|编辑)|不允许(?:操作|执行|修改)|只读/;
 function requirementText(record: CaseInfo) {
   const body = record.summary.trim() || record.title;
-  const headings = [...body.matchAll(/(?:【([^】\n]{1,24})】|\[([^\]\n]{1,24})\])\s*[:：]?\s*/g)];
+  // Only BOS sections delimit the goal. Bracketed menus, groups and field
+  // names inside it remain part of the requirement, even with a trailing colon.
+  const headings = [...body.matchAll(/(?:【([^】\n]{1,24})】|\[([^\]\n]{1,24})\])\s*[:：]?\s*/g)]
+    .filter(m => /^(?:需求提出人|提出人|需求背景|需求描述|使用环境|使用场景|现状|现状\/问题|存在问题|当前问题|复现过程|复现步骤|需求目标|需求内容|期望效果|预期结果|业务目标|验收要求|验收标准|备注|其他说明|附件说明|补充说明|(?:排除|不涉及|保留)(?:项|内容|范围|事项|功能)?)$/.test((m[1]||m[2]).trim()));
   const sections = headings.map((match, index) => ({
     name: (match[1] || match[2]).trim(),
     text: body.slice(match.index! + match[0].length, headings[index + 1]?.index).trim(),

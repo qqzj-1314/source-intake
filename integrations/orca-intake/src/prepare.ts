@@ -3,7 +3,10 @@ import {digest,field} from './profile'
 import {integer} from './case-context'
 import type {Intake,Params} from './intake'
 import type {RawSource} from './prepare-types'
-import {activeTask,jobOf,newJob,prepSession,type Dependencies,type PrepRun} from './prepare-core'
+import {activeTask,jobOf,newJob,prepSession,siteOf,siteHash,invalidated,openable,type Dependencies,type PrepRun} from './prepare-core'
+import {directoryStore} from './directory-db'
+import {directoryQuery} from './directory-query'
+import {safeFile} from './locator-graph'
 import {conflicts,describeSource,readSelection,sameName} from './prepare-files'
 import {listDevices,pollJob,startJob,submitJob,supplement} from './prepare-remote'
 import {importBatch,openBatch,revertBatch} from './prepare-import'
@@ -76,6 +79,19 @@ async function resume(run:PrepRun,p:Params){
   run.message='现有批次未重复执行，请查看状态和原件。'
 }
 
+// A recommendation, a selected file or an import alone is never a training example.
+// Bind the user's confirmation to a fresh local diff and a specific approved review.
+async function changedFile(r:PrepRun,p:Params){
+  const job=jobOf(r.data,p.batch)
+  if(!openable(job,r.c)||invalidated(job,r.data)||!['imported','opened'].includes(job.state))return
+  const review=await r.review()
+  if(!review.digest||review.stale||!review.assessment.development.length)return
+  const site=siteOf(r.c,review)
+  if(!site.hospital||!site.version||job.kind==='hospital'&&
+    (job.reviewDigest!==review.digest||!job.binding||siteHash(site)!==siteHash(job.binding.site)))return
+  return {store:directoryStore(r.session.home,r.c.identity.profile.scope),site,job,review:review.digest}
+}
+
 export function preparationActions(session:Intake,deps:Dependencies):Intake['actions']{
   const run=prepSession(session,deps)
   function action(op:(r:PrepRun,p:Params)=>Promise<void>):Intake['actions'][string]{
@@ -85,7 +101,29 @@ export function preparationActions(session:Intake,deps:Dependencies):Intake['act
     prepareGet:(p,s)=>run(p,s,false,r=>r.view()),
     prepareRead:(p,s)=>run(p,s,false,async r=>{
       if(!p.batch&&r.data.material!==r.c.material)throw Error('材料已改变，请重新选择。')
-      return readSelection(r.store,r.data,p,deps.importer)
+      const view=await readSelection(r.store,r.data,p,deps.importer)
+      if(p.mode==='diff'&&safeFile(view.file)){
+        const ctx=await changedFile(r,p)
+        if(ctx){
+          const {store,site,job,review}=ctx
+          const recorded=await store.recorded(site,r.c.caseKey,job.id,view.file)
+          if(recorded||view.changeHash)view.practice={recorded,review,scope:[site.hospital,site.campus,site.version].filter(Boolean).join(' · ')}
+        }
+      }
+      return view
+    }),
+    prepareRemember:(p,s)=>run(p,s,true,async r=>{
+      if(p.confirmed!==true||typeof p.remove!=='boolean')throw Error('请在查看原件差异后确认是否记录。')
+      const job=jobOf(r.data,p.batch)
+      await r.guard(job,false)
+      const view=await readSelection(r.store,r.data,{...p,mode:'diff',line:1},deps.importer)
+      const ctx=await changedFile(r,p)
+      if(!ctx||ctx.review!==p.review||!safeFile(view.file)||!p.remove&&(!view.changeHash||view.changeHash!==p.changeHash))
+        throw Error('范围、文件或工作副本已变化，请重新查看差异。')
+      await r.assertCurrent()
+      s?.throwIfAborted()
+      await ctx.store.remember(ctx.site,r.c.caseKey,job.id,r.c.info.number,view.file,directoryQuery(r.c.info),p.remove)
+      return {recorded:!p.remove}
     }),
     preparePick:async(p,s)=>{
       // A modal dialog holds no DB lock. Do not accept a selection back into

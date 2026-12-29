@@ -6,6 +6,7 @@ import {openState} from './local'
 import {readSamples} from './locator-source'
 import {safeFile,searchSources} from './locator-engine'
 import {useDirectory} from './directory-plan'
+import {directoryQuery} from './directory-query'
 import {locatorStore} from './locator-store'
 import type {LocatorView,LocateQuery,Menu,Plan,SourceExcerpt} from './locator-types'
 
@@ -35,7 +36,8 @@ export function parseLocateQuery(value:unknown):LocateQuery{
   const directory=selection?{
     id:singleLine(selection.id,'目录编号',96,true),
     stamp:singleLine(selection.stamp,'目录版本',64,true),
-    files:names(selection.files??[],'勾选引用'),...(prefix?{prefix}:{})
+    files:names(selection.files??[],'勾选引用'),...(prefix?{prefix}:{}),
+    ...(selection.verifiedPath===true?{verifiedPath:true}:{})
   }:undefined
   if(directory&&directory.files.length>39)throw Error('入口外最多选择 39 个引用。')
   if([entry,...extras].some(item=>excluded.some(x=>x.toLowerCase()===item.toLowerCase())))
@@ -79,8 +81,9 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
   const sameReview=latest?.reviewDigest===v.reviewDigest
   const query=mode==='get'?(sameReview?latest.query:queryFor(v)):parseLocateQuery(p.query)
   const site=siteOf(v)
+  const directoryTerm=query.query===queryFor(v).query?directoryQuery(v.c.info,query.query):query.query
   const {result,directory}=await useDirectory(session.home,v.c.identity.profile.scope,
-    {site,menus:catalog.menus,sources:catalog.sources,query})
+    {site,menus:catalog.menus,sources:catalog.sources,query,directoryTerm,caseId:v.c.caseKey})
   if(Buffer.byteLength(JSON.stringify(result))>141_000)throw Error('命中内容太多，请补充入口或缩小本地样本范围。')
   const analysis=digest(JSON.stringify([v.c.identity.profile.scope,v.c.caseKey,v.reviewDigest,catalog.digest,query,result]))
   const matches=sameReview&&latest.catalog===catalog.digest&&JSON.stringify(query)===JSON.stringify(latest.query)&&

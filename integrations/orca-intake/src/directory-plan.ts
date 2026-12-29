@@ -76,14 +76,15 @@ export async function useDirectory(home:string,scope:string,input:LocateInput):
   const found=await store.available(site)
   if(!found.repo&&!found.menus&&!query.directory)return {result:locate(input)}
   const index=await store.index(site)
-  const directory=index.suggest(site,query.query)
+  const directory=index.suggest(site,input.directoryTerm||query.query,'',input.caseId)
   const choice=query.directory
   const suggestions=directory.items
   if(!choice)return {result:locate(input),directory}
   if(directory.stamp!==choice.stamp)
     return {result:refused('原目录快照已更新，旧清单已失效。请重新核对入口、参数与依赖。'),directory}
   const detail=index.detail(choice.id)
-  if(directory.hasMenus&&detail.item.kind!=='menu')return {result:refused('当前医院已绑定菜单，请从本院入口选择。'),directory}
+  if(directory.hasMenus&&detail.item.kind!=='menu'&&(!detail.item.independent||!choice.verifiedPath))
+    return {result:refused('已有菜单必须从本院入口选择。未关联的子页须先核实院端路径和权限。'),directory}
   if(!suggestions.some(r=>r.id===choice.id))suggestions.unshift({...detail.item,reason:'已选目录入口'})
   return {result:plan(input,detail),directory}
 }

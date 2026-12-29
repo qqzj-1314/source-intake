@@ -37,4 +37,5 @@ export type PreparationView={
   handle:CaseHandle;targets:DisplayTarget[];targetId?:string;targetLabel?:string;message?:string;root?:string
   revision:number;local:StageFile[];batches:BatchView[];conflicts:string[];selected?:string;ready:boolean
 }
-export type ReadView={file:string;sha256:string;origin:string;encoding:string;start:number;lines:string[];total:number;diff?:DiffLine[];issue?:string}
+export type ReadView={file:string;sha256:string;origin:string;encoding:string;start:number;lines:string[];total:number;diff?:DiffLine[];issue?:string
+  changeHash?:string;practice?:{recorded:boolean;scope:string;review:string}}

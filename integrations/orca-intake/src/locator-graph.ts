@@ -36,7 +36,7 @@ const server = /(?:\b(?:tkMakeServerCall|tkMakeServerCallAsync|serverCall|callCl
 
 // Keep string literals for src/href extraction, but remember their boundaries
 // so a call written inside a help string cannot become a live source request.
-function scanner(file: string) {
+export function scanner(file: string) {
   let block = '';
   let template = false;
   return (line: string) => {

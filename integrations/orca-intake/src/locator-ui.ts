@@ -332,20 +332,30 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
       draft.menuId=menuId.value=''
       changed()
       void analyze()
+    },file=>{
+      if(pendingIndex||pending)return
+      if(!draft.extras.some(v=>v.toLowerCase()===file.toLowerCase())){
+        draft.extras=[...draft.extras,file]
+        extras.value=draft.extras.join('\n')
+        changed()
+      }
+      changes.open=true
+      extras.focus()
     })
     if(data.directory)slot.append(renderPicks(data.directory))
     const browse=button('检索完整目录',()=>root.dispatchEvent(new CustomEvent('browse-source-directory',{bubbles:true})),'link','search')
     const lookup=el('div','ib-line')
-    lookup.append(browse,hint('按菜单路径、文件名或个人标签补查'))
+    lookup.append(browse,hint('按菜单、页面字段、脚本内容、文件名或个人标签补查'))
     editor.append(slot,lookup)
-    directoryTargets.set(root,()=>pending||!slot.isConnected||!site.version?undefined:{site,term:draft.query,resume})
+    const currentTerm=()=>draft.query===data.query.query?(data.directory?.query||draft.query):draft.query
+    directoryTargets.set(root,()=>pending||!slot.isConnected||!site.version?undefined:{site,handle,term:currentTerm(),resume})
     async function resume(preferred:string){
       if(pending||!slot.isConnected)return
       pending=true
       root.inert=true
       try{
         const picks=await request<DirectoryPicks>('directorySuggest',{
-          epoch:identity.epoch,site,term:draft.query,preferred,
+          ...identity,site,term:currentTerm(),preferred,
         })
         if(!slot.isConnected)return
         data.directory=picks

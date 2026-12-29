@@ -141,6 +141,8 @@ export async function readSelection(store:PrepStore,data:CaseData,p:Params,impor
     if(digest(current)===meta.sha256)result.issue='工作副本与原件字节相同。'
     else if(source.text===parsed.text)result.issue='文字一致，但编码或字节序标记不同。'
     else if(source.text.replace(/\r\n?/g,'\n')===parsed.text.replace(/\r\n?/g,'\n'))result.issue='文字一致，换行格式发生变化。'
+    else if(!result.issue&&result.diff.length&&source.text.replace(/\s/g,'')!==parsed.text.replace(/\s/g,''))
+      result.changeHash=digest(current)
   }
   return result
 }

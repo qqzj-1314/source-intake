@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {field} from './profile'
-import {singleLine,integer} from './case-context'
+import {singleLine,integer,resolveCase} from './case-context'
+import {staleDirectory} from './directory-search'
 import {inputObject,type Intake,type Params} from './intake'
 import {selectSourceRoot} from './picker'
 import {directoryStore} from './directory-db'
@@ -17,11 +18,26 @@ function siteOf(value:unknown):Site|undefined{
 type Selected={scope:string;epoch:string;site?:Site;stamp:string;kind:Kind;path:string;expires:number;batch?:Batch}
 type Options={folder?:typeof selectSourceRoot;load?:typeof readDirectoryInput}
 const expired=()=>Error('导入预览已失效或账号已变化，请重新选择文件。')
-const filters:Filter[]=['all','menus','linked','source','review','reports','disabled','notes']
+const filters:Filter[]=['all','menus','linked','source','review','reports','disabled','notes','pages','indirect','recommended']
 
 export function directoryActions(session:Intake,opts:Options={}):Intake['actions']{
   // Neither a path nor row contents submitted from an editor can select a file.
   const pending=new Map<string,Selected>()
+  type Store=ReturnType<typeof directoryStore>
+  type Index=Awaited<ReturnType<Store['index']>>
+  let snapshot:{version:string;index:Index;expires:number}|undefined
+  // Reuse the verified catalog while the user opens successive result rows.
+  // Analyze, freeze and fetch never use the UI cache.
+  async function display(store:Store,epoch:string,site?:Site,expected?:string){
+    const state=await store.displayVersion(site)
+    if(expected!==undefined&&expected!==state.stamp)throw staleDirectory()
+    const version=epoch+state.version
+    if(snapshot&&version===snapshot.version&&Date.now()<snapshot.expires)return snapshot.index
+    const index=await store.index(site,state.stamp)
+    snapshot={index,version,expires:Date.now()+60_000}
+    return index
+  }
+  const ignore=async(p:Params)=>p.key?(await resolveCase(session,p)).caseKey:''
   const take=(token:unknown,scope:string,epoch:string)=>{
     const id=singleLine(token,'预览编号',64,true)
     const item=pending.get(id)
@@ -86,31 +102,32 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
       if(JSON.stringify(siteOf(p.site))!==JSON.stringify(item.site))throw expired()
       signal?.throwIfAborted()
       pending.delete(id)
+      snapshot=undefined
       return finish(p,store.apply({...item,batch:item.batch}))
     }),
     directorySearch:async p=>{
-      const {store}=await context(p)
+      const {store,epoch}=await context(p)
       const filter=(p.filter??'all') as Filter
       if(!filters.includes(filter))throw Error('请选择有效的检索范围。')
       const site=siteOf(p.site)
       const term=field(p.term,'搜索词',4000)
-      const index=await store.index(site)
-      const page=index.search(term,filter,integer(p.offset??0,'分页位置'))
+      const index=await display(store,epoch,site)
+      const page=index.search(term,filter,integer(p.offset??0,'分页位置'),20,false,await ignore(p))
       await session.state(p.epoch)
       return page
     },
     directorySuggest:async p=>{
-      const {store}=await context(p)
+      const {store,epoch}=await context(p)
       const site=siteOf(p.site)
       if(!site)throw Error('请选择已核实的医院与版本。')
-      const index=await store.index(site)
-      const result=index.suggest(site,field(p.term,'业务入口',4000),singleLine(p.preferred,'目录条目',96))
+      const index=await display(store,epoch,site)
+      const result=index.suggest(site,field(p.term,'业务入口',4000),singleLine(p.preferred,'目录条目',96),await ignore(p))
       await session.state(p.epoch)
       return result
     },
     directoryDetail:async p=>{
-      const {store}=await context(p)
-      const index=await store.index(siteOf(p.site),singleLine(p.stamp,'目录版本',64,true))
+      const {store,epoch}=await context(p)
+      const index=await display(store,epoch,siteOf(p.site),singleLine(p.stamp,'目录版本',64,true))
       const result=index.detail(singleLine(p.id,'目录条目',96,true))
       await session.state(p.epoch)
       return result

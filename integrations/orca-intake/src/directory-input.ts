@@ -8,12 +8,13 @@ import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {pythonRuntime} from './engine'
 import {decodeSource} from './locator-source'
+import {sourceSignals} from './directory-content'
 import {parseSource,safeFile,safeSample} from './locator-graph'
 import type {Batch,Entry,IndexStats,Kind,Link} from './directory-types'
 
 type RawMenu = {row:number;ID:string;Name?:string;Caption?:string;SubMenuOf?:string;MenuGroup?:string
   LinkUrl?:string;ValueExpression?:string;LinkReport?:string;JavascriptFunction?:string
-  ConditionalExpression?:string;LinkComponent?:string;ChartBook?:string}
+  ConditionalExpression?:string;LinkComponent?:string;ChartBook?:string;WorkFlow?:string}
 type Workbook = {sheet:string;rows:RawMenu[]}
 type Listing = {files:[string,number][];skipped:number}
 const sum=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -81,7 +82,12 @@ export function normalizeMenus(input:Workbook):Batch{
     if(broken)flags.push('父级缺失或循环')
     if(r.JavascriptFunction)flags.push('含启动脚本，未执行')
     if(r.ConditionalExpression)flags.push('显示条件待核实')
-    if(r.LinkComponent||r.ChartBook)flags.push('含组件或动态页签')
+    if(r.LinkComponent||r.ChartBook||r.WorkFlow)flags.push('含组件或动态页签')
+    for(const [field,code] of [['组件',r.LinkComponent],['页签簿',r.ChartBook],['工作流',r.WorkFlow]])
+      if(code&&/^\d{1,9}$/.test(code))flags.push(field+'编号 '+code+' · 待核对配置')
+    for(const m of exp.matchAll(/(?:^|[="'&\s])([a-z0-9_.-]{1,128}\.csp)(?=[?'"&#\s]|$)/gi)){
+      if(flags.length<9&&safeFile(m[1])&&!redact.test(m[1]))flags.push('参数提及 '+m[1]+' · 仅作线索')
+    }
     if(unsafe||rest.length)flags.push('含动态或敏感参数，已省略')
     if(raw&&!file)flags.push('非本地源码入口')
     const runner=!!(r.LinkReport||report||/^dhccpmrunqianreport(?:group)?\.csp$/i.test(posix.basename(file)))
@@ -134,9 +140,16 @@ export function indexSource(relative:string,bytes:Buffer,s:IndexStats):Entry{
   }
   if(pending||node.issues.length)flags.push('另有动态或未核实引用')
   const title=display(node.title,96)
+  const signals=file&&!item.unknownEncoding&&/\.(?:csp|js|cls)$/i.test(file)?sourceSignals(file,item.text):undefined
+  if(signals){
+    s.indexed=(s.indexed||0)+1
+    if(/\.csp$/i.test(file))s.indexedPages=(s.indexedPages||0)+1
+    if(item.truncated)signals.limited=true
+    if(signals.limited)s.limited=(s.limited||0)+1
+  }
   return {id:'s-'+sum(relative),kind:'source',path:relative,name:posix.basename(relative),code:'',
     title:title===node.name?'':title,file,params:'',flags,report:'',state:file&&!item.unknownEncoding?'ready':'unsupported',
-    permission:'',hash:item.sha256,refs}
+    permission:'',hash:item.sha256,refs,...(signals?{signals}:{})}
 }
 
 async function readOne(base:string,file:string,size:number){
@@ -167,6 +180,7 @@ async function readOne(base:string,file:string,size:number){
 
 async function indexRepo(input:Listing,base:string,signal?:AbortSignal):Promise<Batch>{
   const rows:Entry[]=[],s=stats()
+  let postings=0
   s.skipped=input.skipped
   for(let i=0;i<input.files.length;i+=8){
     signal?.throwIfAborted()
@@ -181,7 +195,11 @@ async function indexRepo(input:Listing,base:string,signal?:AbortSignal):Promise<
       const content=await readOne(base,file,size).catch(()=>{throw Error('源码在扫描时已变化、被重定向或无法读取，请重试。')})
       return indexSource(file,content,s)
     }))
-    for(const row of batch)if(row)rows.push(row);else s.skipped++
+    for(const row of batch)if(row){
+      postings+=row.signals?.terms.length||0
+      if(postings>160*1024*1024)throw Error('全文索引超过本机单批上限，请选择较小的项目目录。原索引未变。')
+      rows.push(row)
+    }else s.skipped++
   }
   if(!rows.length)throw Error('没有可登记的文件，原索引未变。')
   common(rows,s)

@@ -2,7 +2,9 @@ import type {DatabaseSync} from 'node:sqlite'
 import {openState} from './local.ts'
 import {digest} from './profile.ts'
 import {directoryIndex,staleDirectory,type Annotated} from './directory-search.ts'
-import type {DirectoryOverview,Summary,Entry,Note,Preview,Batch,Change} from './directory-types'
+import type {DirectoryOverview,Summary,Entry,Note,Preview,Batch,Change,Practice,Signals} from './directory-types'
+import {safeFile} from './locator-graph.ts'
+import {practiceTokens} from './directory-content.ts'
 import type {Site} from './review-types'
 
 const schema=`
@@ -19,6 +21,16 @@ CREATE TABLE IF NOT EXISTS directory_entry (
 CREATE INDEX IF NOT EXISTS directory_anchor ON directory_entry(target,anchor);
 CREATE INDEX IF NOT EXISTS directory_caption ON directory_entry(target,caption);
 CREATE INDEX IF NOT EXISTS directory_filename ON directory_entry(target,filename);
+CREATE TABLE IF NOT EXISTS directory_signal (
+  target TEXT NOT NULL REFERENCES directory_scope(target), id TEXT NOT NULL, sha TEXT NOT NULL,
+  page INTEGER NOT NULL, limited INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL,
+  PRIMARY KEY(target,id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS directory_practice (
+  account TEXT NOT NULL, target TEXT NOT NULL, caseId TEXT NOT NULL, batch TEXT NOT NULL, file TEXT NOT NULL,
+  number TEXT NOT NULL, tokens TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY(account,target,caseId,batch,file)
+) STRICT;
 CREATE TABLE IF NOT EXISTS directory_note (
   target TEXT NOT NULL, anchor TEXT NOT NULL, description TEXT NOT NULL, tags TEXT NOT NULL,
   PRIMARY KEY(target,anchor)
@@ -58,13 +70,48 @@ function older(db:DatabaseSync,target:string){
   return result
 }
 
+// Search evidence has no authority over paths, permissions or a frozen plan.
+// Keep it separate so a 0.3.x snapshot can be enriched without replacing a
+// single directory row, annotation, revision, or approved file list.
+function withoutSignals({signals,...rest}:Entry){return rest}
+function writeSignals(db:DatabaseSync,target:string,rows:Entry[]){
+  db.prepare('DELETE FROM directory_signal WHERE target=?').run(target)
+  const add=db.prepare('INSERT INTO directory_signal VALUES(?,?,?,?,?,?,?)')
+  for(const r of rows){
+    if(!r.signals||!r.hash||r.kind!=='source')continue
+    const body=JSON.stringify(r.signals)
+    add.run(target,r.id,r.hash,Number(/\.csp$/i.test(r.file)),Number(!!r.signals.limited),body,digest(target+r.id+r.hash+body))
+  }
+}
+function signalStats(db:DatabaseSync,target:string){
+  const stats=db.prepare('SELECT count(*) AS n,sum(page) AS p,sum(limited) AS l FROM directory_signal WHERE target=?').get(target)!
+  return {indexed:Number(stats.n),indexedPages:Number(stats.p),limited:Number(stats.l)}
+}
+function sources(db:DatabaseSync,target:string){
+  const data=older(db,target)
+  const ids=new Map(data.map(r=>[r.id,r]))
+  for(const row of db.prepare('SELECT id,sha,body,checksum FROM directory_signal WHERE target=?').iterate(target)){
+    const r=ids.get(String(row.id))
+    if(!r||r.hash!==row.sha||typeof row.body!=='string'||row.checksum!==digest(target+r.id+r.hash+row.body))throw invalid()
+    r.signals=JSON.parse(row.body) as Signals
+  }
+  return data
+}
+function practices(db:DatabaseSync,scope:string,site:Site):Practice[]{
+  const rows=db.prepare('SELECT caseId,batch,number,file,tokens,at FROM directory_practice WHERE account=? AND target=? ORDER BY at DESC,file LIMIT 500')
+    .all(scope,dataset(scope,site))
+  return rows as unknown as Practice[]
+}
 function overview(db:DatabaseSync,scope:string):DirectoryOverview{
   const all=db.prepare('SELECT summary FROM directory_scope WHERE account=? ORDER BY revision DESC').all(scope)
     .map(row=>summaryOf({summary:row.summary})).sort((a,b)=>b.at.localeCompare(a.at))
   const annotated=Number(db.prepare(`SELECT count(*) AS n FROM directory_note n
     JOIN directory_scope s ON s.target=n.target WHERE s.account=? AND EXISTS
     (SELECT 1 FROM directory_entry e WHERE e.target=n.target AND e.anchor=n.anchor)`).get(scope)?.n)
-  return {sites:all.filter(v=>v.kind==='menu'),source:all.find(v=>v.kind==='source'),annotated}
+  const source=all.find(v=>v.kind==='source')
+  if(source)Object.assign(source.stats,signalStats(db,dataset(scope)))
+  const remembered=Number(db.prepare('SELECT count(*) AS n FROM directory_practice WHERE account=?').get(scope)?.n)
+  return {sites:all.filter(v=>v.kind==='menu'),source,annotated,remembered}
 }
 function describe(r:Entry){
   return [r.file||r.name,r.params,r.state==='disabled'?'停用':''].filter(Boolean).join(' · ').slice(0,160)
@@ -82,7 +129,7 @@ function changes(previous:Annotated[],next:Entry[]){
     if(!prior){added++;inserts.push(row);continue}
     old.delete(row.id)
     const {description,tags,...entry}=prior
-    if(JSON.stringify(row)===JSON.stringify(entry))unchanged++
+    if(JSON.stringify(withoutSignals(row))===JSON.stringify(entry))unchanged++
     else {updated++;example('改动',prior,row)}
   }
   for(const prior of old.values())example('移除',prior)
@@ -112,13 +159,21 @@ export function directoryStore(home:string,scope:string){
   return {
     overview:()=>tx(false,db=>overview(db,scope)),
     stamp:(site?:Site)=>tx(false,db=>directoryStamp(db,scope,site)),
+    // Recommendations may change independently of the authorized plan stamp.
+    // This read token is only for one short-lived panel cache.
+    displayVersion:(site?:Site)=>tx(false,db=>{
+      const stamp=directoryStamp(db,scope,site)
+      const history=site?db.prepare('SELECT count(*) AS total,max(at) AS latest FROM directory_practice WHERE account=? AND target=?')
+        .get(scope,dataset(scope,site)):undefined
+      return {stamp,version:JSON.stringify([stamp,history,signalStats(db,dataset(scope))])}
+    }),
     available:(site:Site)=>tx(false,db=>({
       menus:!!header(db,dataset(scope,site)),repo:!!header(db,dataset(scope))
     })),
     index:(site?:Site,expected?:string)=>tx(false,db=>{
       const stamp=directoryStamp(db,scope,site)
       if(expected!==undefined&&stamp!==expected)throw staleDirectory()
-      return directoryIndex(site?older(db,dataset(scope,site)):[],older(db,dataset(scope)),stamp)
+      return directoryIndex(site?older(db,dataset(scope,site)):[],sources(db,dataset(scope)),stamp,site?practices(db,scope,site):[])
     }),
     preview:({batch,site,stamp}:DraftBatch,token:string)=>tx(false,db=>{
       check(db,site,stamp)
@@ -141,9 +196,12 @@ export function directoryStore(home:string,scope:string){
       const revision=(prior?.revision||0)+1
       const summary:Summary={kind,origin,stats,site:location,revision,at:new Date().toISOString()}
       const sorted=[...rows].sort((a,b)=>a.id===b.id?0:a.id<b.id?-1:1)
-      const blobs=sorted.map(r=>JSON.stringify(r))
+      const blobs=sorted.map(r=>JSON.stringify(withoutSignals(r)))
       const fingerprint=digest(blobs.join('\n'))
-      if(prior?.fingerprint===fingerprint)return overview(db,scope)
+      if(prior?.fingerprint===fingerprint){
+        if(kind==='source'&&sorted.some(r=>r.signals))writeSignals(db,target,sorted)
+        return overview(db,scope)
+      }
       db.prepare(`INSERT INTO directory_scope(target,account,kind,revision,fingerprint,summary) VALUES(?,?,?,?,?,?)
         ON CONFLICT(target) DO UPDATE SET revision=excluded.revision,fingerprint=excluded.fingerprint,summary=excluded.summary`)
         .run(target,scope,kind,revision,fingerprint,JSON.stringify(summary))
@@ -153,8 +211,33 @@ export function directoryStore(home:string,scope:string){
         const r=sorted[i]
         insert.run(target,r.id,anchor(r),r.name,r.file||r.report,r.state,blobs[i])
       }
+      if(kind==='source')writeSignals(db,target,sorted)
       return overview(db,scope)
     }),
+    // Local upgrade only. This is intentionally not a panel command. Refuse
+    // to enrich from anything but an exact match to the selected snapshot.
+    enrich:(batch:Batch)=>tx(true,db=>{
+      const target=dataset(scope),old=older(db,target)
+      const current=new Map(batch.rows.map(r=>[r.id,r]))
+      if(batch.kind!=='source'||!old.length||current.size!==old.length||batch.rows.length!==old.length||
+        !batch.rows.some(x=>x.signals)||old.some(r=>{
+          const next=current.get(r.id)
+          return !next||r.hash!==next.hash||r.path!==next.path||r.file!==next.file||r.state!==next.state
+        }))throw staleDirectory()
+      writeSignals(db,target,batch.rows)
+      return signalStats(db,target)
+    }),
+    remember:(site:Site,caseId:string,batch:string,number:string,file:string,term:string,remove=false)=>tx(true,db=>{
+      if(!site.hospital||!site.version||!safeFile(file)||!batch||!caseId)throw invalid()
+      const target=dataset(scope,site)
+      if(remove)db.prepare('DELETE FROM directory_practice WHERE account=? AND target=? AND caseId=? AND batch=? AND file=?')
+        .run(scope,target,caseId,batch,file)
+      else db.prepare('INSERT OR REPLACE INTO directory_practice VALUES(?,?,?,?,?,?,?,?)')
+        .run(scope,target,caseId,batch,file,/^\d{1,18}$/.test(number)?number:'本地需求',practiceTokens(term),new Date().toISOString())
+    }),
+    recorded:(site:Site,caseId:string,batch:string,file:string)=>tx(false,db=>!!db.prepare(
+      'SELECT 1 FROM directory_practice WHERE account=? AND target=? AND caseId=? AND batch=? AND file=?')
+      .get(scope,dataset(scope,site),caseId,batch,file)),
     note:(site:Site|undefined,id:string,stamp:string,note:Note)=>tx(true,db=>{
       check(db,site,stamp)
       if(id.startsWith('m-')&&!site)throw staleDirectory()

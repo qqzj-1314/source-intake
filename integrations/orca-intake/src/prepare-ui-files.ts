@@ -89,6 +89,21 @@ export function fileList(handle: CaseHandle, submit: Submit, batch?: BatchView) 
         viewer.replaceChildren(bar, hint([page.origin, page.encoding, '只读'].filter(Boolean).join(' · ')))
         if (page.issue) viewer.append(hint(page.issue))
         if (mode === 'diff') {
+          const practice = page.practice
+          if (batch && practice) {
+            const tools = el('div','ib-line')
+            const message = el('div')
+            const toggle = button(practice.recorded ? '移除此条历史' : '记入本院历史',async () => {
+              toggle.disabled = true
+              try {
+                await request('prepareRemember',{...handle,batch:batch.id,file:item.file,sha256:item.sha256,
+                  review:practice.review,changeHash:page.changeHash,remove:practice.recorded,confirmed:true})
+                if(viewer.isConnected && requestId===id)await read('diff')
+              } catch (e) {message.replaceChildren(warning(describe(e)));toggle.disabled=false}
+            },'link')
+            tools.append(toggle,hint(practice.scope+' · 仅供相似需求检索，保存单号、文件路径和检索词摘要，不保存代码。'))
+            viewer.append(tools,message)
+          }
           if (!page.diff?.length) {
             if (!page.issue) viewer.append(hint('未发现文本差异。原始字节以摘要为准。'))
             return

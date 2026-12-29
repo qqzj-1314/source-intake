@@ -14,7 +14,7 @@ from pathlib import Path
 MIB = 1024 * 1024
 REQUIRED = {"ID", "Caption", "SubMenuOf", "LinkUrl"}
 COLUMNS = REQUIRED | {"Name", "ValueExpression", "MenuGroup", "JavascriptFunction",
-                      "LinkComponent", "ChartBook", "ConditionalExpression", "LinkReport"}
+                      "LinkComponent", "ChartBook", "WorkFlow", "ConditionalExpression", "LinkReport"}
 BLOCKED = re.compile(r"^(\..*|node_modules|__pycache__|dist|coverage|backups?|snapshots?|credentials?|"
                      r"secrets?|vendor|out|staging|onedrive(?: - .*)?|dropbox|google drive|icloud drive|百度网盘|坚果云)$", re.I)
 
@@ -140,9 +140,12 @@ def read_menu(p):
                 seen.add(key)
                 ensure(all(len(v) <= 16384 for v in record.values()), f"第 {num} 行菜单字段过长。")
                 # Scripts/conditions are evidence of indirection only. Never return their content.
-                for col in ("JavascriptFunction", "ConditionalExpression", "LinkComponent", "LinkReport", "ChartBook"):
+                for col in ("JavascriptFunction", "ConditionalExpression", "LinkReport"):
                     if col in record:
                         record[col] = "1"
+                for col in ("LinkComponent", "ChartBook", "WorkFlow"):
+                    if col in record and not re.fullmatch(r"[0-9]{1,9}", record[col]):
+                        record[col] = "dynamic"
                 record["row"] = num
                 data.append(record)
             if header and data:
