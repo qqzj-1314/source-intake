@@ -23,6 +23,9 @@ test('A18 UTF-8 BOM, CRLF, GB18030 and exact byte identity survive decoding', ()
     [Buffer.from('const x=1;'), 'const x=1;'],
     [Buffer.from('d6d0cec4', 'hex'), '中文'],
     [Buffer.from('9439fc36', 'hex'), '😀'],
+    [Buffer.from([0xff,0xfe,0x41,0x00]), 'A'],
+    [Buffer.from('\ufeff页面🩺','utf16le'), '页面🩺'],
+    [Buffer.from('\ufeff页面🩺','utf16le').swap16(), '页面🩺'],
   ];
   for (const [bytes, expected] of pairs) {
     const result = decodeSource('例子.csp', bytes);
@@ -35,7 +38,7 @@ test('A18 UTF-8 BOM, CRLF, GB18030 and exact byte identity survive decoding', ()
 
 test('A19 unknown encodings and truncation are visible and cannot be mistaken for a full text', () => {
   for (const bytes of [Buffer.from([0xff]), Buffer.from('\0abc'), Buffer.from('efbbbf80', 'hex'),
-    Buffer.from([0xff,0xfe,0x41,0x00]), Buffer.from('\ufffd')]) {
+    Buffer.from([0xff,0xfe,0x41]), Buffer.from([0xfe,0xff,0xd8,0]), Buffer.from('\ufffd')]) {
     const item = decodeSource('x.js', bytes);
     assert.equal(item.unknownEncoding, true);
     assert.equal(item.text, '');

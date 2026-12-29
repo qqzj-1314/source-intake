@@ -134,7 +134,7 @@ export function locate(input: LocateInput): LocateResult {
     entry: '', candidates: [], files: [], links: [], issues: [], regression: [], complete: false, firstRound: false,
   };
   const q = input.query;
-  const nodes = input.sources.filter(s => safeFile(s.file)).map(parseSource);
+  const nodes = input.sources.filter(s => safeFile(s.file)).map(s=>parseSource(s));
   const choice = select(input, nodes, result);
   if (!choice) return result;
   const { paths, names, resolve } = resolveReferences(nodes);

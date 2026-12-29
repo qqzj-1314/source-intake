@@ -48,10 +48,13 @@ export function decodeSource(file: string, bytes: Uint8Array): LocatorSource {
   const opaque = () => ({ ...details, text: '', unknownEncoding: true });
   let text: string;
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const bom = bytes[0] * 256 + bytes[1];
+    const codec = bom === 0xfffe ? 'utf-16le' : bom === 0xfeff ? 'utf-16be' : 'utf-8';
+    text = new TextDecoder(codec, { fatal: true }).decode(bytes);
   } catch {
     // A malformed UTF-8 BOM must not become a plausible legacy encoding.
-    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return opaque();
+    if ((bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) ||
+        (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) return opaque();
     try {
       text = createMultibyteDecoder('gb18030')(bytes);
       if (!encodedGB(text).equals(bytes)) return opaque();
@@ -87,6 +90,10 @@ export function validateSample(item: LocatorSource): LocatorSource {
   const check = (b: Uint8Array) => b.byteLength === item.bytes && hashed(b) === item.sha256;
   const utf8 = Buffer.from(item.text, 'utf8');
   if (check(utf8) || (item.bytes === utf8.length + 3 && check(Buffer.from('\ufeff' + item.text)))) return result;
+  if (item.bytes === (item.text.length + 1) * 2) {
+    const bytes = Buffer.from('\ufeff' + item.text, 'utf16le');
+    if (check(bytes) || check(bytes.swap16())) return result;
+  }
   try { if (check(encodedGB(item.text))) return result; } catch { /* no loss-tolerant transcoding */ }
   throw Error('源码样本摘要与文本不符，请重新选择。');
 }

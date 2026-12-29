@@ -4,7 +4,8 @@ import {singleLine,integer} from './case-context'
 import {digest,field} from './profile'
 import {openState} from './local'
 import {readSamples} from './locator-source'
-import {locate,safeFile,searchSources} from './locator-engine'
+import {safeFile,searchSources} from './locator-engine'
+import {useDirectory} from './directory-plan'
 import {locatorStore} from './locator-store'
 import type {LocatorView,LocateQuery,Menu,Plan,SourceExcerpt} from './locator-types'
 
@@ -28,10 +29,20 @@ export function parseLocateQuery(value:unknown):LocateQuery{
   if(entry&&!safeFile(entry))throw Error('请指定精确的源码入口，不接受目录、通配符和链接。')
   const extras=names(p.extras??[],'补入')
   const excluded=names(p.excluded??[],'排除')
+  const selection=p.directory===undefined?undefined:inputObject(p.directory)
+  const prefix=singleLine(selection?.prefix,'院端 Web 前缀',140)
+  if(prefix&&!safeFile(prefix+'/Check.csp'))throw Error('院端 Web 前缀只能使用安全的相对目录。')
+  const directory=selection?{
+    id:singleLine(selection.id,'目录编号',96,true),
+    stamp:singleLine(selection.stamp,'目录版本',64,true),
+    files:names(selection.files??[],'勾选引用'),...(prefix?{prefix}:{})
+  }:undefined
+  if(directory&&directory.files.length>39)throw Error('入口外最多选择 39 个引用。')
   if([entry,...extras].some(item=>excluded.some(x=>x.toLowerCase()===item.toLowerCase())))
     throw Error('同一文件不能同时选取和排除。')
   return {query:field(p.query,'业务入口',4000),entry,menuId:singleLine(p.menuId,'菜单标识',160),
-    params:singleLine(p.params,'菜单参数',1024),permission:singleLine(p.permission,'权限组',240),extras,excluded}
+    params:singleLine(p.params,'菜单参数',1024),permission:singleLine(p.permission,'权限组',240),extras,excluded,
+    ...(directory?{directory}:{})}
 }
 
 function siteOf(v:Verified){
@@ -68,7 +79,8 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
   const sameReview=latest?.reviewDigest===v.reviewDigest
   const query=mode==='get'?(sameReview?latest.query:queryFor(v)):parseLocateQuery(p.query)
   const site=siteOf(v)
-  const result=locate({site,menus:catalog.menus,sources:catalog.sources,query})
+  const {result,directory}=await useDirectory(session.home,v.c.identity.profile.scope,
+    {site,menus:catalog.menus,sources:catalog.sources,query})
   if(Buffer.byteLength(JSON.stringify(result))>141_000)throw Error('命中内容太多，请补充入口或缩小本地样本范围。')
   const analysis=digest(JSON.stringify([v.c.identity.profile.scope,v.c.caseKey,v.reviewDigest,catalog.digest,query,result]))
   const matches=sameReview&&latest.catalog===catalog.digest&&JSON.stringify(query)===JSON.stringify(latest.query)&&
@@ -94,7 +106,7 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
       return analyze(session,v,{},'get')
     }
   }
-  return {query,result,analysis,revision,frozen,stale:!!latest&&!frozen,history:trimHistory(history),
+  return {query,result,analysis,revision,frozen,stale:!!latest&&!frozen,history:trimHistory(history),directory,
     catalog:{revision:catalog.revision,at:catalog.at,digest:catalog.digest,menus:catalog.menus,
       files:catalog.sources.map(({text,...meta})=>meta)}}
 }

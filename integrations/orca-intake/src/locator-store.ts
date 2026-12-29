@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { openState } from './local.ts';
+import { directoryStamp } from './directory-db.ts';
 import { sourceName, validateSample } from './locator-source.ts';
 import type { Site } from './review-types';
 import type { Catalog, LocatorSource, Menu, Plan } from './locator-types';
@@ -239,6 +240,7 @@ export function locatorStore(home: string, scope: string, location: Site) {
       const { plan, body } = validatePlan(value, site);
       return use(home, true, db => {
         if (current(db, target).digest !== plan.catalog) throw stale();
+        if (plan.query.directory && directoryStamp(db,scope,site)!==plan.query.directory.stamp) throw stale();
         const row = db.prepare(`SELECT * FROM locator_plans WHERE target=? AND case_key=?
           ORDER BY revision DESC LIMIT 1`).get(target, caseKey);
         const before = row && readPlan(row as PlanRow, target, caseKey);

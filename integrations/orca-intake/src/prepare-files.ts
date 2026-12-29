@@ -19,7 +19,9 @@ export function describeSource(source:RawSource):StageFile{
     !source.origin?.trim()||source.sha256!==digest(source.data))throw invalidResult()
   const parsed=decodeSource(source.file,source.data)
   const bom=source.data[0]===239&&source.data[1]===187&&source.data[2]===191
-  const encoding=parsed.unknownEncoding?'未知':bom?'UTF-8 BOM':Buffer.from(parsed.text).equals(source.data)?'UTF-8':
+  const lead=source.data[0]*256+source.data[1]
+  const encoding=parsed.unknownEncoding?'未知':lead===0xfffe?'UTF-16 LE':lead===0xfeff?'UTF-16 BE':
+    bom?'UTF-8 BOM':Buffer.from(parsed.text).equals(source.data)?'UTF-8':
     parsed.truncated?'待完整核对':'GB18030'
   const unknown=!!parsed.unknownEncoding
   return {file:source.file,sha256:source.sha256,origin:source.origin,bytes:parsed.bytes,encoding,

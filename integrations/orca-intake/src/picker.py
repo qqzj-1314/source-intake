@@ -3,6 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import json
 import os
+import sys
 import threading
 
 def guard(owner):
@@ -49,6 +50,16 @@ def select():
     if len(parts)==1: return parts
     return [os.path.join(parts[0],name) for name in parts[1:]]
 
+def folder():
+    from tkinter import Tk, filedialog
+    window = Tk()
+    window.withdraw()
+    try:
+        name = filedialog.askdirectory(parent=window, title="选择本组源码根目录（含 src 或 frontend、backend）", mustexist=True)
+        return [os.path.normpath(name)] if name else []
+    finally:
+        window.destroy()
+
 if __name__ == '__main__':
     threading.Thread(target=guard,args=(os.getppid(),),daemon=True).start()
-    print(json.dumps(select(),ensure_ascii=True),flush=True)
+    print(json.dumps(folder() if sys.argv[1:] == ['--folder'] else select(),ensure_ascii=True),flush=True)

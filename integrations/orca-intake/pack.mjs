@@ -5,11 +5,13 @@ import {fileURLToPath} from 'node:url'
 
 const project = fileURLToPath(new URL('.',import.meta.url))
 const release = path.resolve(project,'../../release')
-const final = path.join(release,'Orca-P2C')
+const version = JSON.parse(await readFile(path.join(project,'package.json'),'utf8')).version
+if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('发行版本不合法')
+const final = path.join(release,'Orca-'+version)
 const packages = [
   'orca-plugin.json', '我的需求.bosdesk', 'worker.mjs',
   'panel.html','panel.js','editor.html','editor.js','smoke.test.ts',
-  'runtime/source_intake.py','runtime/picker.py','runtime/encodings.mjs',
+  'runtime/source_intake.py','runtime/picker.py','runtime/directory.py','runtime/encodings.mjs',
   'LICENSE','THIRD-PARTY.txt',
 ]
 const entries = new Map(packages.map(file=>['我的需求/'+file,'dist/'+file]))
@@ -65,7 +67,7 @@ if(process.argv[2]!=='--check'){
   }
   if(path.relative(await realpath(release),release)!=='')throw Error('发布父目录已重定向')
   if(process.argv[2]!=='--verify'&&!await optional(final)){
-    const stage=await mkdtemp(path.join(release,'.orca-p2c-'))
+    const stage=await mkdtemp(path.join(release,'.orca-intake-'))
     await mkdir(path.join(stage,'我的需求','runtime'),{recursive:true})
     for(const [name,data] of source)await writeFile(path.join(stage,name),data,{flag:'wx'})
     await verify(stage)

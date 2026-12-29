@@ -76,7 +76,8 @@ function staticFileContext(before: string) {
     /(?:<(?:script|link|a|frame|iframe|form)\b[^>]*\b(?:src|href|action)|\.(?:src|href|location))\s*=\s*$/i.test(before);
 }
 
-export function parseSource({file, text, sha256: digest, bytes: size, truncated, unknownEncoding}: LocatorSource): Node {
+export function parseSource({file, text, sha256: digest, bytes: size, truncated, unknownEncoding}: LocatorSource,
+    directoryHints = false): Node {
   const name = posix.basename(file);
   const refs: Ref[] = [], labels: Label[] = [], issues = new Set<string>(), seen = new Set<string>();
   const add = (line: number, raw: string, issue?: string) => {
@@ -113,6 +114,16 @@ export function parseSource({file, text, sha256: digest, bytes: size, truncated,
     for (const m of s.matchAll(codeSymbol)) if (!literal[m.index!]) label(line, m[1]);
     if (/\.cls$/i.test(name)) className ||= /^Class\s+([%\w.]+)/i.exec(s)?.[1] || '';
     const count = refs.length;
+    // Additional repository clues may be suggested for review, never followed by
+    // the automatic sample resolver. Only literal class names are useful.
+    if (directoryHints) {
+      for (const m of s.matchAll(/\brunClassMethod(?:Async)?\s*\(\s*["']([a-z_][\w.]+)["']\s*,|(?:["']?ClassName["']?\s*:\s*["'])([a-z_][\w.]+)["']\s*[,}]|["'](?:[\w./-]*\.csp)?[?&]ClassName=([a-z_][\w.]+)&MethodName=[\w]+/gi)) {
+        if (!literal[m.index!]) add(line, (m[1] || m[2] || m[3]) + '.cls');
+      }
+      for (const m of s.matchAll(/<csp:include\s+page\s*=\s*["']([\w./-]+\.csp)["']/gi)) {
+        if (!literal[m.index!]) add(line,m[1]);
+      }
+    }
     for (const m of s.matchAll(quotedFile)) {
       const ref = m[1];
       const dynamic = /[{}*]|\$\{|#\(/.test(ref) || /\+\s*$/.test(s.slice(0, m.index)) ||

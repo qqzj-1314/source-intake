@@ -11,6 +11,7 @@ import {createImporter} from './importer'
 import {preparationActions} from './prepare'
 import {readLocalFiles} from './locator-source'
 import {locatorActions} from './locator'
+import {directoryActions} from './directory'
 import {reviewActions} from './review'
 import { intake, inputObject } from './intake';
 let session: ReturnType<typeof intake>|undefined;
@@ -93,7 +94,7 @@ export default function activate(orca:OrcaWorkerApi) {
     gateway:createGateway(),importer:createImporter(session.home,engine()),readLocal:readLocalFiles,
     open:async(root,file)=>{await openWorkspaceFile(root,file,{host:orca as unknown as WorkspaceHost,register:true})}
   })
-  Object.assign(session.actions,reviewActions(session),locatorActions(session),operations);
+  Object.assign(session.actions,reviewActions(session),locatorActions(session),directoryActions(session),operations);
   for (const [name,action] of Object.entries(session.actions)) {
     orca.panels.handle(name, async(input,{signal})=>jsonReply(await action(inputObject(input??{}),signal)));
   }

@@ -3,6 +3,7 @@ import type { CaseRow, Listings, Settings } from './case-types'
 import { button, call, describe, el, field, hint, icon, input, onEnter, stamp, status, warning, type Context, type DetailExtension } from './inbox-dom'
 import { detailPane } from './inbox-detail'
 import { diagnosticsPane, manualPane, settingsPane } from './inbox-forms'
+import { directoryPane, directoryTargets } from './directory-ui'
 
 type Mode = 'recent' | 'bos'
 type Batch = { query: string; selected: string; scroll: number; data?: Listings; filter?: string }
@@ -37,7 +38,8 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     document.removeEventListener('visibilitychange', verify)
     practice()
   }, 'quiet ib-tool', 'flask')
-  toolbar.append(el('h1', '', '我的需求'), alias, create, settingsButton, diagnostic, exercise)
+  const catalog = button('源码目录', () => openDirectory(), 'link', 'folder')
+  toolbar.append(el('h1', '', '我的需求'), alias, catalog, create, settingsButton, diagnostic, exercise)
 
   const main = el('div', 'desk')
   const list = el('section', 'list')
@@ -234,11 +236,27 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     drawList()
     display(row, 'recent')
   }
+  root.addEventListener('browse-source-directory',()=>openDirectory(undefined,true))
+  function openDirectory(row?:CaseRow, useReview=false) {
+    if(writing||!settings||!root.isConnected||root.querySelector('.dx'))return
+    const prior=document.activeElement
+    const page=el('section','dx')
+    const review=directoryTargets.get(detail.querySelector('.lc')||detail)?.()
+    const ctx=context(false)
+    root.append(page)
+    toolbar.hidden=main.hidden=true
+    directoryPane(page,{...ctx,current:()=>page.isConnected&&settings.epoch===ctx.settings.epoch,back:()=>{
+      page.remove()
+      toolbar.hidden=main.hidden=false
+      if(prior instanceof HTMLElement&&prior.isConnected)prior.focus()
+      else catalog.focus()
+    }},row?.info,review,useReview)
+  }
   function display(row: CaseRow, kind: 'preview' | 'recent' | 'manual' | 'legacy', expose = true, link?: CaseRow) {
     const ctx = begin(expose)
     detailPane(detail, ctx, row, {
       mode: kind, candidates: batches.recent.data?.rows ?? [], link,
-      edit: manual, archived: archive, lookup,
+      edit: manual, archived: archive, lookup, directory:()=>openDirectory(row),
     })
   }
   function guard(value: Listings) {
@@ -453,6 +471,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       rows.replaceChildren()
       count.textContent = ''
       main.classList.remove('view-detail')
+      toolbar.hidden=main.hidden=false
       root.replaceChildren(toolbar, main)
       refreshHeader()
       await loadRecent()

@@ -22,13 +22,15 @@ const worker=await build({...bundle, metafile:true, entryPoints:['src/worker.ts'
   }}],
   outfile:dist+'/worker.mjs', banner:{js:"import {createRequire as _intakeRequire} from 'node:module';const require=_intakeRequire(import.meta.url);"}});
 await build({...bundle, entryPoints:['src/panel.ts','src/editor.ts'], platform:'browser', format:'iife', outdir:dist});
-await writeFile(dist+'/editor.html', html('<main id="app"></main>',(await utf8('src/editor.css'))+'\n'+(await utf8('src/inbox.css'))+'\n'+(await utf8('src/review.css'))+'\n'+(await utf8('src/locator.css'))+'\n'+(await utf8('src/prepare.css')),'editor.js'));
+const styles=await Promise.all(['editor','inbox','review','locator','prepare','directory'].map(name=>utf8('src/'+name+'.css')));
+await writeFile(dist+'/editor.html', html('<main id="app"></main>',styles.join('\n'),'editor.js'));
 await writeFile(dist+'/panel.html', html(
   '<button type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h8l2 3h8v11H3zM8 12h8m-8 4h5"/></svg>打开我的需求<span>↗</span></button><output role="status"></output>',
   'body{margin:12px;color:var(--orca-foreground);font:13px var(--orca-font-sans,system-ui)} button{display:flex;width:100%;align-items:center;gap:9px;cursor:pointer;background:var(--orca-card);font:inherit;color:inherit;border:1px solid var(--orca-border);padding:10px;border-radius:7px} span{margin-left:auto} button:hover{background:var(--orca-accent)} button:focus-visible{outline:2px solid var(--orca-ring)} output{display:block;line-height:1.6;margin-top:12px;overflow-wrap:anywhere;color:var(--orca-muted-foreground)}',
   'panel.js'));
 await copyFile('../../skill/source-intake/scripts/source_intake.py',dist+'/runtime/source_intake.py');
 await copyFile('src/picker.py',dist+'/runtime/picker.py');
+await copyFile('src/directory.py',dist+'/runtime/directory.py');
 await copyFile('../../LICENSE',dist+'/LICENSE');
 const roots=new Set();
 for(const output of [...Object.values(worker.metafile.outputs),...Object.values(codec.metafile.outputs)]) {

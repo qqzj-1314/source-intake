@@ -2,6 +2,7 @@ import type { Attachment, CaseInfo, CaseRow, FileIntent } from './case-types'
 import { button, call, checkbox, describe, el, field, fold, hint, icon, input, onEnter, pane, stamp, status, warning, type Context } from './inbox-dom'
 
 type Options = {
+  directory?:()=>void
   mode: 'recent' | 'preview' | 'manual' | 'legacy'
   candidates: CaseRow[]
   link?: CaseRow
@@ -127,6 +128,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
   if (legacy) article.append(hint('仅预览旧档资料。确认后在本地建档，原文件和旧库不变。'))
   for (const issue of row.issues ?? []) article.append(warning(issue))
   article.append(original(info))
+  if(options.directory)article.append(button('用本单检索源码目录',options.directory,'link dx-case','search'))
   const files = attachments(info)
   const selected = new Set(bos && !recent ? files.map(f => f.id) : [])
   if (files.length) article.append(attachmentBox(files, info.number, bos && !recent, selected, refresh))

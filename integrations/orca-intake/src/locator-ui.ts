@@ -3,6 +3,9 @@ import { button, checkbox, describe, el, field, fold, hint, input, onEnter, stam
 import { pair, sameSite } from './review-ui-fields'
 import { sources } from './locator-ui-sources'
 import { splitEntry } from './locator-ui-menus'
+import { directoryPicks } from './directory-picks'
+import { directoryTargets } from './directory-ui'
+import type { DirectoryPicks } from './directory-types'
 import type { CaseHandle, ReviewView, Site } from './review-types'
 import type { Candidate, LocateHandle, LocateQuery, LocatedFile, LocatorView, Plan } from './locator-types'
 
@@ -18,6 +21,7 @@ function cloneQuery(q: LocateQuery): LocateQuery {
 }
 function sameQuery(a: LocateQuery, b: LocateQuery) {
   return a.query === b.query && a.entry === b.entry && a.menuId === b.menuId &&
+    JSON.stringify(a.directory) === JSON.stringify(b.directory) &&
     a.params === b.params && a.permission === b.permission &&
     JSON.stringify([a.extras, a.excluded]) === JSON.stringify([b.extras, b.excluded])
 }
@@ -82,7 +86,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
     const state = data.result
     const text = dirty ? '需重新分析' : active
       ? state.firstRound ? '首轮已确认 · 依赖待核实' : state.complete ? '清单已确认' : '已确认部分文件 · 待补'
-      : !state.entry ? '待定位' : state.firstRound ? '仅入口 · 依赖待核实' : state.complete ? '待确认清单' : '范围待核实'
+      : !state.entry ? '待定位' : state.firstRound ? data.query.directory?'首轮清单待确认':'仅入口 · 依赖待核实' : state.complete ? '待确认清单' : '范围待核实'
     const tag = el('span', 'lc-state', text)
     top.replaceChildren(el('strong', '', '源码定位'), tag)
     if (active) {
@@ -181,9 +185,10 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
     const note = el('div', 'lc-note')
     const refresh = button('重新分析', analyze, 'secondary', 'refresh')
     const work = el('div', 'lc-result')
-    const condition = checkbox(r.firstRound ? '只确认本轮精确入口，依赖需继续核实' : '已核对已知文件与待补项，本次仅确认已列范围')
+    const condition = checkbox(draft.directory ? '已核对本院入口、权限和本轮所选引用，取回后复核实际版本' :
+      r.firstRound ? '只确认本轮精确入口，依赖需继续核实' : '已核对已知文件与待补项，本次仅确认已列范围')
     const why = input('范围调整依据', reason, '说明为什么补入或排除文件')
-    const confirm = button(r.firstRound ? '确认首轮入口' : limited ? '确认已有范围' : '确认清单 · ' + planned.length + ' 个文件',
+    const confirm = button(draft.directory ? '确认首轮清单 · '+planned.length+' 个文件' : r.firstRound ? '确认首轮入口' : limited ? '确认已有范围' : '确认清单 · ' + planned.length + ' 个文件',
       freeze, 'secondary', 'check')
     const actions = el('div', 'lc-actions')
     const freezeError = el('div')
@@ -246,6 +251,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
     for (const [node, key] of [[entry, 'entry'], [query, 'query'], [menuId, 'menuId'],
       [params, 'params'], [permission, 'permission']] as const) {
       node.addEventListener('input', () => {
+        if(key!=='permission')delete draft.directory
         if (key === 'query') {
           entry.value = draft.entry = ''
           menuId.value = draft.menuId = ''
@@ -261,6 +267,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
     }
     function choose(file: string, candidate?: Candidate) {
       if (pendingIndex || candidate?.menu && !candidate.eligible) return
+      delete draft.directory
       draft.entry = entry.value = file
       draft.menuId = menuId.value = candidate?.menu?.id ?? ''
       draft.params = params.value = candidate?.menu?.params ?? ''
@@ -278,7 +285,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
     const menuFields = fold('菜单名称、参数和权限',
       field('业务入口名称', query), pair(field('选中菜单 ID', menuId), field('入口参数', params)),
       field('已核实的权限组', permission, '仅用于核对实际菜单可见范围。'))
-    if (!r.entry && catalog.menus.length) menuFields.open = true
+    if (!r.entry && (catalog.menus.length||data.directory)) menuFields.open = true
     const identify = el('div', 'ib-line')
     identify.append(entry, refresh)
 
@@ -289,7 +296,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
       group.append(line, hint(roles[file.role] + ' · ' + file.reason))
       const links = el('div', 'ib-line')
       const via = file.role === 'dependency' ? r.links.find(e => e.to === file.file && e.from) : undefined
-      if (via) {
+      if (via&&catalog.files.some(f=>f.file===via.from)) {
         links.append(hint(via.from), origin.jump(via.from, via.line))
       } else if (file.sha256) {
         links.append(origin.jump(file.file, file.line || 1, file.sha256))
@@ -316,8 +323,56 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
     }
 
     if (data.stale) editor.append(hint('原计划与本次范围或版本不一致，请重新确认。'))
+    const slot=el('div','lc-directory')
+    const renderPicks=(picks:DirectoryPicks)=>directoryPicks(picks,identity.epoch,draft,(choice,item,file)=>{
+      if(pendingIndex||pending)return
+      draft.directory=choice
+      draft.entry=entry.value=file
+      draft.params=params.value=item.params
+      draft.menuId=menuId.value=''
+      changed()
+      void analyze()
+    })
+    if(data.directory)slot.append(renderPicks(data.directory))
+    const browse=button('检索完整目录',()=>root.dispatchEvent(new CustomEvent('browse-source-directory',{bubbles:true})),'link','search')
+    const lookup=el('div','ib-line')
+    lookup.append(browse,hint('按菜单路径、文件名或个人标签补查'))
+    editor.append(slot,lookup)
+    directoryTargets.set(root,()=>pending||!slot.isConnected||!site.version?undefined:{site,term:draft.query,resume})
+    async function resume(preferred:string){
+      if(pending||!slot.isConnected)return
+      pending=true
+      root.inert=true
+      try{
+        const picks=await request<DirectoryPicks>('directorySuggest',{
+          epoch:identity.epoch,site,term:draft.query,preferred,
+        })
+        if(!slot.isConnected)return
+        data.directory=picks
+        if(draft.directory&&draft.directory.stamp!==picks.stamp){
+          changed()
+          message.replaceChildren(hint('目录快照已更新，原选择需要重新核对。其他输入已保留。'))
+        }
+        const panel=renderPicks(picks)
+        slot.replaceChildren(panel)
+        if(preferred){
+          editor.hidden=false
+          panel.open=true
+          headline()
+          panel.scrollIntoView?.({block:'nearest'})
+          panel.querySelector<HTMLButtonElement>('.dx-hit button')?.focus()
+        }
+      }catch(error){
+        if(!slot.isConnected)return
+        if(draft.directory)changed()
+        message.replaceChildren(warning(describe(error),()=>void resume(''),'刷新候选'))
+      }finally{
+        pending=false
+        root.inert=false
+      }
+    }
     if (r.entry) editor.append(el('code', 'lc-entry', r.entry), hint(r.selected ? '菜单 ' + r.selected + ' · ' + (r.candidates.find(c => c.id === r.selected)?.menu?.params || '空参数') : '本次入口'))
-    else if (cold) editor.append(hint('还没有本院索引，可以先指定已知入口或选择本地样本。支持 CSP、JS、CSS 和 CLS。'))
+    else if (cold&&!data.directory) editor.append(hint('还没有本院索引，可以先指定已知入口或选择本地样本。支持 CSP、JS、CSS 和 CLS。'))
     const targets = fold('候选入口 · ' + r.candidates.length)
     targets.open = !r.entry
     for (const candidate of r.candidates) {
@@ -384,7 +439,8 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
       work.append(links)
     }
     if (reference.length || r.regression.length) {
-      const regression = fold('反向使用者与回归入口', hint('其他业务页面仅作参考，不在本次修改范围内。'))
+      const regression = fold(draft.directory?'其余引用与回归入口':'反向使用者与回归入口',
+        hint(draft.directory?'未选的本院样本引用和反向使用者仅供参考，不进入本次取码清单。':'其他业务页面仅作参考，不在本次修改范围内。'))
       regression.dataset.locatorSection = 'regression'
       for (const item of reference) regression.append(fileLine(item))
       for (const item of r.regression) regression.append(el('div', 'lc-item', item))
@@ -420,7 +476,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
       const plan = data.frozen
       next.append(el('div', 'lc-summary', 'v' + plan.revision + ' · ' + plan.entry + ' · ' + plan.files.length + ' 个文件'))
       if (limited) next.append(hint(r.firstRound
-        ? '首轮仅确认已知入口及静态脚本，取回源码后仍需核实依赖。'
+        ? data.query.directory?'仅确认本轮入口和所选文件，取回后核实版本和依赖。':'首轮仅确认已知入口及静态脚本，取回源码后仍需核实依赖。'
         : '本轮仍有待核实项，查看清单可逐条核对。'))
       const extension = el('div', 'lc-after')
       next.append(extension)
