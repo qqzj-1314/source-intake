@@ -146,6 +146,30 @@ test('使用未直连页面前 Worker 独立校验审核标记，不能注入跳
   assert.deepEqual((await x.freeze(checked,{confirmed:true})).frozen?.files,[item.wire])
 })
 
+test('本院历史需有业务短语重合，套话、相同科室、重复词和通用工作站不抬高无关结果',()=>{
+  const term='用户需要修改质控工作站填写内容，日间科，去掉值班电话'
+  const row:Practice={caseId:'a',batch:'1',file:'csp/Quality.csp',number:'12',at:'2026-01-01',tokens:practiceTokens(term)}
+  const find=(text:string)=>priorMatches([row],text)
+  assert.equal(find('质控工作站填写格式，日间科，增加审核意见').length,1)
+  for(const text of ['用户需要，打印复印清单','日间科，文书工作站填写内容修改','日间科，工作站，新建车辆统计',
+    '日间科，日间科，日间科','排除质控工作站，打印明细','用户需要，修改填写格式','']){
+    assert.deepEqual(find(text),[],text)
+  }
+  assert.equal(priorMatches([{...row,tokens:practiceTokens('质控登记')}],'质控登记').length,1)
+  assert.equal(priorMatches([{...row,tokens:practiceTokens('参考 Quality.js')}],'Quality.js').length,1)
+})
+
+test('本院历史中的公用脚本只推荐文件本身，独占引用可用于回溯页面',()=>{
+  const a=source('Quality.csp','<script src="Shared.js"></script>')
+  const b=source('Other.csp','<script src="Shared.js"></script>')
+  const shared=source('Shared.js','const q=0')
+  const term='质控登记复核记录'
+  const h:Practice={caseId:'a',batch:'1',file:shared.file,number:'12',at:'2026-01-01',tokens:practiceTokens(term)}
+  const pick=(repo:Entry[])=>directoryIndex([],repo,'s',[h]).suggest(site,term).items.map(r=>r.wire).sort()
+  assert.deepEqual(pick([a,b,shared]),[shared.file])
+  assert.deepEqual(pick([a,shared]),[a.file,shared.file].sort())
+})
+
 test('只在同账号、医院、院区和版本复用已确认改动，排除当前单和注释中的伪造调用',async t=>{
   const sig=sourceSignals('csp/Check.js','// serverCall("web.Fake","Read")\nconst token="SECRET_VALUE"\n/* window.open("Ghost.csp") */')
   assert.deepEqual(sig.traces,[])

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>我的需求 0.4.0 · 使用与验收</title>
+<title>我的需求 0.4.1 · 使用与验收</title>
 <style>
 :root{color-scheme:light dark;--ink:#142637;--muted:#586778;--accent:#1059b1;--line:#dce3ec;--light:#f5f8fc;--ok:#206344;--page:#fff;--tag:#e4f4eb;--warn:#91450e}*{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif}main{max-width:940px;margin:auto;padding:32px clamp(18px,5vw,60px) 70px}header,nav,.line{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;font-size:14px;color:var(--muted)}.brand{font-weight:700;display:flex;align-items:center;gap:9px;color:var(--ink);font-size:18px}.brand svg{color:var(--accent)}.tag{font-weight:600;background:var(--tag);color:var(--ok);border-radius:6px;padding:3px 10px;font-size:13px}nav{font-size:14px;margin:18px 0 30px}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:4px}h1,h2,h3{line-height:1.4;letter-spacing:-.02em}h1{font-size:clamp(28px,5vw,38px);margin:32px 0 12px}h2{font-size:23px;margin:40px 0 16px;border-top:1px solid var(--line);padding-top:24px}h3{font-size:17px;margin:0 0 6px}p{margin:8px 0 14px}p.intro{font-size:17px;color:var(--muted)}.box{padding:16px 20px;background:var(--light);border-radius:9px;margin-top:16px}.box p:last-child{margin-bottom:0}.warn{color:var(--warn)}.flow{padding:0;list-style:none;counter-reset:step}.flow li{position:relative;counter-increment:step;padding:0 0 14px 46px;min-height:60px}.flow li:before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;color:var(--accent);background:var(--light);width:30px;height:30px;border-radius:50%;font-weight:700}.flow p{margin:2px 0 8px;color:var(--muted)}details{border-bottom:1px solid var(--line)}summary{font-weight:600;cursor:pointer;padding:14px 0}details p{margin:0 0 16px;color:var(--muted)}summary:hover,summary:focus-visible{color:var(--accent)}code{display:inline-block;max-width:100%;background:var(--light);padding:2px 5px;border-radius:5px;font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}ul{padding-left:21px}footer{margin-top:38px;font-size:13px;color:var(--muted)}b{font-weight:650}
@@ -9,7 +9,7 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 @media print{body{font-size:11pt}main{padding:0}header{font-size:10pt}nav{display:none}h2,h3,summary{break-after:avoid}details,.flow li{break-inside:avoid}details>*{display:block!important}}
 </style></head>
 <body><main>
-<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.4.0 · 源码目录</span></header>
+<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.4.1 · 源码目录</span></header>
 <nav aria-label="指南目录"><a href="#start">第一次打开</a><a href="#directory">源码目录</a><a href="#local">本机补入</a><a href="#scope">核对范围</a><a href="#help">遇到问题</a><a href="#install">安装与停用</a></nav>
 <h1 id="start">从一条需求打开工作副本</h1>
 <p class="intro">在 Orca 右侧选择「我的需求」，点击「打开我的需求」。也可以从命令面板运行同名命令。已建档的单据会出现在「最近处理」。</p>
@@ -23,7 +23,7 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <li><h3>按业务词找页面</h3><p>输入菜单名称、需求描述、文件名、参数或别名。点结果看完整路径、导出行号和本组文件。填写「实际描述」「个人标签」并保存，再用标签查询。标注本院菜单仅适用于该医院、院区和版本，标注本组文件则供同账号各院查找。</p></li>
 <li><h3>查找菜单外页面</h3><p>用「页面文字」搜索表单字段，用「菜单外页面」查本组没有直连的子页。旧索引提示暂无页面文字时重新索引同一项目。相同源码路径的个人标注会保留。详情可查命中词、脚本和类调用位置。索引仅包含词的摘要及相关元数据，过长内容可能截断。</p></li>
 <li><h3>核对线索和推荐引用</h3><p>在「源码定位」展开「查看实际检索词」和「核对入口与引用」。先看三项，必要时展开其他候选。使用推荐按钮只勾选相近的脚本和类。带入独立子页前，核实路径、版本和权限。缺失类、公共组件、动态跳转和页签配置需逐项核实。新建需求可参考现有实现。</p></li>
-<li><h3>保存自己的实际改动</h3><p>核对开发范围后，从已导入批次点「查看差异」。确认工作副本有实际改动后，可点「记入本院历史」，只保存单号、路径、时间和检索词摘要。在原差异中点「移除此条历史」可撤回。同账号、医院、院区和版本的相似需求会显示参考记录。</p></li>
+<li><h3>保存自己的实际改动</h3><p>核对开发范围后，从已导入批次点「查看差异」。确认工作副本有实际改动后，可点「记入本院历史」，只保存单号、路径、时间和检索词摘要。在原差异中点「移除此条历史」可撤回。仅在账号、医院、院区和版本相同且业务用词相近时显示参考记录。多个页面共用一个脚本时，脚本的历史只推荐脚本本身。</p></li>
 <li><h3>从本单核对入口与依赖</h3><p>查看单据时可点「用本单检索源码目录」。保存有开发项的需求核对后，在「源码定位」检查候选，也可从「检索完整目录」选中其他页面，点「回到本单核对」。确认菜单参数、权限组、版本和院端路径。按实际清单填写 Web 前缀，勾选需要的直接或第二层引用，再点「带入取码清单」。</p></li>
 </ol>
 <div class="box"><h3>关联数和可核对入口为什么不一样</h3>
@@ -54,8 +54,8 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <details><summary>本机资料在哪里</summary>
 <p>工作副本保存在设置中的工作目录，默认是用户文档下的 Orca需求。档案页显示实际路径。批次原件和清单位于工作区内的 <code>.source-intake/batches</code>。插件另用 <code>%LOCALAPPDATA%\SourceIntakeOrca</code> 保存索引、准备记录、原始字节与练习数据。保留这两处资料，不要连同插件分发。</p></details>
 <h2 id="install">安装与停用</h2>
-<p>在 Orca 插件管理中查看「我的需求」版本。已安装 0.4.0 时，关闭旧的「我的需求」页再重新打开即可。适用于 Windows 版 Orca 1.4.324 或以上版本，需本机 Python 3.10+ 标准安装（含 pythonw 和 tkinter）及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
+<p>在 Orca 插件管理中查看「我的需求」版本。已安装 0.4.1 时，关闭旧的「我的需求」页再重新打开即可。适用于 Windows 版 Orca 1.4.324 或以上版本，需本机 Python 3.10+ 标准安装（含 pythonw 和 tkinter）及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
 <p>在其他获准的机器上，先解压整包。在本指南所在目录打开 PowerShell，运行 <code>orca plugin install ".\我的需求" --json</code>。核对插件来源、版本和权限，按当前 Orca 提示完成审批。插件运行于本机受信任的 Worker，可读写工作区和使用自身存储、密钥库。不要把自己的配置、密钥或医院文件发给别人。</p>
 <p>需要暂停时，在 Orca 插件管理中停用「我的需求」。工作目录与本机档案须另行保留。重新启用后先核对账号、位置和原批，再继续。</p>
-<footer>我的需求 · 0.4.0 · 源码目录<br>不会自动发送 Bot 消息、调用模型、提交代码或写回医院业务系统。</footer>
+<footer>我的需求 · 0.4.1 · 源码目录<br>不会自动发送 Bot 消息、调用模型、提交代码或写回医院业务系统。</footer>
 </main></body></html>

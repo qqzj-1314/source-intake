@@ -89,6 +89,13 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
   const routes=index(mapped,r=>resolve(r)[0].file)
   const menuFiles=index(menus.filter(m=>m.file),r=>posix.basename(r.file))
   const pages=repo.filter(x=>/\.csp$/i.test(x.file))
+  // A past edit to a shared library is evidence for that file only.
+  // It must not promote every page that imports it above a direct hit.
+  const owners=new Map<string,number>()
+  if(prior.length)for(const page of pages){
+    const names=new Set(page.refs?.map(ref=>fold(ref.file)))
+    for(const file of names)owners.set(file,(owners.get(file)||0)+1)
+  }
   const trail=trailIndex(repo,byFile)
   const eligible=(row:Annotated,target?:Annotated)=>{
     const wire=target?.file||''
@@ -166,7 +173,7 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       if(isPage&&!pagesOnly)for(const ref of src.refs||[]){
         const file=byFile.get(fold(ref.file))
         if(file?.length!==1)continue
-        reused??=history.get(fold(ref.file))
+        if(owners.get(fold(ref.file))===1)reused??=history.get(fold(ref.file))
         if(!/\.js$/i.test(ref.file))continue
         const linked=hits.get(file[0].id)
         if(linked&&(!script||linked.weight>script.weight))script=linked

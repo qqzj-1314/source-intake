@@ -180,18 +180,33 @@ export function contentHits(repo:Entry[],term:string){
   return out
 }
 
+// Split on routine request wording *before* generating n-grams. Otherwise
+// one phrase like “用户需要” counts as three apparently independent signals.
+// Keep negative scope checks against the original text, including “无需修改”.
+const separators=new RegExp([...boilerplate,'格式','实现','希望','环境','优化','完善'].join('|'),'g')
+function practiceWords(term:string){
+  const stable=key(term), words=vocabulary(term.replace(separators,' '))
+  for(const [id,w] of words)if(w.length<3||w==='工作站'||excluded(stable,key(w)||w))words.delete(id)
+  return words
+}
 export function practiceTokens(term:string){
   const signals=new Map<string,{freq:number;line:number}>()
-  for(const w of vocabulary(term).values())if(w.length>=3&&!boilerplate.has(w))signals.set(w,{freq:1,line:0})
+  for(const w of practiceWords(term).values())signals.set(w,{freq:1,line:0})
   return packet(signals,signals.size)
 }
 export function priorMatches(prior:Practice[],term:string,ignore=''):PriorHit[]{
   if(!prior.length)return []
-  const seen=new Set<string>(), words=vocabulary(term)
+  const seen=new Set<string>(), words=practiceWords(term)
+  if(!words.size)return []
   return prior.filter(p=>p.caseId!==ignore&&safeFile(p.file)).map(p=>{
-    const {hits}=scanTerms(p.tokens,words)
-    return {p,score:hits.reduce((n,h)=>n+(words.get(h.term)!.length>=4?2:1),0)}
-  }).filter(x=>x.score>=2).sort((a,b)=>b.score-a.score||b.p.at.localeCompare(a.p.at))
+    const {size,hits}=scanTerms(p.tokens,words)
+    // Sørensen–Dice over distinct, hashed business terms. Require more than
+    // one four-character fragment unless the entire short query matches.
+    const full=hits.length===words.size
+    const explicit=full&&hits.some(h=>/\.(?:cls|csp|js)$/i.test(words.get(h.term)!))
+    const enough=hits.length>=4||full&&hits.length>=3
+    return {p,score:explicit?1:enough?2*hits.length/(size+words.size):0}
+  }).filter(x=>x.score>=.15).sort((a,b)=>b.score-a.score||b.p.at.localeCompare(a.p.at))
     .filter(({p})=>{const k=fold(p.file);if(seen.has(k))return false;seen.add(k);return true})
     .slice(0,8).map(({p})=>({number:p.number,at:p.at,file:p.file}))
 }
