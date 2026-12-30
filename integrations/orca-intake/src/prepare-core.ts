@@ -16,7 +16,7 @@ export type Dependencies={
 }
 const later=()=>Error('单据、归属或目录已变化，请先刷新核对。')
 export const ownerOf=(c:CaseContext)=>digest(JSON.stringify([c.identity.profile.scope,c.caseKey]))
-export const rootOf=(c:CaseContext)=>c.record?.root??intendedArchiveRoot(c.identity.profile,c.info)
+export const rootOf=(c:CaseContext)=>c.record?.root??intendedArchiveRoot(c.identity.profile,c.info,c.handle.projectName)
 export const siteOf=(c:CaseContext,view:ReviewView):GatewaySite=>({
   hospital:c.info.hospital,campus:view.draft.campus,version:view.draft.version,baseDir:c.identity.profile.baseDir,root:rootOf(c)
 })
@@ -115,7 +115,7 @@ export class PrepRun{
     await this.refresh()
     const c=this.c
     const saved=c.record?.fingerprint===c.material?c.record:
-      await c.archive.file(c.info,{expectedVersion:c.record?.version??0})
+      await c.archive.file(c.info,{expectedVersion:c.record?.version??0,expectedId:c.record?.id,projectName:c.handle.projectName})
     if(saved.root!==rootOf(c)||saved.fingerprint!==c.material)throw later()
     if(!c.handle.key.startsWith('archive-'))this.session.ticket(c.handle.key,c.identity).existing=saved
     this.c=await resolveCase(this.session,{...c.handle,key:'archive-'+saved.id,archiveId:saved.id,version:saved.version})

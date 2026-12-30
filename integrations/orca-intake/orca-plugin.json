@@ -3,7 +3,7 @@
   "id": "source-intake",
   "name": "我的需求",
   "description": "按需求、医院菜单和页面内容定位源码，核对脚本、后台类与历史改动，建档并保留源码原件。",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "MIT",
   "engines": { "orca": ">=1.4.324" },
   "execution": "trusted-worker",

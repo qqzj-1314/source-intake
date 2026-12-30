@@ -3,6 +3,7 @@ import { field, digest } from './profile'
 import type { Intake, Params } from './intake'
 import type { ArchiveRecord,CaseInfo } from './case-types'
 import type { CaseHandle } from './review-types'
+import {projectName} from './project-name'
 
 const expired=()=>Error('档案版本已变化，请重新打开该单并核对材料。')
 export function singleLine(value:unknown,label:string,limit=120,required=false){
@@ -13,6 +14,14 @@ export function singleLine(value:unknown,label:string,limit=120,required=false){
 export function integer(value:unknown,label:string,min=0){
   if(typeof value!=='number'||!Number.isSafeInteger(value)||value<min)throw Error(label+'无效。')
   return value
+}
+
+export function caseIdentity(info:CaseInfo,record?:ArchiveRecord){
+  const practiceId=digest(JSON.stringify(['review/1',info.source,nameKey(info.number),nameKey(info.hospital)]))
+  // A fresh workspace starts with no old plan, approval, device or import.
+  // The stable ticket identity still excludes its own history from matching.
+  const caseKey=record?.restarted?digest(JSON.stringify(['refiled/1',practiceId,record.id])):practiceId
+  return {caseKey,practiceId}
 }
 
 // A panel submits a short-lived selection or an archive id, never case material,
@@ -41,8 +50,8 @@ export async function resolveCase(session:Intake,p:Params){
     throw Error('归属医院不一致，请先核对。')
   const data=materials({...info,hospital},{})
   if(record)carryUnchanged(data,record.info)
-  const caseKey=digest(JSON.stringify(['review/1',data.info.source,nameKey(data.info.number),nameKey(hospital)]))
   const handle:CaseHandle={key,epoch:identity.settings.epoch,hospital,archiveId:record?.id,version:record?.version}
-  return {identity,archive,record,caseKey,material:data.digest,info:data.info,handle}
+  if(!record&&p.projectName!==undefined)handle.projectName=projectName(p.projectName,data.info.title)
+  return {identity,archive,record,...caseIdentity(data.info,record),material:data.digest,info:data.info,handle}
 }
 export type CaseContext=Awaited<ReturnType<typeof resolveCase>>

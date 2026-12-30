@@ -3,6 +3,8 @@ import type { Attachment, CaseInfo } from './case-types';
 
 export type FileOptions = {
   remember?: boolean;
+  projectName?: string;
+  expectedId?: string;
   linkId?: string;
   files?: Record<string, Uint8Array>;
   expectedVersion?: number;

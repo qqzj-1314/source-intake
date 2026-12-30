@@ -34,4 +34,4 @@ export type ReviewView={
   draft:SpecDraft;revision:number;material:string;assessment:Assessment;stale:boolean
   entries:KnowledgeEntry[];events:EvidenceEvent[];history:SpecVersion[];digest?:string
 }
-export type CaseHandle={key:string;archiveId?:string;version?:number;hospital:string;epoch:string}
+export type CaseHandle={key:string;archiveId?:string;version?:number;hospital:string;epoch:string;projectName?:string}

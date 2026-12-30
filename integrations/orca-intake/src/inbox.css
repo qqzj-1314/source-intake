@@ -68,11 +68,34 @@
   .inbox .ib-status-choices { max-height: 35px; }
 }
 .inbox .ib-notice:not(:empty) { margin: 6px 16px; min-height: 38px; max-height: 27vh; overflow-y: auto; }
+.inbox .ib-notice:has(> .status:only-child) { min-height: 0; margin-block: 5px 0; }
 .inbox .ib-notice .status, .inbox .ib-notice .failure { padding-block: 4px; }
 .inbox .ib-notice:not(:empty) ~ .rows > .empty { display: none; }
 .inbox .result-label { margin: 12px 17px 4px; overflow-wrap: anywhere; }
 .inbox .rows { flex: 1; padding-inline: 9px; }
 .inbox .case-row { padding-block: 10px; }
+.inbox .ib-task { position: relative; flex: none; }
+.inbox .ib-task .case-row { padding-right: 43px; }
+.inbox .ib-task .case-row > svg { display: none; }
+.inbox .ib-delete { position: absolute; top: calc(50% - 17px); right: 5px; padding: 0;
+  height: 34px; width: 34px; justify-content: center; color: var(--hint); }
+.inbox .ib-delete:is(:hover,:focus-visible) { color: color-mix(in srgb, #e23026 77%, var(--ink));
+  background: color-mix(in srgb,currentColor 10%,transparent); }
+.inbox button.ib-danger { background: #b42318; border-color: #b42318; color: white; }
+.inbox button.ib-danger:not(:disabled):hover { background: #931e14; }
+.inbox .ib-project { margin-block: 16px 20px; }
+.inbox .ib-project .ib-field { margin-bottom: 6px; }
+.inbox .ib-project code, .inbox .ib-location code { display:block; overflow-wrap:anywhere; white-space:pre-wrap; }
+.inbox .ib-project code { color: var(--hint); font-size: 12px; }
+.inbox .ib-location.ib-discard, .inbox .ib-location.ib-restart { padding: 14px 16px; }
+.inbox .ib-restart .ib-fold { border:0; margin: 8px 0 0; padding:0; }
+.inbox .ib-restart .ib-fold code { margin-top: 5px; }
+.inbox .ib-discard code { margin: 12px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 5px; }
+.inbox .ib-discard p { margin: 12px 0 6px; }
+@media (min-width: 641px) and (max-width: 890px) {
+  .inbox .ib-tabs { margin-inline:8px; }
+  .inbox .ib-tabs button { padding-inline:5px; }
+}
 .inbox .row-info { flex-wrap: wrap; gap: 4px 8px; }
 .inbox .number { overflow-wrap: anywhere; }
 .inbox .hospital { flex: 1 1 47px; }
@@ -142,6 +165,16 @@
   .inbox footer { flex-direction: row; align-items: center; justify-content: flex-end; gap: 6px; }
   .inbox footer .feedback { width: 100%; flex: 1 0 100%; }
   .inbox footer .primary { flex: 1; }
+}
+@media (max-width: 415px) {
+  .inbox .ib-top { padding-inline: 10px; }
+  .inbox .ib-top h1 { margin-right: 2px; }
+  .inbox .ib-top .link { padding-inline: 4px; }
+  .inbox .ib-top .secondary { padding-inline: 7px; }
+}
+@media (max-width: 360px) {
+  .inbox .ib-top .link span { display:none; }
+  .inbox .ib-top .link { padding-inline: 6px; }
 }
 @media (max-width: 318px) {
   .inbox .ib-top .secondary svg { display: none; }

@@ -1,11 +1,14 @@
 export type Attachment = { id:string; name:string; sourceNumber:string; state:'pending'|'failed'|'stored'|'extracted'|'verified'; critical:boolean; sha256?:string; text?:string }
 export type CaseInfo = { number:string; title:string; hospital:string; summary:string; acceptor?:string; group?:string; bosStatus?:string; source:'BOS'|'manual'; linked:CaseInfo[]; attachments:Attachment[]; raw?:string; updatedAt?:string }
-export type ArchiveRecord = { id:string; version:number; root:string; info:CaseInfo; updatedAt:string; fingerprint:string }
+export type ArchiveRecord = { id:string; version:number; root:string; info:CaseInfo; updatedAt:string; fingerprint:string; restarted?:boolean; retiredAt?:string; recycledTo?:string }
 export type Profile = { scope:string; acceptor:string; baseDir:string }
-export type CaseRow = {info:CaseInfo; key:string; archiveId?:string; version?:number; root?:string; archivedAt?:string; suggested?:string; issues?:string[]}
+export type WorkspaceState = 'missing' | 'pending' | 'blocked'
+export type WorkspaceFields = {workspace?:WorkspaceState;projectName?:string;recycledTo?:string;workspaceStamp?:string}
+export type CaseRow = WorkspaceFields & {info:CaseInfo; key:string; archiveId?:string; version?:number; root?:string; archivedAt?:string; suggested?:string; issues?:string[]}
+export type DiscardPreview = {token:string;missing:boolean;root:string;number:string;title:string;hospital:string}
 export type Settings = {useUserEnv?:boolean;acceptor:string;account:string;baseDir:string;hasToken:boolean;hasGateway:boolean;fromEnvironment:boolean;protected:boolean;configured:boolean;epoch:string}
 export type StatusChoice = { value:string; label:string; count:number }
 export type Listings = {rows:CaseRow[];snapshot?:string;statuses?:StatusChoice[];total?:number;next?:string;at:string;stale?:boolean;error?:string;account:string}
 export type Manual = {number:string; title:string; hospital:string; summary:string}
-export type FileIntent = {key:string; hospital:string; remember?:boolean; selected?:string[]; linkId?:string}
+export type FileIntent = {key:string; hospital:string; remember?:boolean; selected?:string[]; linkId?:string;projectName?:string}
 export type Additional = {id:string;name:string;sourceNumber:string;state:string}

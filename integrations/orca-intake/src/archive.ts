@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ArchiveRecord, CaseInfo, Profile } from './case-types';
 import { ensureDirectory, openState } from './local.ts';
-import { carryUnchanged, directoryPart, fingerprint, flatten, materials, nameKey, sha, type FileOptions } from './archive-input.ts';
+import { carryUnchanged, fingerprint, flatten, materials, nameKey, sha, type FileOptions } from './archive-input.ts';
+import { exists, inside, pathKey, projectRoot, recycle, returnFromBin, stale, unsafe, workspace } from './archive-disk.ts';
 
 const schema = `
 CREATE TABLE IF NOT EXISTS intake_archives (
@@ -28,6 +29,10 @@ CREATE TABLE IF NOT EXISTS intake_originals (
 CREATE TABLE IF NOT EXISTS intake_groups (
   scope TEXT NOT NULL, alias TEXT NOT NULL, hospital TEXT NOT NULL, PRIMARY KEY(scope,alias)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS intake_retired (
+  archive_id TEXT PRIMARY KEY REFERENCES intake_archives(id), retired_at TEXT NOT NULL,
+  recycled_to TEXT, successor TEXT UNIQUE REFERENCES intake_archives(id)
+) STRICT;
 CREATE TABLE IF NOT EXISTS intake_operations (
   id TEXT PRIMARY KEY, scope TEXT NOT NULL, archive_id TEXT, started_at TEXT NOT NULL,
   elapsed_ms INTEGER NOT NULL, retries INTEGER NOT NULL, stage TEXT NOT NULL, outcome TEXT NOT NULL
@@ -37,15 +42,11 @@ type Prepared = ReturnType<typeof materials>;
 type Head = {
   id: string; root: string; hospital: string; version: number; fingerprint: string;
   info: string; info_hash: string; updated_at: string;
+  restarted?: number; retired_at?: string; recycled_to?: string;
 };
-const pathKey = (p: string) => process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
-const inside = (parent: string, child: string) =>
-  pathKey(parent) === pathKey(child) || pathKey(child).startsWith(pathKey(parent) + path.sep);
-const exists = (p: string) => {
-  try { return lstatSync(p); } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-  }
-};
+const heads = 'SELECT a.*, t.retired_at, t.recycled_to, t.successor, ' +
+  'EXISTS(SELECT 1 FROM intake_retired prior WHERE prior.successor=a.id) AS restarted ' +
+  'FROM intake_archives a LEFT JOIN intake_retired t ON t.archive_id=a.id ';
 const missing = () => new Error('当前账号下找不到指定的档案或版本。');
 const conflict = () => new Error('材料版本已更新，请重新查看并核对后再保存。');
 const identity = (info: CaseInfo) => info.source + ':' + nameKey(info.number);
@@ -59,7 +60,7 @@ function transaction<T>(db: DatabaseSync, run: () => T) {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    if (db.isTransaction) db.exec('ROLLBACK');
     throw error;
   }
 }
@@ -79,13 +80,15 @@ function unpack(row?: Head): ArchiveRecord {
   if (fingerprint(info) !== row.fingerprint && fingerprint(info, true) !== row.fingerprint) {
     throw Error('材料版本与快照不一致。');
   }
-  return { id: row.id, root: row.root, version: row.version, updatedAt: row.updated_at, fingerprint: row.fingerprint, info };
+  return { id: row.id, root: row.root, version: row.version, updatedAt: row.updated_at, fingerprint: row.fingerprint, info,
+    ...(row.restarted ? {restarted:true} : {}), ...(row.retired_at ? {retiredAt:row.retired_at} : {}),
+    ...(row.recycled_to ? {recycledTo:row.recycled_to} : {}) };
 }
 
 function select(db: DatabaseSync, scope: string, id: string, version?: number) {
   if (!id || (version !== undefined && (!Number.isSafeInteger(version) || version < 1))) throw missing();
   const row = version === undefined
-    ? db.prepare('SELECT * FROM intake_archives WHERE scope=? AND id=?').get(scope, id)
+    ? db.prepare(heads+'WHERE a.scope=? AND a.id=? AND t.archive_id IS NULL').get(scope, id)
     : db.prepare(`SELECT a.id,a.root,v.version,v.fingerprint,v.info,v.info_hash,v.updated_at
         FROM intake_archives a JOIN intake_versions v ON a.id=v.archive_id
         WHERE a.scope=? AND a.id=? AND v.version=?`).get(scope, id, version);
@@ -148,9 +151,17 @@ function checkTarget(row: Head, data: Prepared, options: FileOptions) {
   return prior;
 }
 
-export function intendedArchiveRoot(profile:Profile,info:CaseInfo){
-  const scope=sha(profile.scope)
-  return path.resolve(profile.baseDir,directoryPart(info.hospital),directoryPart(info.number)+'-'+sha(scope+':'+identity(info)).slice(0,12))
+export function intendedArchiveRoot(profile:Profile,info:CaseInfo,projectName?:string){
+  return projectRoot(profile.baseDir,info,projectName)
+}
+function available(db:DatabaseSync,home:string,root:string,skip=''){
+  if (inside(root,home)||inside(home,root)) throw Error('建档目录与插件私有资料重叠，请更换父目录。');
+  for (const item of db.prepare('SELECT root FROM intake_archives WHERE id<>? AND id NOT IN (SELECT archive_id FROM intake_retired)').iterate(skip)) {
+    const other=String(item.root)
+    if(pathKey(root)===pathKey(other))throw Error('项目名称已被其他档案使用，请修改项目名称。')
+    if (inside(root,other)||inside(other,root))throw Error('工作目录与其他档案冲突或相互嵌套。');
+  }
+  if(exists(root))throw Error('目标目录已存在，请修改项目名称。不会合并或覆盖现有文件。')
 }
 function reserve(db: DatabaseSync, home: string, scope: string, base: string, data: Prepared, options: FileOptions) {
   const { info, digest } = data;
@@ -163,8 +174,10 @@ function reserve(db: DatabaseSync, home: string, scope: string, base: string, da
   }
   const id = options.linkId ?? known?.archive_id;
   if (id !== undefined) {
-    const row = db.prepare('SELECT * FROM intake_archives WHERE scope=? AND id=?').get(scope, id) as Head | undefined;
+    const row = db.prepare(heads+'WHERE a.scope=? AND a.id=?').get(scope, id) as Head | undefined;
     if (!row || (options.linkId && !row.version)) throw missing();
+    if(row.retired_at||options.expectedId && options.expectedId!==row.id||
+       row.restarted && !options.expectedId && !options.linkId && options.expectedVersion===0)throw stale();
     if (row.version) carryUnchanged(data, unpack(row).info);
     const previous = checkTarget(row, data, options);
     verifyFiles(db, scope, data, previous);
@@ -172,15 +185,8 @@ function reserve(db: DatabaseSync, home: string, scope: string, base: string, da
   }
   if (options.expectedVersion !== undefined && options.expectedVersion !== 0) throw conflict();
   verifyFiles(db, scope, data);
-  if (!path.isAbsolute(base) || path.normalize(base) === path.parse(base).root ||
-      (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(base))) throw Error('请指定本机独立的建档目录。');
-  const root = path.resolve(base, directoryPart(info.hospital), directoryPart(info.number) + '-' + sha(scope + ':' + key).slice(0, 12));
-  if (inside(root, home)) throw Error('建档目录会包含插件私有资料，请更换父目录。');
-  for (const item of db.prepare('SELECT root FROM intake_archives').iterate()) {
-    const other = String(item.root);
-    if (inside(root, other) || inside(other, root)) throw Error('工作目录与其他档案冲突或相互嵌套。');
-  }
-  if (exists(root)) throw Error('目标目录已存在且没有本单登记，请核对后再建档。');
+  const root=projectRoot(base,info,options.projectName)
+  available(db,home,root)
   // Version zero is durable but invisible to the list. Retrying the exact same
   // request recovers a crash between reserving the path and writing the entry.
   const row = { id: randomUUID(), root, hospital: nameKey(info.hospital), version: 0,
@@ -193,13 +199,14 @@ function reserve(db: DatabaseSync, home: string, scope: string, base: string, da
 
 // The worktree has a single, content-free marker. A prior user edit below the
 // marker is kept. Existing project files are never overwritten, moved or removed.
-function checkEntry(row: Pick<Head, 'id' | 'root' | 'version'>) {
+function checkEntry(row: Pick<Head, 'id' | 'root' | 'version'>,exclusive=false) {
   const { root, id, version } = row;
   const marker = '<!-- orca-intake:' + id + ' -->';
   const name = '需求说明.md';
   const entry = path.join(root, name);
-  if (!exists(root)) {
-    if (version) throw Error('原工作区目录已移动或缺失，请先核对。');
+  const create = exclusive || !exists(root);
+  if (create) {
+    if (version) throw Error('项目目录已移走或删除，请刷新后选择「重新建档」。');
     mkdirSync(root, { mode: 0o700 });
   }
   const current = lstatSync(root);
@@ -207,7 +214,7 @@ function checkEntry(row: Pick<Head, 'id' | 'root' | 'version'>) {
     throw Error('工作目录并非普通目录或已重定向。');
   }
   if (!exists(entry)) {
-    if (version || readdirSync(root).length) throw Error('目录归属无法核实，未改动现有内容。');
+    if (version || !create || readdirSync(root).length) throw Error('目录归属无法核实，未改动现有内容。');
     writeFileSync(entry, marker + '\n# 需求说明\n\n请在 Orca 的「我的需求」查看本单原文、关联单和附件。\n' +
       '原始材料保存在本机私有档案。下方可记录本单工作说明。\n', { flag: 'wx', mode: 0o600, flush: true });
   }
@@ -218,9 +225,9 @@ function checkEntry(row: Pick<Head, 'id' | 'root' | 'version'>) {
   }
 }
 
-function save(db: DatabaseSync, scope: string, claim: Head, data: Prepared, options: FileOptions) {
+function save(db: DatabaseSync, scope: string, claim: Head, data: Prepared, options: FileOptions,exclusive=false) {
   const { info, payload, digest, blobs } = data;
-  const latest = db.prepare('SELECT * FROM intake_archives WHERE scope=? AND id=?').get(scope, claim.id) as Head;
+  const latest = db.prepare(heads+'WHERE a.scope=? AND a.id=? AND t.archive_id IS NULL').get(scope, claim.id) as Head;
   if (!latest || latest.root !== claim.root || (latest.version !== claim.version && latest.fingerprint !== digest)) {
     throw conflict();
   }
@@ -230,7 +237,7 @@ function save(db: DatabaseSync, scope: string, claim: Head, data: Prepared, opti
   const mapped = db.prepare('SELECT archive_id FROM intake_keys WHERE scope=? AND identity=?').get(scope, key);
   if (mapped && mapped.archive_id !== latest.id) throw Error('该单据已绑定其他档案。');
   if (!mapped) db.prepare('INSERT INTO intake_keys VALUES (?,?,?)').run(scope, key, latest.id);
-  checkEntry(latest);
+  if (latest.version) checkEntry(latest);
   if (options.remember && info.group) {
     db.prepare('INSERT OR IGNORE INTO intake_groups VALUES (?,?,?)').run(scope, nameKey(info.group), info.hospital);
   }
@@ -250,7 +257,31 @@ function save(db: DatabaseSync, scope: string, claim: Head, data: Prepared, opti
   }
   db.prepare(`UPDATE intake_archives SET version=?,fingerprint=?,info=?,info_hash=?,updated_at=?
     WHERE scope=? AND id=?`).run(version, digest, payload, infoHash, updatedAt, scope, claim.id);
-  return select(db, scope, claim.id);
+  const saved = select(db, scope, claim.id);
+  // Publish a new directory only after all SQL and material validation succeeds.
+  // A reservation retry may use its own marker but never claim an empty stranger.
+  if (!latest.version) checkEntry(latest,exclusive);
+  return saved;
+}
+
+// Retirement preserves the immutable snapshots and original attachment bytes.
+// Only the latest generation can be returned to the inbox or filed again.
+function candidate(db:DatabaseSync,scope:string,id:string,version:number,expected?:string){
+  const head=db.prepare(heads+'WHERE a.scope=? AND a.id=? AND t.successor IS NULL').get(scope,id)
+  if(!head||head.version!==version)throw stale()
+  const record=unpack(head as Head)
+  if(!record.retiredAt&&head.path_key!==pathKey(record.root))throw unsafe()
+  const state=workspace(record)
+  if(!state.workspaceStamp||state.workspace==='blocked')throw unsafe()
+  if(expected!==undefined&&state.workspaceStamp!==expected)throw stale()
+  return {record,state}
+}
+function retire(db:DatabaseSync,scope:string,record:ArchiveRecord,at:string,to?:string){
+  // Release the path while keeping the old root and all earlier versions for audit.
+  db.prepare('INSERT INTO intake_retired(archive_id,retired_at,recycled_to) VALUES(?,?,?)')
+    .run(record.id,at,to??null)
+  db.prepare('UPDATE intake_archives SET path_key=? WHERE scope=? AND id=?')
+    .run('retired:'+record.id,scope,record.id)
 }
 
 export function createArchive(home: string, profile: Profile) {
@@ -258,9 +289,71 @@ export function createArchive(home: string, profile: Profile) {
   const scope = sha(profile.scope);
   const base = profile.baseDir;
   return {
-    async list(): Promise<ArchiveRecord[]> {
-      return withStore(home, db => db.prepare(`SELECT * FROM intake_archives
-        WHERE scope=? AND version>0 ORDER BY updated_at DESC,rowid DESC`).all(scope).map(r => unpack(r as Head)));
+    async list(which:'active'|'pending'|'all'='active'): Promise<ArchiveRecord[]> {
+      const filter=which==='all'?'':which==='active'?'AND t.archive_id IS NULL ':'AND t.archive_id IS NOT NULL '
+      return withStore(home, db => db.prepare(heads+'WHERE a.scope=? AND a.version>0 AND t.successor IS NULL '+filter+
+        'ORDER BY COALESCE(t.retired_at,a.updated_at) DESC,a.rowid DESC').all(scope).map(r => unpack(r as Head)));
+    },
+    async inspect(id:string,version:number){
+      return withStore(home,db=>candidate(db,scope,id,version))
+    },
+    async discard(id:string,version:number,expected:string){
+      return withStore(home,db=>{
+        let moved:{record:ArchiveRecord;to:string}|undefined
+        try{
+          return transaction(db,()=>{
+            const {record,state}=candidate(db,scope,id,version,expected)
+            if(record.retiredAt)throw stale()
+            if(inside(record.root,home)||inside(home,record.root))throw unsafe()
+            const now=new Date()
+            if(state.workspace!=='missing'){
+              const to=recycle(record,base,expected,now)
+              moved={record,to}
+            }
+            retire(db,scope,record,now.toISOString(),moved?.to)
+            return candidate(db,scope,id,version).record
+          })
+        }catch(e){
+          if(moved){
+            try{returnFromBin(moved.record,moved.to)}catch{
+              throw Error('目录已移入工作台回收站，本地登记未完成。请核对回收站并刷新列表。')
+            }
+          }
+          if((e as NodeJS.ErrnoException).code)throw Error('未能移入工作台回收站，请检查文件占用和目录权限。')
+          throw e
+        }
+      })
+    },
+    async refile(id:string,version:number,expected:string,name:string,input?:CaseInfo,files?:Record<string,Uint8Array>){
+      return withStore(home,async db=>{
+        const {record,state}=candidate(db,scope,id,version,expected)
+        if(state.workspace!=='missing'&&state.workspace!=='pending')throw stale()
+        const data=materials(input??record.info,{files})
+        if(identity(data.info)!==identity(record.info)||nameKey(data.info.hospital)!==nameKey(record.info.hospital))
+          throw Error('单号或医院已变化，请先核实原档案。')
+        carryUnchanged(data,record.info)
+        verifyFiles(db,scope,data,record)
+        for(const a of flatten(data.info))if(a.sha256&&!data.blobs.has(a.sha256))
+          data.blobs.set(a.sha256,bytes(db,scope,a.sha256))
+        const root=projectRoot(base,data.info,name)
+        available(db,home,root,id)
+        await ensureDirectory(path.dirname(root))
+        return transaction(db,()=>{
+          const current=candidate(db,scope,id,version,expected).record
+          available(db,home,root,id)
+          const now=new Date().toISOString()
+          if(!current.retiredAt)retire(db,scope,current,now)
+          const fresh={id:randomUUID(),root,hospital:nameKey(data.info.hospital),version:0,
+            fingerprint:data.digest,info:'',info_hash:'',updated_at:now}
+          db.prepare('INSERT INTO intake_archives VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+            fresh.id,scope,root,pathKey(root),fresh.hospital,0,fresh.fingerprint,'','',now)
+          const update=db.prepare('UPDATE intake_keys SET archive_id=? WHERE scope=? AND archive_id=?').run(fresh.id,scope,id)
+          if(!update.changes)throw stale()
+          db.prepare('UPDATE intake_retired SET successor=? WHERE archive_id=?').run(fresh.id,id)
+          const result=save(db,scope,fresh,data,{expectedVersion:0},true)
+          return result
+        })
+      })
     },
     async get(id: string, version?: number): Promise<ArchiveRecord> {
       return withStore(home, db => {

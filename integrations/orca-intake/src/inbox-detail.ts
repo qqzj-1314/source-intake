@@ -1,8 +1,11 @@
+import { projectField, restartPanel } from './inbox-project'
+import { suggestedName } from './project-name'
 import type { Attachment, CaseInfo, CaseRow, FileIntent } from './case-types'
 import { button, call, checkbox, describe, el, field, fold, hint, icon, input, onEnter, pane, stamp, status, statusBadge, warning, type Context } from './inbox-dom'
 
 type Options = {
   directory?:()=>void
+  refresh?:()=>void
   mode: 'recent' | 'preview' | 'manual' | 'legacy'
   candidates: CaseRow[]
   link?: CaseRow
@@ -134,7 +137,12 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
   if(options.directory)article.append(button('用本单检索源码目录',options.directory,'link dx-case','search'))
   const files = attachments(info)
   const selected = new Set(bos && !recent ? files.map(f => f.id) : [])
-  if (files.length) article.append(attachmentBox(files, info.number, bos && !recent, selected, refresh))
+  if (files.length) article.append(attachmentBox(files, info.number, bos && !recent && row.workspace!=='blocked',
+    selected, row.workspace ? ()=>{} : refresh))
+  if(row.workspace) {
+    restartPanel(article,footer,feedback,ctx,row,selected,options.archived)
+    return
+  }
   if (recent) {
     const location = el('div', 'ib-location')
     location.append(el('h3', '', ['已建档', row.version && 'v' + row.version, stamp(row.archivedAt)].filter(Boolean).join(' · ')))
@@ -162,7 +170,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
         const result = await call<{ path: string }>(ctx, 'openCase', { archiveId: row.archiveId })
         feedback.replaceChildren(status('已打开 ' + result.path))
       } catch (error) {
-        feedback.replaceChildren(warning(describe(error)))
+        feedback.replaceChildren(warning(describe(error),options.refresh,'刷新项目'))
       }
     }), 'primary', 'open')
     footer.append(open)
@@ -189,7 +197,12 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
   article.append(field('归属医院', hospital, info.group ? '未勾选时仅本次使用' : '仅用于本单'))
   if (info.group) article.append(remember.line)
 
-  const choices = options.candidates.filter(c => c.info.source === 'manual' && c.archiveId)
+  const project = row.archiveId ? undefined : projectField(ctx,row,()=>hospital.value.trim())
+  if(project) {
+    article.append(project.block)
+    hospital.addEventListener('input',project.preview)
+  }
+  const choices = options.candidates.filter(c => c.info.source === 'manual' && c.archiveId && !c.workspace)
   const chooser = el('select', 'ib-input')
   chooser.setAttribute('aria-label', '选择手工档案')
   const none = el('option', '', '不关联手工档案')
@@ -219,6 +232,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
     confirm.field.checked = false
     const match = pendingLink()
     comparison.replaceChildren()
+    if(project) project.block.hidden=!!match
     if (match) {
       group.open = true
       comparison.append(compare(match, info, hospital.value.trim()))
@@ -262,7 +276,10 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
       feedback.replaceChildren(warning('原手工档案不可用，请回到最近处理重新选择。'))
       return
     }
+    const name = !match && project ? project.preview() : undefined
+    if(!match && project && !name) return project.control.focus()
     const intent: FileIntent = {
+      ...(name && name!==suggestedName(info.title) ? {projectName:name} : {}),
       key: row.key, hospital: hospital.value.trim(), remember: !!info.group && remember.field.checked,
       selected: [...selected], ...(match ? { linkId: match.archiveId } : {}),
     }
@@ -286,13 +303,19 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
       ext.replaceChildren()
       if (!name) { ext.append(hint('确认归属医院后可核对需求。')); return }
       const archiveFirst = legacy || wrongHospital || !!pendingLink() || !!options.link
-      ctx.extend?.(ext, { ...row, info: { ...info, hospital: name } }, ctx.settings.epoch, { ...actions, archiveFirst })
+      const projectName=project && !pendingLink()?project.preview():undefined
+      if(project&&!pendingLink()&&!projectName)return
+      ctx.extend?.(ext, { ...row, projectName:projectName===suggestedName(info.title)?undefined:projectName,
+        info: { ...info, hospital: name } }, ctx.settings.epoch, { ...actions, archiveFirst })
     }
     hospital.addEventListener('input', () => {
       // Discard links to the previous hospital immediately, before the next
       // response has a chance to render. Only read after the change is committed.
       ext.replaceChildren(hint('确认归属医院后可核对需求。'))
     })
+    project?.control.addEventListener('input',()=>ext.replaceChildren())
+    project?.control.addEventListener('change',attach)
+    if(project)onEnter(project.control,()=>project.control.blur())
     chooser.addEventListener('change', attach)
     hospital.addEventListener('change', attach)
     onEnter(hospital, () => hospital.blur())

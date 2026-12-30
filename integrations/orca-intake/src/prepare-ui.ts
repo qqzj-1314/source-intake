@@ -23,6 +23,7 @@ type Authority = { slot: HTMLElement; plan: Plan }
 export const mountPreparation: DetailExtension = (target, row, epoch, actions) => {
   const initial: CaseHandle = {
     key: row.key, epoch, hospital: (row.info.hospital || row.suggested || '').trim(),
+    ...(!row.archiveId && row.projectName ? {projectName:row.projectName} : {}),
     ...(row.archiveId ? { archiveId: row.archiveId, version: row.version } : {}),
   }
   if (!initial.hospital || actions.archiveFirst) {

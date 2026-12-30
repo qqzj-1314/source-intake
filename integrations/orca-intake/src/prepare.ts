@@ -106,7 +106,7 @@ export function preparationActions(session:Intake,deps:Dependencies):Intake['act
         const ctx=await changedFile(r,p)
         if(ctx){
           const {store,site,job,review}=ctx
-          const recorded=await store.recorded(site,r.c.caseKey,job.id,view.file)
+          const recorded=await store.recorded(site,r.c.practiceId,job.id,view.file)
           if(recorded||view.changeHash)view.practice={recorded,review,scope:[site.hospital,site.campus,site.version].filter(Boolean).join(' · ')}
         }
       }
@@ -122,7 +122,7 @@ export function preparationActions(session:Intake,deps:Dependencies):Intake['act
         throw Error('范围、文件或工作副本已变化，请重新查看差异。')
       await r.assertCurrent()
       s?.throwIfAborted()
-      await ctx.store.remember(ctx.site,r.c.caseKey,job.id,r.c.info.number,view.file,directoryQuery(r.c.info),p.remove)
+      await ctx.store.remember(ctx.site,r.c.practiceId,job.id,r.c.info.number,view.file,directoryQuery(r.c.info),p.remove)
       return {recorded:!p.remove}
     }),
     preparePick:async(p,s)=>{

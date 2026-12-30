@@ -84,7 +84,7 @@ test('A08 更新主单及关联单的 BOS 状态保留到本地，不生成新�
   const { info } = await newStore().get(first.id);
   assert.equal(info.bosStatus, '分配');
   assert.equal(info.linked[0].bosStatus, '活动');
-  const manual = await archive.file(row('100003', { source: 'manual', bosStatus: '活动' }));
+  const manual = await archive.file(row('100003', { source: 'manual', bosStatus: '活动' }), { projectName: '手工查询筛选' });
   assert.equal(manual.info.bosStatus, undefined);
 });
 
@@ -94,7 +94,10 @@ test('A08 separate hospitals, accounts and BOS instances; group aliases are scop
   assert.equal(await archive.suggest('业务一组'), '');
   await archive.file(first.info, { remember: true });
   assert.equal(await newStore().suggest('  业务一组  '), first.info.hospital);
-  const sibling = await archive.file(row('100002', { group: '另一院区' }), { remember: true });
+  assert.equal(path.basename(first.root), first.info.title);
+  await assert.rejects(archive.file(row('100002', { group: '另一院区' }), { remember: true }), /项目名称/);
+  assert.equal(await archive.suggest('另一院区'), '');
+  const sibling = await archive.file(row('100002', { group: '另一院区' }), { remember: true, projectName: '筛选项目分院' });
   assert.notEqual(first.root, sibling.root);
   assert.equal(path.dirname(first.root), path.dirname(sibling.root));
   assert.equal(await archive.suggest('另一院区'), first.info.hospital);
@@ -107,7 +110,8 @@ test('A08 separate hospitals, accounts and BOS instances; group aliases are scop
     assert.equal(await other.suggest('业务一组'), '');
     await assert.rejects(other.get(first.id), /找不到/);
     await assert.rejects(other.readAttachment(first.id, 1, 'att1'), /找不到/);
-    const item = await other.file(row());
+    await assert.rejects(other.file(row()), /项目名称/);
+    const item = await other.file(row(), { projectName: '查询筛选 ' + scope.replace('/', ' ') });
     assert.notEqual(item.root, first.root);
     assert.notEqual(item.id, first.id);
   }
@@ -223,7 +227,8 @@ test('A10 conflict preview and cancellation leave an old directory untouched and
   await writeFile(previous, 'old');
   const snapshot = await readFile(previous);
   const manual = await archive.file(row('old', { source: 'manual' }));
-  const bos = await archive.file(row());
+  await assert.rejects(archive.file(row()), /项目名称/);
+  const bos = await archive.file(row(), { projectName: '查询筛选正式版' });
   const preview = await archive.get(manual.id);
   assert.equal(preview.info.source, 'manual');
   assert.deepEqual(await readFile(previous), snapshot);

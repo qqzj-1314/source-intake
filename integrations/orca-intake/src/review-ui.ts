@@ -33,6 +33,7 @@ export function mountReview(target: HTMLElement, row: CaseRow, epoch: string, af
   }
   const handle: CaseHandle = {
     key: row.key, epoch, hospital,
+    ...(!row.archiveId && row.projectName ? {projectName:row.projectName} : {}),
     ...(row.archiveId ? { archiveId: row.archiveId, version: row.version } : {}),
   }
   const local = cacheFor(target, epoch)

@@ -14,7 +14,7 @@ export function settingsPane(target: HTMLElement, ctx: Context, saved: (result: 
   if (message) article.append(warning(message))
   const pair = el('div', 'ib-pair')
   pair.append(field('BOS 接受人', acceptor, '仅查询此人的待办'), field('账号别名', account, '不同账号的档案分开存放'))
-  article.append(pair, field('建档根目录', baseDir, '同一家医院共用项目，每个主单单独建档。'))
+  article.append(pair, field('建档根目录', baseDir, '每家医院一个目录，项目默认用需求标题命名，建档前可以修改。'))
 
   const secretFields = el('div', 'ib-fields')
   const state = prefs.protected ? '两项凭据请同时填写或同时留空。仅保存在系统密钥库。' : '系统密钥库不可用，不能保存新凭据。'
@@ -104,7 +104,7 @@ export function manualPane(target: HTMLElement, ctx: Context, preview: (result: 
 export async function diagnosticsPane(target: HTMLElement, ctx: Context) {
   const { article, footer } = pane(target, '运行自检', ctx.back)
   const results = el('div', 'results')
-  article.append(hint('我的需求 0.4.2 · 本机自检不连接医院，也不调用模型。'), results)
+  article.append(hint('我的需求 0.4.3 · 本机自检不连接医院，也不调用模型。'), results)
   const again = button('重新检查', run, 'secondary', 'pulse')
   footer.append(again)
   async function run() {

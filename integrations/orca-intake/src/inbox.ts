@@ -1,11 +1,12 @@
 import { request } from './bridge'
-import type { CaseRow, Listings, Settings } from './case-types'
+import type { CaseRow, Listings, Settings, WorkspaceFields } from './case-types'
 import { button, call, describe, el, field, hint, icon, input, onEnter, stamp, status, statusBadge, warning, type Context, type DetailExtension } from './inbox-dom'
 import { detailPane } from './inbox-detail'
+import { confirmDiscard } from './inbox-project'
 import { diagnosticsPane, manualPane, settingsPane } from './inbox-forms'
 import { directoryPane, directoryTargets } from './directory-ui'
 
-type Mode = 'recent' | 'bos'
+type Mode = 'recent' | 'pending' | 'bos'
 type Batch = { query: string; selected: string; scroll: number; data?: Listings; filter?: string }
 function batch(): Batch { return { query: '', selected: '', scroll: 0 } }
 function identity(row: CaseRow) { return row.archiveId || row.key || row.info.number }
@@ -20,7 +21,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   app.replaceChildren(root)
   let settings: Settings
   let mode: Mode = 'recent'
-  let batches = { recent: batch(), bos: batch() }
+  let batches = { recent: batch(), pending: batch(), bos: batch() }
   let serial = 0
   let lookupGeneration = 0
   let statusFilter = 'work'
@@ -50,9 +51,10 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   main.append(list, detail)
   const tabs = el('div', 'ib-tabs')
   const recent = button('最近处理', () => switchTo('recent'))
+  const pending = button('待处理', () => switchTo('pending'))
   const bos = button('BOS 需求', () => switchTo('bos'))
-  const refresh = button('刷新', () => mode === 'recent' ? loadRecent() : search(), 'quiet ib-tool', 'refresh')
-  tabs.append(recent, bos, refresh)
+  const refresh = button('刷新', () => mode !== 'bos' ? loadRecent() : search(), 'quiet ib-tool', 'refresh')
+  tabs.append(recent, pending, bos, refresh)
   const filter = el('div', 'filter')
   const query = input('搜索单号、标题或医院')
   query.className = ''
@@ -135,9 +137,9 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     begin(false)
     rows.scrollTop = batches[mode].scroll
     const last = active.find(r => r.tabIndex === 0)
-    if (mode === 'recent' && !batches.recent.data) { void loadRecent(); return }
-    if (mode === 'recent' && last?.getAttribute('aria-current') === 'true') {
-      const previous = batches.recent.data?.rows.find(r => identity(r) === batches.recent.selected)
+    if (mode !== 'bos' && !batches[mode].data) { void loadRecent(); return }
+    if (mode !== 'bos' && last?.getAttribute('aria-current') === 'true') {
+      const previous = batches[mode].data?.rows.find(r => identity(r) === batches[mode].selected)
       if (previous) display(previous, 'recent', false)
       else overview()
     } else overview()
@@ -153,7 +155,9 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
 
   function overview() {
     const out = el('div', 'ib-start')
-    if (mode === 'recent' && !batches.recent.data) {
+    if (mode === 'pending' && !batches.pending.data?.rows.length) {
+      out.append(icon('folder'), el('h2', '', '待处理'), hint('删除本地项目后，可在这里重新建档。'))
+    } else if (mode === 'recent' && !batches.recent.data) {
       out.append(icon('folder'), el('p', '', notice.querySelector('.failure') ? '最近处理暂不可用' : '正在读取本地档案…'))
     } else if (mode === 'recent' && !batches.recent.data?.rows.length && !batches.recent.data?.error) {
       out.append(icon('folder'), el('h2', '', '从一条需求开始'))
@@ -178,11 +182,12 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   }
   function refreshHeader() {
     recent.setAttribute('aria-pressed', String(mode === 'recent'))
+    pending.setAttribute('aria-pressed', String(mode === 'pending'))
     bos.setAttribute('aria-pressed', String(mode === 'bos'))
     query.value = batches[mode].query
     clear.hidden = !query.value
     quickDate.hidden = /^\d+$/.test(query.value.trim())
-    query.placeholder = mode === 'recent' ? '搜索单号、标题或医院' : '输入单号或标题'
+    query.placeholder = mode !== 'bos' ? '搜索单号、标题或医院' : '输入单号或标题'
     query.setAttribute('aria-label', query.placeholder)
     go.hidden = dateRange.hidden = mode !== 'bos'
   }
@@ -209,7 +214,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     drawStatuses(state.data)
     const keyword = state.query.trim().toLowerCase()
     let visible = state.data?.rows ?? []
-    if (mode === 'recent' && keyword) visible = visible.filter(({ info }) =>
+    if (mode !== 'bos' && keyword) visible = visible.filter(({ info }) =>
       [info.number, info.title, info.hospital].some(v => v.toLowerCase().includes(keyword)))
     const at = stamp(state.data?.at)
     const total = mode === 'bos' ? state.data?.total ?? visible.length : visible.length
@@ -222,7 +227,10 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       const node = button('', () => {
         state.selected = identity(row)
         mark()
-        if (mode === 'recent') display(row, 'recent')
+        if (mode !== 'bos') {
+          if(row.workspaceStamp)void checkLocation(row,true)
+          else display(row,'recent')
+        }
         else lookup(info.number)
       }, 'case-row')
       node.dataset.key = identity(row)
@@ -231,14 +239,30 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       const hospital = el('span', 'hospital', origin)
       hospital.title = origin
       if (info.source === 'BOS' && (mode === 'bos' || info.bosStatus))
-        lines.append(statusBadge(info.bosStatus, mode === 'recent'))
+        lines.append(statusBadge(info.bosStatus, mode !== 'bos'))
       lines.append(el('span', 'number', info.number), hospital)
-      const tag = mode === 'recent' ? (info.source === 'manual' ? '手工' : 'BOS') : (row.archiveId ? '已建档' : '查看')
+      const tag = row.workspace === 'missing' ? '目录缺失' : row.workspace === 'pending' ? '待处理' :
+        row.workspace === 'blocked' ? '需核对' : mode === 'recent' ? (info.source === 'manual' ? '手工' : 'BOS') :
+        (row.archiveId ? '已建档' : '查看')
       lines.append(el('span', 'ib-kind', tag))
       node.append(el('strong', '', info.title || '未命名需求'), lines, icon('arrow'))
       return node
     })
-    rows.replaceChildren(...active)
+    rows.replaceChildren(...active.map((node,i)=>{
+      const row=visible[i]
+      if (mode !== 'recent' || !row.archiveId || row.workspace==='blocked') return node
+      const group=el('div','ib-task')
+      const discard=button('',()=>{
+        if(writing)return
+        state.selected=identity(row)
+        mark()
+        void confirmDiscard(detail,begin(true),row,toPending)
+      },'quiet ib-delete','trash')
+      discard.title='删除本地项目并转待处理'
+      discard.setAttribute('aria-label','删除项目 '+row.info.number)
+      group.append(node,discard)
+      return group
+    }))
     if (mode === 'bos' && state.data?.next) {
       const more = button('加载更多', () => loadMore(more), 'link')
       rows.append(more)
@@ -252,7 +276,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
           empty.append(el('p', '', '当前状态下没有需求'),
             button('查看全部 ' + all.count + ' 条', () => queryList('all'), 'link'))
         } else {
-          empty.append(el('p', '', mode === 'recent' ? keyword ? '本地没有匹配的需求' : '还没有最近处理的需求' : '没有符合条件的 BOS 需求'))
+          empty.append(el('p', '', mode !== 'bos' ? keyword ? '本地没有匹配的需求' : mode === 'pending' ? '还没有待处理的需求' : '还没有最近处理的需求' : '没有符合条件的 BOS 需求'))
         }
         if (mode === 'recent') empty.append(button(keyword ? '在 BOS 查找' : '查看 BOS 需求', () => {
           batches.bos.query = state.query
@@ -265,15 +289,37 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     rows.scrollTop = state.scroll
   }
 
+  function toPending(row: CaseRow) {
+    if (batches.recent.data)
+      batches.recent.data.rows = batches.recent.data.rows.filter(item => item.archiveId !== row.archiveId)
+    batches.recent.selected = ''
+    batches.bos = batch()
+    mode = 'pending'
+    batches.pending = { ...batch(), selected:identity(row),data:{rows:[row],account:settings.account,at:new Date().toISOString()} }
+    refreshHeader()
+    drawList()
+    display(row,'recent')
+    notice.replaceChildren(status(row.recycledTo ? '项目已移入工作台回收站' : '已转为待处理'))
+    const ctx = context(false)
+    void call<Listings>(ctx, 'recent',{pending:true}).then(value=>{
+      if(!ctx.current())return
+      guard(value)
+      batches.pending.data = value
+      if(value.error)notice.replaceChildren(warning(value.error,loadRecent))
+      drawList()
+    }).catch(e=>{ if(ctx.current())listError(e,loadRecent) })
+  }
   const archive = (row: CaseRow) => {
     const recentRows = batches.recent.data?.rows ?? []
     batches.recent = {
       ...batch(), selected: identity(row), data: {
         at: row.archivedAt ?? new Date().toISOString(), account: settings.account,
-        rows: [row, ...recentRows.filter(r => r.archiveId !== row.archiveId)],
+        rows: [row, ...recentRows.filter(r => r.archiveId !== row.archiveId &&
+          (r.info.source !== row.info.source || r.info.number !== row.info.number))],
       },
     }
     batches.bos = batch()
+    batches.pending = batch()
     mode = 'recent'
     notice.replaceChildren()
     refreshHeader()
@@ -301,11 +347,27 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     detailPane(detail, ctx, row, {
       mode: kind, candidates: batches.recent.data?.rows ?? [], link,
       edit: manual, archived: archive, lookup, directory:()=>openDirectory(row),
+      refresh:()=>{ if(ctx.current())void checkLocation(row,true) },
     })
+  }
+  async function checkLocation(row:CaseRow,expose=false) {
+    const ctx=expose?begin(true):context(false)
+    if(expose)detail.append(status('正在读取项目…'))
+    try {
+      const state=await call<WorkspaceFields>(ctx,'workspaceStatus',{archiveId:row.archiveId,version:row.version})
+      if(!ctx.current()||writing)return
+      if((state.workspace==='pending')!==(mode==='pending'))return loadRecent()
+      const changed=state.workspace!==row.workspace
+      Object.assign(row,state,{workspace:state.workspace})
+      if(changed)drawList()
+      if(changed||expose)display(row,'recent',expose||main.classList.contains('view-detail'))
+    } catch {
+      if(ctx.current()&&!writing)await loadRecent()
+    }
   }
   function guard(value: Listings) {
     if (value.account === settings.account) return
-    batches = { recent: batch(), bos: batch() }
+    batches = { recent: batch(), pending: batch(), bos: batch() }
     refreshHeader()
     drawList()
     overview()
@@ -316,25 +378,27 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     const message = describe(error)
     if (state.data) state.data = { ...state.data, stale: true, error:message }
     notice.replaceChildren(warning(message, retry))
-    if (mode === 'recent' && !state.data) overview()
+    if (mode !== 'bos' && !state.data) overview()
     drawList()
   }
   async function loadRecent() {
+    if (mode === 'bos') return
+    const currentBatch = batches[mode]
     const ctx = begin(false)
-    notice.replaceChildren(status('正在读取最近处理…'))
+    notice.replaceChildren(status(mode==='pending'?'正在读取待处理…':'正在读取最近处理…'))
     overview()
     try {
-      const value = await call<Listings>(ctx, 'recent')
+      const value = await call<Listings>(ctx, 'recent',mode==='pending'?{pending:true}:{})
       if (!ctx.current()) return
       guard(value)
-      batches.recent.data = value
+      currentBatch.data = value
       notice.replaceChildren()
       if (value.error) notice.append(warning(value.error, loadRecent))
       drawList()
       overview()
-      const current = value.rows.find(r => identity(r) === batches.recent.selected) ?? value.rows[0]
-      if (current && !batches.recent.query) {
-        batches.recent.selected = identity(current)
+      const current = value.rows.find(r => identity(r) === currentBatch.selected) ?? value.rows[0]
+      if (current && !currentBatch.query) {
+        currentBatch.selected = identity(current)
         mark()
         display(current, 'recent', false)
       }
@@ -352,7 +416,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     refreshHeader()
     drawList()
     overview()
-    if (mode === 'recent') void loadRecent()
+    if (mode !== 'bos') void loadRecent()
     else if (!batches.bos.data || force) void search()
     else if (batches.bos.data.error) notice.append(warning(batches.bos.data.error, search))
   }
@@ -496,7 +560,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     state.scroll = 0
     clear.hidden = !query.value
     quickDate.hidden = /^\d+$/.test(query.value.trim())
-    if (mode === 'recent') {
+    if (mode !== 'bos') {
       if (!state.data) return
       drawList()
       if (detail.querySelector('.ib-location') && !active.some(r => r.dataset.key === state.selected)) {
@@ -524,7 +588,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       settings = next
       statusFilter = 'work'
       filters.replaceChildren()
-      batches = { recent: batch(), bos: batch() }
+      batches = { recent: batch(), pending: batch(), bos: batch() }
       mode = 'recent'
       active = []
       alias.textContent = settings.account
@@ -554,7 +618,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   onEnter(query, () => {
     if (mode === 'bos') void search()
     else if (active.length) active[0].click()
-    else if (query.value.trim()) {
+    else if (mode !== 'pending' && query.value.trim()) {
       batches.bos.query = query.value
       switchTo('bos', true)
     }
@@ -588,6 +652,11 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     try {
       const next = await request<Settings>('settings')
       if (root.isConnected && !writing && settings.epoch === before && before !== next.epoch) await start(next)
+      else if(root.isConnected && !writing && settings.epoch===before && mode!=='bos' &&
+              detail.querySelector('.ib-location:not(.ib-discard)')&&!root.querySelector('.dx')) {
+        const row=batches[mode].data?.rows.find(r=>identity(r)===batches[mode].selected)
+        if(row?.workspaceStamp)await checkLocation(row)
+      }
     } catch {
       if (root.isConnected && !writing && settings.epoch === before) await start()
     }

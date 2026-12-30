@@ -2,6 +2,7 @@ import {createHmac} from 'node:crypto';
 import {lstat, readFile, realpath} from 'node:fs/promises';
 import {basename, dirname, isAbsolute, join, parse, resolve, sep} from 'node:path';
 import {directoryPart, nameKey, sha} from './archive-input.ts';
+import {hospitalName,projectName} from './project-name.ts';
 import {
   canonicalBindingRoot as key, loadProjectBindings, loadRouteProfiles,
   type BindingRow, type Profile, type Route,
@@ -93,8 +94,14 @@ export async function profiles(configDir: string) {
 export function siteSnapshot(site: GatewaySite): GatewaySite {
   if (!site || !clean(site.hospital) || !clean(site.campus, true) || !clean(site.version) ||
       !localPath(site.baseDir) || !localPath(site.root) || key(site.baseDir) === key(parse(site.baseDir).root) ||
-      key(dirname(site.root)) !== key(join(site.baseDir, directoryPart(site.hospital))) ||
-      !/^.+-[a-f0-9]{12}$/.test(basename(site.root))) fail();
+      ![hospitalName(site.hospital),directoryPart(site.hospital)].some(parent=>
+        key(dirname(site.root))===key(join(site.baseDir,parent)))) fail();
+  const leaf=basename(site.root);
+  // Legacy archives use the ticket number plus a digest. New archives use
+  // one validated project name and the same on-disk ownership marker.
+  if(!/^.+-[a-f0-9]{12}$/.test(leaf)){
+    try{if(projectName(leaf,'')!==leaf)fail()}catch{fail()}
+  }
   return {hospital: site.hospital, campus: site.campus, version: site.version,
     baseDir: site.baseDir, root: resolve(site.root)};
 }

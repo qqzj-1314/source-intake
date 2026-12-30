@@ -37,7 +37,7 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
     snapshot={index,version,expires:Date.now()+60_000}
     return index
   }
-  const ignore=async(p:Params)=>p.key?(await resolveCase(session,p)).caseKey:''
+  const ignore=async(p:Params)=>p.key?(await resolveCase(session,p)).practiceId:''
   const take=(token:unknown,scope:string,epoch:string)=>{
     const id=singleLine(token,'预览编号',64,true)
     const item=pending.get(id)

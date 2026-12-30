@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { validateRemoteBasename, MAX_FILE_BYTES, MAX_TOTAL_BYTES, REMOTE_TEMP_PREFIX } from '../../../../plugin/remote-reader.mjs';
 import { acquireFileLock } from './settings.mjs';
+import { protectBinding } from './private-acl.mjs';
 
 const HKDF_SALT = Buffer.from('si-v2-hkdf-salt', 'utf8');
 const ROUTE_ID_RE = /^[0-9a-f]{16}$/;
@@ -50,7 +51,13 @@ export function restrictPrivateAcl(targetPath, isDir = false) {
   const grant = isDir ? `${principal}:(OI)(CI)F` : `${principal}:F`;
   try {
     execFileSync('icacls', [targetPath, '/inheritance:r', '/grant:r', grant], { stdio: 'pipe', windowsHide: true });
-  } catch {
+  } catch (error) {
+    // Only an absent or abnormally terminating utility qualifies. Preserve
+    // ordinary access denials and never proceed without a verified ACL.
+    if (error.code === 'ENOENT' || ([-1, 0xffffffff].includes(error.status) &&
+        !error.stdout?.length && !error.stderr?.length)) {
+      try { protectBinding(targetPath, isDir); return; } catch { /* fail closed */ }
+    }
     throw new RemoteV2Error(`设置受保护 ACL 失败，已停止写入凭据文件：${basename(targetPath)}`, 'ACL_FAILED');
   }
 }

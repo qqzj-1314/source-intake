@@ -83,7 +83,7 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
   const site=siteOf(v)
   const directoryTerm=query.query===queryFor(v).query?directoryQuery(v.c.info,query.query):query.query
   const {result,directory}=await useDirectory(session.home,v.c.identity.profile.scope,
-    {site,menus:catalog.menus,sources:catalog.sources,query,directoryTerm,caseId:v.c.caseKey})
+    {site,menus:catalog.menus,sources:catalog.sources,query,directoryTerm,caseId:v.c.practiceId})
   if(Buffer.byteLength(JSON.stringify(result))>141_000)throw Error('命中内容太多，请补充入口或缩小本地样本范围。')
   const analysis=digest(JSON.stringify([v.c.identity.profile.scope,v.c.caseKey,v.reviewDigest,catalog.digest,query,result]))
   const matches=sameReview&&latest.catalog===catalog.digest&&JSON.stringify(query)===JSON.stringify(latest.query)&&

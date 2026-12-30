@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { createArchive } from './archive'
+import { workspace, stale } from './archive-disk'
+import { projectName } from './project-name'
+import { changeProject, confirmations } from './project-operations'
+import { integer } from './case-context'
 import { flatten } from './archive-input'
 import { createBos } from './bos'
 import { byStatus } from './inbox-status'
@@ -8,7 +12,7 @@ import { openState, privateHome } from './local'
 import { selectFiles } from './picker'
 import { openWorkspaceFile, type WorkspaceHost } from './workspace'
 import { legacyPreview } from './legacy'
-import type { ArchiveRecord, CaseInfo, CaseRow, Listings } from './case-types'
+import type { ArchiveRecord, CaseInfo, CaseRow, Listings, DiscardPreview } from './case-types'
 import type { OrcaWorkerApi } from 'orca/worker'
 
 export type Params = Record<string,unknown>
@@ -21,7 +25,7 @@ export function publicInfo({raw,linked,...safe}:CaseInfo):CaseInfo {
   return {...safe,linked:linked.map(publicInfo)}
 }
 export function archiveRow(r:ArchiveRecord):CaseRow {
-  return {key:'archive-'+r.id,archiveId:r.id,root:r.root,archivedAt:r.updatedAt,version:r.version,info:publicInfo(r.info)}
+  return {key:'archive-'+r.id,archiveId:r.id,root:r.root,archivedAt:r.updatedAt,version:r.version,info:publicInfo(r.info),...workspace(r)}
 }
 function boundedRows(rows:CaseRow[]){
   const out:CaseRow[]=[]
@@ -71,6 +75,7 @@ function day(value:unknown){
 export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.ProcessEnv;bos?:typeof createBos;pick?:typeof selectFiles}={}) {
   const home=deps.home??privateHome()
   const auth=profiles(host,deps.env)
+  const approvals=confirmations()
   const tickets=new Map<string,Ticket>()
   const cache=new Map<string,InboxSnapshot>()
   let client:ReturnType<typeof createBos>|undefined, clientKey=''
@@ -97,7 +102,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
   async function createPreview(info:CaseInfo,identity:Identity,warning?:string){
     const {settings,profile}=identity
     const store=createArchive(home,profile)
-    const existing=(await store.list()).find(r=>r.info.number===info.number && r.info.source===info.source)
+    const existing=(await store.list('all')).find(r=>r.info.number===info.number && r.info.source===info.source)
     const suggested=existing?.info.hospital || (info.group?await store.suggest(info.group):'')
     const key=randomUUID()
     await auth.requireCurrent(settings.epoch)
@@ -107,7 +112,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     const issues:string[]=warning?[warning]:[]
     if(info.hospital && suggested && info.hospital!==suggested)issues.push('来源医院与已登记的归属不一致，请先核对。')
     if(flatten(info).some(f=>f.critical&&f.state!=='verified'))issues.push('存在未核实的关键附件，可先建档，不能据此直接取码。')
-    return {key,info:publicInfo(info),suggested,issues,archiveId:existing?.id,root:existing?.root,version:existing?.version,archivedAt:existing?.updatedAt}
+    return {key,...(existing?workspace(existing):{}),info:publicInfo(info),suggested,issues,archiveId:existing?.id,root:existing?.root,version:existing?.version,archivedAt:existing?.updatedAt}
   }
   function ticket(key:unknown,id:Identity){
     const item=tickets.get(String(key))
@@ -134,7 +139,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
   }
   async function recent(p:Params):Promise<Listings>{
     const {identity,archive}=await state(p.epoch)
-    const all=(await archive.list()).map(archiveRow)
+    const all=(await archive.list(p.pending===true?'pending':'active')).map(archiveRow)
     const rows=boundedRows(all)
     await auth.requireCurrent(p.epoch)
     return {rows,at:new Date().toISOString(),account:identity.settings.account,...(rows.length<all.length?{error:'当前显示最近 '+rows.length+' 条，更多档案可按单号查找。'}:{})}
@@ -156,10 +161,10 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     }
     try{
       const items=await lookup(identity,'list',()=>getBos(identity).list(acceptor,{query,date:date||undefined,date2:date2||undefined},signal))
-      const active=new Map((await archive.list()).filter(x=>x.info.source==='BOS').map(x=>[x.info.number,x]))
+      const active=new Map((await archive.list('all')).filter(x=>x.info.source==='BOS').map(x=>[x.info.number,x]))
       const all=items.map(info=>{
         const existing=active.get(info.number)
-        return {info:publicInfo(info),key:'list-'+info.number,archiveId:existing?.id,root:existing?.root,version:existing?.version}
+        return {info:publicInfo(info),workspace:existing?workspace(existing).workspace:undefined,key:'list-'+info.number,archiveId:existing?.id,root:existing?.root,version:existing?.version}
       })
       const saved={rows:all,account,at:new Date().toISOString(),token:randomUUID()}
       const result=listPage(saved,filter)
@@ -204,6 +209,15 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     const linkId=field(p.linkId,'关联档案',128)
     const linked=linkId?await archive.get(linkId):null
     if(linked&&(info.source!=='BOS'||linked.info.source!=='manual'||linked.info.hospital!==hospital))throw Error('只能将同医院的手工档案关联到这条 BOS 需求。')
+    const name=p.projectName===undefined?undefined:projectName(p.projectName,info.title)
+    const files=await collectFiles(p,info,identity,signal)
+    const record=await archive.file(info,{remember:p.remember===true,linkId:linkId||undefined,files,
+      expectedId:linked?.id??t.existing?.id,expectedVersion:linked?.version??t.existing?.version??0,projectName:name})
+    t.existing=record
+    cache.clear()
+    return archiveRow(record)
+  }
+  async function collectFiles(p:Params,info:CaseInfo,identity:Identity,signal?:AbortSignal){
     const selected=p.selected??[]
     const eligible=flatten(info)
     if(!Array.isArray(selected)||selected.length>20||selected.some(id=>!eligible.some(a=>a.id===id)))throw Error('所选附件不属于这次预览。')
@@ -222,14 +236,54 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     }
     if(signal?.aborted)throw Error('已取消建档。')
     await auth.requireCurrent(p.epoch)
-    const record=await archive.file(info,{remember:p.remember===true,linkId:linkId||undefined,files,expectedVersion:linked?.version??t.existing?.version??0})
-    t.existing=record
-    return archiveRow(record)
+    return files
+  }
+  async function inspected(p:Params){
+    const {identity,archive}=await state(p.epoch)
+    const {record,state:location}=await archive.inspect(field(p.archiveId,'档案',128,true),integer(p.version,'版本',1))
+    await auth.requireCurrent(p.epoch)
+    return {identity,archive,record,location}
+  }
+  async function discardPreview(p:Params):Promise<DiscardPreview>{
+    const {identity,record,location}=await inspected(p)
+    if(record.retiredAt||!location.workspaceStamp)throw stale()
+    return {root:record.root,number:record.info.number,title:record.info.title,hospital:record.info.hospital,
+      missing:location.workspace==='missing',token:approvals.issue(identity.settings.epoch,record,location.workspaceStamp)}
+  }
+  async function change(p:Params,kind:'discard'|'refile',signal?:AbortSignal){
+    const expected=kind==='discard'?approvals.take(p):field(p.workspaceStamp,'项目状态',64,true)
+    if(p.confirmed!==true||p.root!==undefined||p.path!==undefined)throw stale()
+    const {identity,archive,record,location}=await inspected(p)
+    if(location.workspaceStamp!==expected)throw stale()
+    let fresh:CaseInfo|undefined, files:Record<string,Uint8Array>|undefined, name=''
+    if(kind==='refile'){
+      if(location.workspace!=='missing'&&location.workspace!=='pending')throw stale()
+      name=projectName(p.projectName,record.info.title)
+      if(p.key!=='archive-'+record.id){
+        const t=ticket(p.key,identity)
+        if(t.existing?.id!==record.id||t.existing.version!==record.version)throw stale()
+        fresh=structuredClone(t.info)
+        if(fresh.hospital&&fresh.hospital!==record.info.hospital)throw Error('来源医院已变化，请先核实。')
+        fresh.hospital=record.info.hospital
+        files=await collectFiles(p,fresh,identity,signal)
+      }
+    }
+    const saved=await changeProject(home,identity.profile.scope,record,async()=>{
+      await auth.requireCurrent(p.epoch)
+      if(signal?.aborted)throw Error('操作已取消。')
+      return kind==='discard'?archive.discard(record.id,record.version,expected):
+        archive.refile(record.id,record.version,expected,name,fresh,files)
+    })
+    for(const [key,t] of tickets)if(t.existing?.id===record.id||
+       t.info.source===record.info.source&&t.info.number===record.info.number)tickets.delete(key)
+    cache.clear()
+    return archiveRow(saved)
   }
   const actions:Record<string,(p:Params,signal?:AbortSignal)=>Promise<unknown>>={
     settings:async()=>(await auth.current()).settings,
     saveSettings:p=>write(async()=>{
       const result=await auth.update(p)
+      approvals.clear()
       tickets.clear()
       cache.clear()
       const old=client; client=undefined
@@ -237,6 +291,9 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
       return result
     }),
     recent,search,detail,legacy,manual,file:(p,s)=>write(()=>file(p,s)),
+    discardPreview,discardArchive:(p,s)=>write(()=>change(p,'discard',s)),
+    refile:(p,s)=>write(()=>change(p,'refile',s)),
+    workspaceStatus:async p=>(await inspected(p)).location,
     openCase:async p=>{
       const {archive}=await state(p.epoch)
       const saved=await archive.get(field(p.archiveId,'档案',128,true))
