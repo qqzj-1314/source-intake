@@ -72,6 +72,22 @@ test('A08 two windows, double clicks, title changes and restart keep one archive
   } finally { db.close(); }
 });
 
+test('A08 更新主单及关联单的 BOS 状态保留到本地，不生成新的材料版本', async t => {
+  const { archive, newStore } = await fixture(t);
+  const first = await archive.file(row('100001', { linked: [row('100002')] }));
+  assert.equal(first.info.bosStatus, undefined);
+  const next = await archive.file(row('100001', {
+    bosStatus: ' 分配 ', linked: [row('100002', { bosStatus: '活动' })],
+  }));
+  assert.equal(next.version, first.version);
+  assert.equal(next.fingerprint, first.fingerprint);
+  const { info } = await newStore().get(first.id);
+  assert.equal(info.bosStatus, '分配');
+  assert.equal(info.linked[0].bosStatus, '活动');
+  const manual = await archive.file(row('100003', { source: 'manual', bosStatus: '活动' }));
+  assert.equal(manual.info.bosStatus, undefined);
+});
+
 test('A08 separate hospitals, accounts and BOS instances; group aliases are scoped and opt-in', async t => {
   const { archive, newStore } = await fixture(t);
   const first = await archive.file(withAttachment(), { files: { att1: Buffer.from('secret') } });

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createArchive } from './archive'
 import { flatten } from './archive-input'
 import { createBos } from './bos'
+import { byStatus } from './inbox-status'
 import { field, digest, epochError, profiles, type Identity } from './profile'
 import { openState, privateHome } from './local'
 import { selectFiles } from './picker'
@@ -33,12 +34,22 @@ function boundedRows(rows:CaseRow[]){
   return out
 }
 type InboxSnapshot = Listings & {token:string}
-function listPage(saved:InboxSnapshot,offset=0):Listings {
+function listPage(saved:InboxSnapshot,filter:string,next?:unknown):Listings {
   const {rows:all,token,...rest}=saved
-  const rows=boundedRows(all.slice(offset))
-  if(!rows.length&&offset<all.length)throw Error('单条列表资料过大，请按单号直接查询。')
+  const {matches,statuses}=byStatus(all,filter)
+  // A cursor only continues this exact view of this account's snapshot.
+  const prefix=digest(JSON.stringify([token,filter]))+':'
+  let offset=0
+  if(next!==undefined){
+    const cursor=field(next,'下一页',72,true)
+    offset=Number(cursor.slice(prefix.length))
+    if(!Number.isSafeInteger(offset)||offset<1||offset>=matches.length||cursor!==prefix+offset)
+      throw Error('列表已更新，请重新查询。')
+  }
+  const rows=boundedRows(matches.slice(offset))
+  if(!rows.length&&offset<matches.length)throw Error('单条列表资料过大，请按单号直接查询。')
   const end=offset+rows.length
-  return {...rest,rows,total:all.length,...(end<all.length?{next:token+':'+end}:{})}
+  return {...rest,rows,total:matches.length,statuses,snapshot:token,...(end<matches.length?{next:prefix+end}:{})}
 }
 function number(v:unknown) {
   const s=field(v,'单号',20,true)
@@ -136,15 +147,12 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     const date=day(p.date),date2=day(p.date2)
     if(date&&date2&&date>date2)throw Error('开始日期不能晚于结束日期。')
     const key=digest(JSON.stringify([epoch,acceptor,query,date,date2]))
-    if(p.next!==undefined){
+    const filter=field(p.statusFilter,'BOS 状态',43)||'all'
+    if(p.next!==undefined||p.snapshot!==undefined){
       const saved=cache.get(key)
-      const cursor=field(p.next,'下一页',60,true)
-      const [token,pos]=cursor.split(':')
-      const offset=Number(pos)
-      if(!saved||token!==saved.token||!Number.isSafeInteger(offset)||offset<1||
-        offset>=saved.rows.length||cursor!==token+':'+offset)throw Error('列表已更新，请重新查询。')
+      if(!saved||(p.snapshot!==undefined&&p.snapshot!==saved.token))throw Error('列表已更新，请重新查询。')
       await auth.requireCurrent(epoch)
-      return listPage(saved,offset)
+      return listPage(saved,filter,p.next)
     }
     try{
       const items=await lookup(identity,'list',()=>getBos(identity).list(acceptor,{query,date:date||undefined,date2:date2||undefined},signal))
@@ -154,7 +162,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
         return {info:publicInfo(info),key:'list-'+info.number,archiveId:existing?.id,root:existing?.root,version:existing?.version}
       })
       const saved={rows:all,account,at:new Date().toISOString(),token:randomUUID()}
-      const result=listPage(saved)
+      const result=listPage(saved,filter)
       await auth.requireCurrent(epoch)
       if(cache.size>=10&&!cache.has(key))cache.delete(cache.keys().next().value!)
       cache.set(key,saved)
@@ -162,7 +170,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     }catch(e){
       await auth.requireCurrent(epoch)
       const previous=cache.get(key)
-      if(previous)return {...listPage(previous),stale:true,error:localTimeout(e)}
+      if(previous)return {...listPage(previous,filter),stale:true,error:localTimeout(e)}
       throw e
     }
   }

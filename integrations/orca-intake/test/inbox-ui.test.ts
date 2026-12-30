@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
+import { byStatus } from '../src/inbox-status'
 import type { CaseRow, Listings, Settings } from '../src/case-types'
 
 const html = readFileSync('dist/editor.html', 'utf8')
@@ -75,6 +76,106 @@ async function mount(t: TestContext, overrides: Handlers = {}) {
   return { window, document, calls, handlers, get, button, field, click, type, key, logs }
 }
 
+function bosRows(...names: string[]) {
+  return names.map((name, i) => ({
+    key: 'case-' + i, ...(i ? {} : {archiveId:'existing'}),
+    info: { ...page.info, bosStatus: name, number: String(100001 + i), title: '测试需求 ' + i },
+  }))
+}
+function filtered(rows: CaseRow[], input: Params): Listings {
+  const { matches, statuses } = byStatus(rows, String(input.statusFilter))
+  return { ...listing(...matches), statuses, snapshot: 'snapshot-1', total: matches.length }
+}
+
+test('BOS 默认分配和活动，按状态切换、刷新及按号直查均区分建档标记', async t => {
+  const rows = bosRows('分配', '测试', '活动', '更新完成', '')
+  const {click, field, get, document, type, logs, button} = await mount(t, {
+    search: p => filtered(rows, p), detail: p => rows.find(row => row.info.number === p.number),
+  })
+  const badges = () => [...document.querySelectorAll('.case-row .ib-bos-status')].map(el => el.textContent)
+  await click('BOS 需求')
+  assert.equal(logs('search')[0].statusFilter, 'work')
+  assert.equal(button('分配 + 活动 2 条').getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(badges(), ['分配', '活动'])
+  assert.equal(get('.case-row .ib-kind').textContent, '已建档')
+  get('.case-row').click()
+  await tick()
+  assert.equal(get('.origin .ib-bos-status').textContent, '分配')
+  await click('测试 1 条')
+  assert.equal(document.querySelector('.ib-body'), null)
+  assert.deepEqual(badges(), ['测试'])
+  assert.equal(logs('search').at(-1)?.snapshot, 'snapshot-1')
+  await click('全部 5 条')
+  assert.deepEqual(badges(), ['分配', '测试', '活动', '更新完成', '未知'])
+  await click('活动 1 条')
+  await click('刷新')
+  assert.equal(logs('search').at(-1)?.snapshot, undefined)
+  assert.equal(logs('search').at(-1)?.statusFilter, 'is:活动')
+  type(field('输入单号或标题'), '100004')
+  await click('查询')
+  assert.deepEqual(badges(), ['更新完成'])
+  assert.equal(document.querySelector('.ib-status-option'), null)
+  assert.equal(get('.origin .ib-bos-status').textContent, '更新完成')
+  await click('最近处理')
+  assert.equal(document.querySelector('.ib-status-option'), null)
+})
+
+test('BOS 快速切换近 30 / 90 天会刷新并保留所选状态，按号时收起日期快捷入口', async t => {
+  const {click, logs, field, type, button} = await mount(t, {search: p => filtered(bosRows('活动', '分配'), p)})
+  await click('BOS 需求')
+  await click('分配 1 条')
+  for (const days of [90, 30]) {
+    await click(days === 90 ? '扩至 90 天' : '恢复 30 天')
+    const last = logs('search').at(-1)!
+    assert.equal((Date.parse(String(last.date2)) - Date.parse(String(last.date))) / 86400000 + 1, days)
+    assert.equal(last.snapshot, undefined)
+    assert.equal(last.statusFilter, 'is:分配')
+  }
+  type(field('输入单号或标题'), '100002')
+  assert.equal(button('扩至 90 天').hidden, true)
+})
+
+test('BOS 无待办可一键切到全部，切换保留上次结果标记，改条件不复用旧快照', async t => {
+  const rows = bosRows('更新完成', '测试完成', '取消')
+  const {click, get, logs, type, field, handlers} = await mount(t, { search: p => filtered(rows, p) })
+  await click('BOS 需求')
+  assert.match(get('.empty').textContent!, /当前状态下没有需求/)
+  await click('查看全部 3 条')
+  assert.equal(get('.ib-bos-status').textContent, '更新完成')
+  handlers.search = p => p.snapshot ? filtered(rows,p) : {...filtered(rows,p), stale:true, error:'查询超时'}
+  await click('刷新')
+  await click('取消 1 条')
+  assert.match(get('.ib-notice').textContent!, /查询超时/)
+  assert.match(get('.result-label').textContent!, /上次/)
+  type(field('输入单号或标题'), '新关键词')
+  await click('测试完成 1 条')
+  assert.equal(logs('search').at(-1)?.snapshot, undefined)
+  assert.equal(logs('search').at(-1)?.query, '新关键词')
+})
+
+test('BOS 筛选变化淘汰迟到的详情和状态请求，最近处理只标注建档时状态', async t => {
+  const rows = bosRows('分配', '活动', '取消')
+  let finish!: (value: CaseRow) => void
+  let complete!: (value: Listings) => void
+  const {click, get, document} = await mount(t, {
+    recent: () => listing(archived(rows[0])),
+    search: p => p.statusFilter === 'all' ? new Promise(resolve => { complete = resolve }) : filtered(rows, p),
+    detail: () => new Promise(resolve => { finish = resolve }),
+  })
+  assert.equal(get('.origin .ib-bos-status').textContent, '建档时 · 分配')
+  await click('BOS 需求')
+  get('.case-row').click()
+  await tick()
+  await click('全部 3 条')
+  await click('活动 1 条')
+  finish(rows[0])
+  complete(filtered(rows,{statusFilter:'all'}))
+  await tick()
+  assert.equal(document.querySelector('.ib-body'), null)
+  assert.equal(document.querySelectorAll('.case-row').length, 1)
+  assert.equal(get('.case-row .ib-bos-status').textContent, '活动')
+})
+
 test('A06 启动只查本地，个人列表按日期和词检索，按单号直查且浏览不产生外部动作', async t => {
   const { calls, logs, document, click, type, field, get, key } = await mount(t)
   assert.deepEqual(calls.filter(c => c.name !== 'reviewGet' && c.name !== 'prepareGet').map(c => c.name), ['settings', 'recent'])
@@ -84,7 +185,7 @@ test('A06 启动只查本地，个人列表按日期和词检索，按单号直�
   type(field('开始日期'), '2026-10-01')
   type(field('结束日期'), '2026-10-12')
   await click('查询')
-  assert.deepEqual(logs('search')[1], { epoch: 'first', query: '会诊', date: '2026-10-01', date2: '2026-10-12' })
+  assert.deepEqual(logs('search')[1], { epoch: 'first', query: '会诊', date: '2026-10-01', date2: '2026-10-12', statusFilter: 'work' })
   const box = field('输入单号或标题')
   type(box, '100001')
   key(box, 'Enter')

@@ -4,6 +4,7 @@ import {
   BOS_MATERIAL_LIMITS,
 } from '../../../plugin/bos-client.mjs';
 import type { Attachment, CaseInfo } from './case-types.ts';
+import { normalizeBosStatus } from './archive-input.ts';
 
 type RecordData = Record<string, unknown>;
 type Source = { url: string; expires: number };
@@ -147,6 +148,7 @@ function normalize(record: RecordData, sources: Map<string, Source>, child = fal
     source: 'BOS', number, title: title || '关联单 ' + number + '（待核对）',
     hospital: stringField(record, '医院', '医院名称'), group: stringField(record, '发起组'),
     acceptor: stringField(record, '接受人', '接收人'), updatedAt,
+    bosStatus: normalizeBosStatus(record['状态']),
     summary: raw === undefined ? '关联单未返回原文，请按单号核对。' : textBody(raw),
     raw, attachments, linked,
   };
@@ -236,7 +238,7 @@ export function createBos(options: Credentials = {}, deps: Dependencies = {}) {
       seen.add(number);
       return {source: 'BOS', number, title: name, hospital: stringField(r, '医院', '医院名称'),
         group: stringField(r, '发起组'), acceptor: tuser, updatedAt: stringField(r, '操作时间'),
-        summary: '', attachments: [], linked: []};
+        bosStatus: normalizeBosStatus(r['状态']), summary: '', attachments: [], linked: []};
     });
   }
   async function detail(number: string, signal?: AbortSignal): Promise<CaseInfo> {

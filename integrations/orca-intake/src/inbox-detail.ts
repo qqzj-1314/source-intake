@@ -1,5 +1,5 @@
 import type { Attachment, CaseInfo, CaseRow, FileIntent } from './case-types'
-import { button, call, checkbox, describe, el, field, fold, hint, icon, input, onEnter, pane, stamp, status, warning, type Context } from './inbox-dom'
+import { button, call, checkbox, describe, el, field, fold, hint, icon, input, onEnter, pane, stamp, status, statusBadge, warning, type Context } from './inbox-dom'
 
 type Options = {
   directory?:()=>void
@@ -19,7 +19,7 @@ function attachments(info: CaseInfo): Attachment[] {
   return [...info.attachments, ...info.linked.flatMap(attachments)]
 }
 
-function original(info: CaseInfo) {
+function original(info: CaseInfo, recent: boolean) {
   const out = el('div', 'ib-original')
   out.append(el('p', 'summary', info.summary || '未提供说明'))
   if (info.raw && info.raw !== info.summary) out.append(fold('查看原文', el('pre', '', info.raw)))
@@ -27,8 +27,8 @@ function original(info: CaseInfo) {
     const nodes = info.linked.map(other => {
       const data = el('div', 'ib-linked')
       data.append(el('strong', '', other.number + ' · ' + other.title))
-      const labels = [other.hospital, other.acceptor, other.attachments.length + ' 份附件'].filter(Boolean)
-      data.append(hint(labels.join(' · ')), original(other))
+      const labels = [other.bosStatus && (recent ? '建档时 · ' : '状态 · ') + other.bosStatus, other.hospital, other.acceptor, other.attachments.length + ' 份附件'].filter(Boolean)
+      data.append(hint(labels.join(' · ')), original(other, recent))
       return data
     })
     const block = fold('关联单 · ' + nodes.length, ...nodes)
@@ -123,11 +123,14 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
   const ext = el('div', 'ib-extension')
   const actions = { account: ctx.settings.account, report: ctx.report, archived: options.archived }
   const origin = legacy ? '旧档只读预览' : bos ? 'BOS' : '手工需求'
-  article.append(el('p', 'origin', [origin, info.hospital, info.acceptor && '接受人 ' + info.acceptor,
-    info.group && info.group !== info.hospital && '发起组 ' + info.group, stamp(info.updatedAt)].filter(Boolean).join(' · ')))
+  const meta = el('p', 'origin')
+  if (bos && (!recent || info.bosStatus)) meta.append(statusBadge(info.bosStatus, recent))
+  meta.append([origin, info.hospital, info.acceptor && '接受人 ' + info.acceptor,
+    info.group && info.group !== info.hospital && '发起组 ' + info.group, stamp(info.updatedAt)].filter(Boolean).join(' · '))
+  article.append(meta)
   if (legacy) article.append(hint('仅预览旧档资料。确认后在本地建档，原文件和旧库不变。'))
   for (const issue of row.issues ?? []) article.append(warning(issue))
-  article.append(original(info))
+  article.append(original(info, recent))
   if(options.directory)article.append(button('用本单检索源码目录',options.directory,'link dx-case','search'))
   const files = attachments(info)
   const selected = new Set(bos && !recent ? files.map(f => f.id) : [])

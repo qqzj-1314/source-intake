@@ -22,6 +22,13 @@ function field(value: unknown, max: number, what: string, required = false) {
   return value.trim().normalize('NFC');
 }
 
+// Status is optional display metadata, never part of the material fingerprint.
+export function normalizeBosStatus(value: unknown): string | undefined {
+  if (typeof value !== 'string' || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return undefined;
+  const status = value.trim().normalize('NFC');
+  return status && status.length <= 40 ? status : undefined;
+}
+
 function body(value: unknown, max: number) {
   if (typeof value !== 'string' || value.length > max || value.includes('\0')) throw Error('需求材料格式或大小不符合限制。');
   return value;
@@ -108,6 +115,7 @@ export function materials(input: CaseInfo, options: FileOptions) {
       number, source: r.source, title: field(r.title, 600, '标题', !depth),
       hospital: hospitalName, group: field(r.group, 240, '发起组') || undefined,
       acceptor: field(r.acceptor, 240, '接受人') || undefined,
+      bosStatus: r.source === 'BOS' ? normalizeBosStatus(r.bosStatus) : undefined,
       summary: body(r.summary, 512 * 1024),
       raw: r.raw === undefined ? undefined : body(r.raw, 1024 * 1024),
       updatedAt: field(r.updatedAt, 120, '更新时间') || undefined,

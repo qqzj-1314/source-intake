@@ -24,7 +24,7 @@ export async function deskFixture(t:TestContext){
       throw Error('本测试不允许隐式调用宿主 '+m)
     }}}
   const hospital='测试医院'
-  const info:CaseInfo={source:'BOS',hospital,number:'2101',title:'列表显示检查提示',
+  const info:CaseInfo={source:'BOS',bosStatus:'分配',hospital,number:'2101',title:'列表显示检查提示',
     group:'试验组',summary:'列表显示检查提示，导出保持不变。',attachments:[],linked:[]}
   const source={file:Buffer.from('这是合成资料。'),paths:[] as string[],initial:undefined as string|undefined}
   const mock=()=>({detail:async()=>structuredClone(info),download:async()=>source.file,

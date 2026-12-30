@@ -19,11 +19,54 @@
 .inbox .filter .link { padding-inline: 4px; }
 .inbox .filter { margin-inline: 14px; gap: 5px; }
 .inbox .ib-hint { display: block; color: var(--hint); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
-.inbox .ib-dates { font-size: 12px; margin: 12px 17px 0; color: var(--hint); }
+.inbox .ib-date-range { display: flex; align-items: baseline; gap: 6px; margin: 8px 17px 0; }
+.inbox .ib-dates { flex: 1; min-width: 0; font-size: 12px; color: var(--hint); }
+.inbox .ib-date-range > button { font-size: 12px; padding: 2px 0; min-height: 24px; }
+.inbox .ib-dates[open] + button { display: none; }
 .inbox summary { cursor: pointer; border-radius: 2px; overflow-wrap: anywhere; }
 .inbox summary:hover { color: var(--brand); }
 .inbox .ib-dates .ib-pair { display: block; }
 .inbox .ib-dates .ib-field { display: grid; grid-template-columns: auto 1fr; align-items: center; margin: 6px 0; }
+.inbox .ib-status-filters:not(:empty) {
+  display: grid; gap: 7px; flex: none; margin: 10px 14px 0; min-width: 0;
+}
+.inbox .ib-status-shortcuts {
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  padding: 3px; gap: 3px; background: var(--light); border-radius: 9px; border: 1px solid var(--border);
+}
+.inbox .ib-status-choices {
+  display: flex; gap: 5px; flex-wrap: wrap; max-height: min(100px, 18vh); overflow-y: auto;
+  padding: 3px 0; margin-block: -3px;
+}
+.inbox .ib-status-option {
+  font-size: 12px; font-weight: 500; min-height: 27px; max-width: 100%;
+  gap: 5px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);
+  color: var(--ink); white-space: normal; overflow-wrap: anywhere;
+}
+.inbox .ib-status-choices button:focus-visible { outline-offset: -2px; }
+.inbox .ib-status-count { font-variant-numeric: tabular-nums; color: var(--hint); }
+.inbox .ib-status-shortcuts button { border-color: transparent; font-size: 13px; min-height: 30px; }
+.inbox .ib-status-option[aria-pressed=true] {
+  color: var(--brand); background: var(--highlight); font-weight: 600;
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+}
+.inbox .ib-status-shortcuts button[aria-pressed=true] {
+  background: var(--orca-primary, #245fc8); color: var(--orca-primary-foreground, #fff);
+}
+.inbox .ib-status-option[aria-pressed=true] .ib-status-count { color: inherit; }
+.inbox .ib-bos-status {
+  display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 6px;
+  border-radius: 5px; max-width: 100%; overflow-wrap: anywhere;
+  color: var(--hint); background: color-mix(in srgb, currentColor 10%, var(--paper));
+}
+.inbox .ib-bos-status.assigned { color: var(--brand); }
+.inbox .ib-bos-status.active { color: var(--positive); }
+.inbox .ib-bos-status.testing { color: var(--risk); }
+.inbox .origin .ib-bos-status { margin-right: 8px; }
+@media (max-height: 500px) {
+  .inbox .ib-status-filters:not(:empty) { margin-top: 5px; gap: 4px; }
+  .inbox .ib-status-choices { max-height: 35px; }
+}
 .inbox .ib-notice:not(:empty) { margin: 6px 16px; min-height: 38px; max-height: 27vh; overflow-y: auto; }
 .inbox .ib-notice .status, .inbox .ib-notice .failure { padding-block: 4px; }
 .inbox .ib-notice:not(:empty) ~ .rows > .empty { display: none; }

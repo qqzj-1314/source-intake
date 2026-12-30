@@ -1,6 +1,6 @@
 import { request } from './bridge'
 import type { CaseRow, Listings, Settings } from './case-types'
-import { button, call, describe, el, field, hint, icon, input, onEnter, stamp, status, warning, type Context, type DetailExtension } from './inbox-dom'
+import { button, call, describe, el, field, hint, icon, input, onEnter, stamp, status, statusBadge, warning, type Context, type DetailExtension } from './inbox-dom'
 import { detailPane } from './inbox-detail'
 import { diagnosticsPane, manualPane, settingsPane } from './inbox-forms'
 import { directoryPane, directoryTargets } from './directory-ui'
@@ -23,6 +23,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   let batches = { recent: batch(), bos: batch() }
   let serial = 0
   let lookupGeneration = 0
+  let statusFilter = 'work'
   let writing = false
   let active: HTMLButtonElement[] = []
 
@@ -63,14 +64,25 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   }, 'quiet ib-tool clear', 'close')
   const go = button('查询', search, 'link')
   filter.append(icon('search'), query, clear, go)
+  const dateRange = el('div', 'ib-date-range')
   const dateBox = el('details', 'ib-dates')
   const dateTitle = el('summary')
   const dates = el('div', 'ib-pair')
   const from = input('开始日期', localDate(-29), '', 'date')
   const until = input('结束日期', localDate(0), '', 'date')
+  const quickDate = button('', () => {
+    const days = from.value === localDate(-29) && until.value === localDate(0) ? 90 : 30
+    from.value = localDate(1 - days)
+    until.value = localDate(0)
+    dateSummary()
+    void search()
+  }, 'link')
   function dateSummary() {
     const isDefault = from.value === localDate(-29) && until.value === localDate(0)
-    dateTitle.textContent = isDefault ? '近 30 天' : (from.value || '开始') + ' 至 ' + (until.value || '结束')
+    const isLong = from.value === localDate(-89) && until.value === localDate(0)
+    dateTitle.textContent = isDefault ? '近 30 天' : isLong ? '近 90 天' : (from.value || '开始') + ' 至 ' + (until.value || '结束')
+    quickDate.textContent = isDefault ? '扩至 90 天' : '恢复 30 天'
+    quickDate.setAttribute('aria-label', quickDate.textContent)
   }
   for (const field of [from, until]) field.addEventListener('change', () => {
     dateSummary()
@@ -79,6 +91,10 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   dateSummary()
   dates.append(field('开始', from), field('结束', until))
   dateBox.append(dateTitle, dates, hint('包含开始和结束当天。按单号查询时不限日期。'))
+  dateRange.append(dateBox, quickDate)
+  const filters = el('div', 'ib-status-filters')
+  filters.setAttribute('role', 'group')
+  filters.setAttribute('aria-label', 'BOS 需求状态')
   const notice = el('div', 'ib-notice')
   const count = el('div', 'result-label')
   count.setAttribute('aria-live', 'polite')
@@ -87,7 +103,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   legacy.title = '选择旧档案的 requirement.json，仅预览'
   const bottom = el('div', 'ib-bottom')
   bottom.append(legacy)
-  list.append(tabs, filter, dateBox, notice, count, rows, bottom)
+  list.append(tabs, filter, dateRange, filters, notice, count, rows, bottom)
 
   // Each navigation retires its requests. A late detail or an old account's
   // results cannot populate the new pane. Only mutating operations lock UI.
@@ -165,12 +181,32 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     bos.setAttribute('aria-pressed', String(mode === 'bos'))
     query.value = batches[mode].query
     clear.hidden = !query.value
+    quickDate.hidden = /^\d+$/.test(query.value.trim())
     query.placeholder = mode === 'recent' ? '搜索单号、标题或医院' : '输入单号或标题'
     query.setAttribute('aria-label', query.placeholder)
-    go.hidden = dateBox.hidden = mode !== 'bos'
+    go.hidden = dateRange.hidden = mode !== 'bos'
+  }
+  function drawStatuses(data?: Listings) {
+    filters.replaceChildren()
+    if (mode !== 'bos' || !data?.statuses || !data.snapshot) return
+    const shortcuts = el('div', 'ib-status-shortcuts')
+    const choices = el('div', 'ib-status-choices')
+    for (const {value, label, count} of data.statuses) {
+      const chip = button(label, () => {
+        if (value !== statusFilter) void queryList(value)
+      }, 'ib-status-option')
+      chip.setAttribute('aria-pressed', String(value === statusFilter))
+      chip.setAttribute('aria-label', label + ' ' + count + ' 条')
+      chip.append(el('span', 'ib-status-count', String(count)))
+      const group = value === 'work' || value === 'all' ? shortcuts : choices
+      group.append(chip)
+    }
+    filters.append(shortcuts)
+    if (choices.childElementCount) filters.append(choices)
   }
   function drawList() {
     const state = batches[mode]
+    drawStatuses(state.data)
     const keyword = state.query.trim().toLowerCase()
     let visible = state.data?.rows ?? []
     if (mode === 'recent' && keyword) visible = visible.filter(({ info }) =>
@@ -194,6 +230,8 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       const origin = info.hospital || row.suggested || (info.group ? '发起组 · ' + info.group : '待确认医院')
       const hospital = el('span', 'hospital', origin)
       hospital.title = origin
+      if (info.source === 'BOS' && (mode === 'bos' || info.bosStatus))
+        lines.append(statusBadge(info.bosStatus, mode === 'recent'))
       lines.append(el('span', 'number', info.number), hospital)
       const tag = mode === 'recent' ? (info.source === 'manual' ? '手工' : 'BOS') : (row.archiveId ? '已建档' : '查看')
       lines.append(el('span', 'ib-kind', tag))
@@ -209,7 +247,13 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       const empty = el('div', 'empty')
       const hasError = !!notice.childElementCount || state.data?.stale || state.data?.error
       if (!hasError) {
-        empty.append(el('p', '', mode === 'recent' ? keyword ? '本地没有匹配的需求' : '还没有最近处理的需求' : '没有符合条件的 BOS 需求'))
+        const all = mode === 'bos' && state.data.statuses?.find(item => item.value === 'all')
+        if (all && all.count && statusFilter !== 'all') {
+          empty.append(el('p', '', '当前状态下没有需求'),
+            button('查看全部 ' + all.count + ' 条', () => queryList('all'), 'link'))
+        } else {
+          empty.append(el('p', '', mode === 'recent' ? keyword ? '本地没有匹配的需求' : '还没有最近处理的需求' : '没有符合条件的 BOS 需求'))
+        }
         if (mode === 'recent') empty.append(button(keyword ? '在 BOS 查找' : '查看 BOS 需求', () => {
           batches.bos.query = state.query
           switchTo('bos', true)
@@ -343,10 +387,10 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     more.disabled = true
     more.textContent = '正在加载…'
     try {
-      const part = await call<Listings>(ctx, 'search', {query:text, date:from.value, date2:until.value, next:prior.next})
+      const part = await call<Listings>(ctx, 'search', {query:text, date:from.value, date2:until.value, statusFilter, next:prior.next})
       if (!ctx.current() || gen !== lookupGeneration || batches.bos !== current) return
       guard(part)
-      if (part.at !== prior.at || part.total !== prior.total || !part.rows.length) throw Error('列表已更新，请重新查询。')
+      if (part.snapshot !== prior.snapshot || part.at !== prior.at || part.total !== prior.total || !part.rows.length) throw Error('列表已更新，请重新查询。')
       current.scroll = rows.scrollTop
       current.data = {...prior, rows:[...prior.rows, ...part.rows], next:part.next}
       drawList()
@@ -358,7 +402,8 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       more.textContent = '加载更多'
     }
   }
-  async function search() {
+  function search() { return queryList() }
+  async function queryList(choice?: string) {
     if (mode !== 'bos') return
     const text = query.value.trim()
     batches.bos.query = query.value
@@ -374,19 +419,33 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     }
     const filter = JSON.stringify([text, from.value, until.value])
     matchFilter(filter)
+    const previous = batches.bos.data
+    const snapshot = choice ? previous?.snapshot : undefined
+    const requested = choice ?? statusFilter
     const ctx = begin(false)
     const generation = ++lookupGeneration
     dateBox.open = false
     overview()
-    notice.replaceChildren(status('正在查询个人需求…'))
+    notice.replaceChildren()
+    if (!snapshot) notice.append(status('正在查询个人需求…'))
     try {
-      const data = await call<Listings>(ctx, 'search', { query: text, date: from.value, date2: until.value })
+      const data = await call<Listings>(ctx, 'search', {
+        query: text, date: from.value, date2: until.value, statusFilter: requested,
+        ...(snapshot ? { snapshot } : {}),
+      })
       if (!ctx.current() || lookupGeneration !== generation) return
       guard(data)
+      if (snapshot && data.snapshot !== snapshot) throw Error('列表已更新，请重新查询。')
+      if (snapshot && previous?.stale) {
+        data.stale = true
+        data.error = previous.error
+      }
+      statusFilter = requested
       batches.bos = { ...batch(), query: query.value, data, filter }
       notice.replaceChildren()
       if (data.error || data.stale) notice.append(warning(data.error || '查询失败，显示上次结果。', search))
       drawList()
+      if (choice) filters.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true})
     } catch (error) {
       if (ctx.current() && lookupGeneration === generation) listError(error, search)
     }
@@ -436,6 +495,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     state.query = query.value
     state.scroll = 0
     clear.hidden = !query.value
+    quickDate.hidden = /^\d+$/.test(query.value.trim())
     if (mode === 'recent') {
       if (!state.data) return
       drawList()
@@ -462,6 +522,8 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       const next = value ?? await request<Settings>('settings')
       if (serial !== id || !root.isConnected) return
       settings = next
+      statusFilter = 'work'
+      filters.replaceChildren()
       batches = { recent: batch(), bos: batch() }
       mode = 'recent'
       active = []

@@ -1,4 +1,5 @@
 import { request } from './bridge'
+import { statusName } from './inbox-status'
 import type { CaseRow, Settings } from './case-types'
 
 export type DetailActions = {
@@ -42,6 +43,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
   if (cls) node.className = cls
   if (text !== undefined) node.textContent = text
   return node
+}
+export function statusBadge(value?: string, archived = false) {
+  const name = statusName(value)
+  const tone = name === '分配' ? 'assigned' : name === '活动' ? 'active' : name === '测试' ? 'testing' : 'other'
+  const label = archived ? '建档时 · ' + name : name
+  const badge = el('span', 'ib-bos-status ' + tone, label)
+  badge.title = (archived ? '建档时的 BOS 状态 · ' : 'BOS 状态 · ') + name
+  return badge
 }
 export function icon(name: keyof typeof glyphs) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')

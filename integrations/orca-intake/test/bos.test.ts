@@ -107,6 +107,34 @@ test('A06 新网关必填字符串只补空串，名单二次严格匹配，不�
   assert.equal(calls.close, 1);
 });
 
+test('A06 个人列表、单号和关联单保留各自状态，异常或缺失状态不影响查单', async () => {
+  const longest = '测'.repeat(40);
+  const invalid = [undefined, null, 3, ['分配'], { label: '活动' }, '   ', '活动\n', '分\u0000配', '\u202e分配', longest + '试'];
+  const data = [
+    record(1001, { 状态: '  分配  ', 关联需求: [record(901, { 状态: '活动' }), record(902)] }),
+    record(1002, { 状态: longest }),
+    ...invalid.map((状态, i) => record(1003 + i, { 状态 })),
+  ];
+  const { bos, calls } = mock(data, { query: ({ arguments: { id } }) =>
+    response(id ? data.filter(r => String(r.需求号) === id) : data) });
+  const rows = await bos.list(person);
+  assert.equal(calls.queries.length, 1);
+  assert.equal(rows.length, data.length);
+  const byNumber = new Map(rows.map(r => [r.number, r]));
+  assert.equal(byNumber.get('1001')!.bosStatus, '分配');
+  assert.equal(byNumber.get('1002')!.bosStatus, longest);
+  assert.ok(rows.every(r => !r.linked.length && r.raw === undefined));
+  const detail = await bos.detail('1001');
+  assert.equal(detail.bosStatus, '分配');
+  assert.deepEqual(detail.linked.map(r => r.bosStatus), ['活动', undefined]);
+  for (const [i] of invalid.entries()) {
+    const id = String(1003 + i);
+    assert.equal(byNumber.get(id)!.bosStatus, undefined);
+    assert.equal((await bos.detail(id)).bosStatus, undefined);
+  }
+  await bos.close();
+});
+
 test('A06 真实 MCP SDK 内存传输与扩展字段契约，不连接任何网关', async () => {
   const fromPlugin = createRequire(resolve('../../plugin/package.json'));
   const { InMemoryTransport } = fromPlugin('@modelcontextprotocol/sdk/inMemory.js');

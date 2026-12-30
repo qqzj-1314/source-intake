@@ -1,10 +1,11 @@
 export type Attachment = { id:string; name:string; sourceNumber:string; state:'pending'|'failed'|'stored'|'extracted'|'verified'; critical:boolean; sha256?:string; text?:string }
-export type CaseInfo = { number:string; title:string; hospital:string; summary:string; acceptor?:string; group?:string; source:'BOS'|'manual'; linked:CaseInfo[]; attachments:Attachment[]; raw?:string; updatedAt?:string }
+export type CaseInfo = { number:string; title:string; hospital:string; summary:string; acceptor?:string; group?:string; bosStatus?:string; source:'BOS'|'manual'; linked:CaseInfo[]; attachments:Attachment[]; raw?:string; updatedAt?:string }
 export type ArchiveRecord = { id:string; version:number; root:string; info:CaseInfo; updatedAt:string; fingerprint:string }
 export type Profile = { scope:string; acceptor:string; baseDir:string }
 export type CaseRow = {info:CaseInfo; key:string; archiveId?:string; version?:number; root?:string; archivedAt?:string; suggested?:string; issues?:string[]}
 export type Settings = {useUserEnv?:boolean;acceptor:string;account:string;baseDir:string;hasToken:boolean;hasGateway:boolean;fromEnvironment:boolean;protected:boolean;configured:boolean;epoch:string}
-export type Listings = {rows:CaseRow[];total?:number;next?:string;at:string;stale?:boolean;error?:string;account:string}
+export type StatusChoice = { value:string; label:string; count:number }
+export type Listings = {rows:CaseRow[];snapshot?:string;statuses?:StatusChoice[];total?:number;next?:string;at:string;stale?:boolean;error?:string;account:string}
 export type Manual = {number:string; title:string; hospital:string; summary:string}
 export type FileIntent = {key:string; hospital:string; remember?:boolean; selected?:string[]; linkId?:string}
 export type Additional = {id:string;name:string;sourceNumber:string;state:string}

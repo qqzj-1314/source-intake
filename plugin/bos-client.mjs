@@ -174,7 +174,7 @@ function sanitizeValue(value, state, depth = 0) {
 
 // The inbox is a distinct, bounded projection. Detail calls still require the
 // full record and keep their original size, row and truncation limits.
-const INBOX_KEYS = ['需求号', '标题', '接受人', '接收人', '操作时间', '创建时间', '医院', '医院名称', '发起组'];
+const INBOX_KEYS = ['需求号', '标题', '状态', '接受人', '接收人', '操作时间', '创建时间', '医院', '医院名称', '发起组'];
 function parseResponse(response, limit, inbox = false) {
   if (response?.isError) fail('REJECTED');
   if (!Array.isArray(response?.content) || response.content.length !== 1 ||

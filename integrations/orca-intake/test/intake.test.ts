@@ -6,11 +6,11 @@ import {tmpdir} from 'node:os';
 import {intake} from '../src/intake';
 import type {CaseInfo} from '../src/case-types';
 
-async function fixture(t:TestContext){
+async function fixture(t:TestContext,statuses:string[]=[]){
   const parent=await mkdtemp(join(tmpdir(),'desk-archive-'));
   t.after(async()=>{await rm(parent,{recursive:true,force:true})});
   const storage=new Map<string,unknown>(),vault=new Map<string,string>();
-  const config={protection:'os-keyring',failure:'',calls:0,items:1,chosen:[] as string[]};
+  const config={protection:'os-keyring',failure:'',calls:0,items:statuses.length||1,chosen:[] as string[]};
   const host={storage:{get:async(k:string)=>storage.get(k),set:async(k:string,v:unknown)=>{storage.set(k,v)}},
     host:{call:async(m:string,p:any)=>{
       if(m==='secrets.protection')return {status:config.protection}
@@ -21,7 +21,7 @@ async function fixture(t:TestContext){
     }}}
   const info:CaseInfo={source:'BOS',number:'107',acceptor:'甲',group:'东部',title:'测试标题',summary:'内容',hospital:'',raw:'<p>私有原始标识</p>',attachments:[{id:'a1',sourceNumber:'107',state:'pending',name:'材料.txt',critical:true}],linked:[]}
   const mock=()=>({
-    list:async(owner:string)=>{config.calls++;assert.ok(owner);if(config.failure)throw Error(config.failure);return owner==='无' ? []:Array.from({length:config.items},(_,i)=>({...info,number:String(107+i),acceptor:owner}))},
+    list:async(owner:string)=>{config.calls++;assert.ok(owner);if(config.failure)throw Error(config.failure);return owner==='无' ? []:Array.from({length:config.items},(_,i)=>({...info,number:String(107+i),acceptor:owner,bosStatus:statuses[i]}))},
     detail:async()=>structuredClone(info),
     download:async()=>{if(config.failure)throw Error(config.failure);return Buffer.from('file1')},
     close:async()=>{}
@@ -71,6 +71,40 @@ test('A06 续页只能读取当前账号同一筛选的完整快照，更改条�
   await assert.rejects(f.invoke('search',{next:first.next}),/列表已更新/)
   await f.setup('切换账号')
   await assert.rejects(f.invoke('search',{next:second.next}),/列表已更新/)
+})
+test('A06 状态统计覆盖全量，筛选后再分页，快捷筛选和单个状态共用快照但不共用游标',async t=>{
+  const f=await fixture(t,[...Array(100).fill('更新完成'),...Array(100).fill('分配'),'活动','待复核',''])
+  await f.setup()
+  const first=await f.invoke('search',{statusFilter:'work'})
+  const {snapshot,next}=first
+  assert.ok(snapshot && next)
+  assert.equal(first.total,101)
+  assert.equal(first.rows.length,100)
+  assert.equal(first.rows[0].info.number,'207')
+  assert.deepEqual(Object.fromEntries(first.statuses.map(s=>[s.value,s.count])),{
+    work:101,all:203,'is:分配':100,'is:活动':1,'is:更新完成':100,'is:待复核':1,'is:未知':1,
+  })
+  const view=(statusFilter:string)=>f.invoke('search',{snapshot,statusFilter})
+  const last=await f.invoke('search',{statusFilter:'work',next})
+  assert.deepEqual(last.rows,(await view('is:活动')).rows)
+  assert.equal(last.rows[0].info.number,'307')
+  assert.equal(last.next,undefined)
+  assert.equal((await view('is:待复核')).rows[0].info.number,'308')
+  assert.equal((await view('is:未知')).rows[0].info.number,'309')
+  assert.equal((await view('all')).total,203)
+  await assert.rejects(f.invoke('search',{next,statusFilter:'all'}),/列表已更新/)
+  await assert.rejects(f.invoke('search',{snapshot,query:'变更条件'}),/列表已更新/)
+  assert.equal(f.config.calls,1)
+  f.config.failure='查询超时'
+  const stale=await f.invoke('search',{statusFilter:'is:活动'})
+  assert.ok(stale.stale)
+  assert.equal(stale.snapshot,snapshot)
+  assert.deepEqual(stale.rows,last.rows)
+  assert.deepEqual(stale.statuses,first.statuses)
+  f.config.failure=''
+  await f.invoke('search')
+  await assert.rejects(view('work'),/列表已更新/)
+  assert.equal(f.config.calls,3)
 })
 test('A07 空结果与超时分开，显示同一范围的旧时间，回显不泄露上游地址',async t=>{
   const f=await fixture(t)
