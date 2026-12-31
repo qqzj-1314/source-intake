@@ -5,8 +5,8 @@ import { JSDOM } from 'jsdom'
 import { byStatus } from '../src/inbox-status'
 import type { CaseRow, Listings, Settings } from '../src/case-types'
 
-const html = readFileSync('dist/editor.html', 'utf8')
-const editor = readFileSync('dist/editor.js', 'utf8')
+const html = readFileSync('dist/panel.html', 'utf8')
+const panel = readFileSync('dist/panel.js', 'utf8')
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 const now = '2026-10-10T08:00:00Z'
 const firstRound = { number: 1, name: '第一次修改', version: 1, createdAt: now }
@@ -57,9 +57,8 @@ async function mount(t: TestContext, overrides: Handlers = {}) {
     calls.push({ name, data: params })
     return structuredClone(await handlers[name](params))
   })
-  Object.assign(window, { orca: { plugin: { request },
-    document: { get: async () => ({ text: '{"name":"file","data":"malicious"}' }) } } })
-  window.eval(editor)
+  Object.assign(window, { orca: { plugin: { request } } })
+  window.eval(panel)
   await tick()
   function get(selector: string) {
     const item = document.querySelector<HTMLElement>(selector)
@@ -79,6 +78,29 @@ async function mount(t: TestContext, overrides: Handlers = {}) {
   function logs(name: string) { return calls.filter(c => c.name === name).map(c => c.data) }
   return { window, document, calls, handlers, get, button, field, click, type, key, logs }
 }
+
+test('右侧面板直接显示最近处理，自动预览不抢焦点，切回和返回列表保留草稿', async t => {
+  const {window, document, get, field, type, click, calls} = await mount(t)
+  assert.equal(document.activeElement, document.body)
+  assert.ok(get('.inbox .case-row'))
+  assert.ok(!document.querySelector('.view-detail'))
+  get('.case-row').click()
+  await tick()
+  assert.equal(document.activeElement, get('.view-detail h2'))
+  const notes = field('补充说明')
+  type(notes, '待与代码核对')
+  window.dispatchEvent(new window.Event('blur'))
+  window.dispatchEvent(new window.Event('focus'))
+  await tick()
+  assert.equal(field('补充说明'), notes)
+  assert.equal(notes.value, '待与代码核对')
+  await click('返回列表')
+  assert.equal(document.activeElement, get('.case-row'))
+  get('.case-row').click()
+  await tick()
+  assert.equal(field('补充说明').value, '待与代码核对')
+  assert.ok(calls.every(c => ['settings', 'recent', 'projectNotes', 'prepareGet'].includes(c.name)))
+})
 
 test('内置地图可按参考编号搜索，切换表结构保留提示，索引后刷新切回项目',async t=>{
   const row={id:'s-ref',file:'csp/dhcem.bloodline.csp',path:'src/frontend/emnur/csp/dhcem.bloodline.csp',
@@ -525,42 +547,53 @@ test('BOS 缺少医院时可补填并单独记住发起组归属，已建档医�
   assert.equal(logs('file').length, 1)
 })
 
-test('发送前校验草稿，绑定本单和本轮，连续点击只派一次，打开失败后只重开会话', async t => {
+test('默认直接开发，校验草稿和轮次，连续点击只派一次，切换失败后只查看原 Worker', async t => {
   let finish!: () => void
   const pending = new Promise<void>(resolve => { finish = resolve })
   const { field, type, click, logs, get } = await mount(t, {
-    botList: () => ({ bots: [{ id: 'lead', name: '研发主管', paused: false }] }),
     botSend: async () => { await pending; return { status: 'accepted', opened: false } },
-    botOpen: () => ({ status: 'accepted', opened: true }),
+    botOpen: () => ({ status: 'accepted', opened: true, message: '已切换到工作区。' }),
     saveProjectNotes: p => ({ notes: p.notes, stamp: 'next-hash', attachments: 0, total: 0,
       rounds: [firstRound, secondRound], saveAs: '第三次修改' }),
   })
   type(field('补充说明'), '请继续保留原版导出。')
-  await click('发送给研发主管')
+  assert.match(field('发送给开发 Worker').title, /一个 Codex Worker.*需求说明.*补充说明.*自测/)
+  assert.doesNotMatch(field('发送给开发 Worker').title, /打开会话/)
+  await click('发送给开发 Worker')
   assert.match(get('footer .failure').textContent!, /先保存/)
   assert.deepEqual(logs('botList'), [])
+  assert.deepEqual(logs('botSend'), [])
   await click('保存说明')
-  await click('发送给研发主管')
-  await click('发送给研发主管')
+  await click('发送给开发 Worker')
+  await click('发送给开发 Worker')
   const target = { archiveId: archived(draft).archiveId, epoch: 'first', version: 1,
-    round: 2, stamp: 'next-hash', botId: 'lead', botName: '研发主管' }
+    round: 2, stamp: 'next-hash', mode: 'direct' }
   assert.deepEqual(logs('botSend'), [target])
   finish()
   await tick()
-  assert.match(get('footer .failure').textContent!, /已接收/)
-  await click('打开研发主管会话')
+  assert.match(get('footer .failure').textContent!, /已接收.*查看开发 Worker/)
+  assert.match(field('查看开发 Worker').title, /已交办.*工作区或终端.*不会重复发送/)
+  await click('查看开发 Worker')
+  assert.equal(get('footer .status').textContent, '已切换到工作区。')
   assert.deepEqual(logs('botOpen'), [target])
+  assert.deepEqual(logs('botList'), [])
   assert.equal(logs('botSend').length, 1)
 })
 
-test('原面板在第二次修改保存后可发送新轮次，不会沿用上轮的打开动作', async t => {
+test('可显式选择 Spec 协作，第二次修改保存后不会沿用上轮的打开动作', async t => {
   const { field, type, click, logs } = await mount(t, {
     botList: () => ({ bots: [{ id: 'lead', name: '研发主管', paused: false }] }),
     botSend: () => ({ status: 'accepted', opened: true }),
     saveProjectNotes: p => ({ notes: p.notes, stamp: 'next-hash', attachments: 0, total: 0,
       rounds: [firstRound, secondRound], saveAs: '第三次修改' }),
   })
+  await click('选择交办方式')
+  assert.equal(field('直接开发（单 Worker）').getAttribute('aria-pressed'), 'true')
+  await click('研发主管（Spec 协作）')
+  assert.deepEqual(logs('botSend'), [])
   await click('发送给研发主管')
+  assert.deepEqual(logs('botSend'), [{ archiveId: archived(draft).archiveId, epoch: 'first',
+    version: 1, round: 1, stamp: 'first-hash', botId: 'lead', botName: '研发主管' }])
   assert.ok(field('打开研发主管会话'))
   type(field('补充说明'), '第二轮补充')
   await click('保存说明')
@@ -569,7 +602,42 @@ test('原面板在第二次修改保存后可发送新轮次，不会沿用上�
   assert.equal(logs('botOpen').length, 0)
 })
 
-test('下拉菜单只选择 Bot，暂停项不可用，缺少唯一主管时不会自行改派', async t => {
+test('选第一次可以继续保存和交办，接收后重读计数，查旧回执不触发发送', async t => {
+  let sent=false
+  let notes='第一次的文件'
+  const {field,click,type,window,get,logs}=await mount(t,{
+    projectNotes:p=>({notes:p.editRound===1?notes:'旧版自动建的第二份',stamp:p.editRound===1?'first':'second',
+      rounds:[{...firstRound,delivery:sent?'accepted':undefined,locked:sent},secondRound],
+      attachments:0,total:0,saveAs:p.editRound===1?firstRound.name:secondRound.name,sentCount:sent?1:0,legacy:!sent}),
+    saveProjectNotes:p=>({notes:notes=String(p.notes),stamp:'first',rounds:[firstRound,secondRound],
+      attachments:0,total:0,saveAs:firstRound.name,sentCount:0,legacy:true}),
+    botReceipts:()=>({matched:0}),
+    botSend:()=>{sent=true;return {status:'accepted',opened:true}},
+    botOpen:()=>({status:'accepted',opened:true}),
+  })
+  await click('核对旧交办')
+  assert.equal(logs('botReceipts').length,1)
+  assert.equal(logs('botSend').length,0)
+  assert.equal(logs('botList').length,0)
+  const picker=field('说明目录')
+  picker.value='1'
+  picker.dispatchEvent(new window.Event('change'))
+  await tick()
+  assert.equal(field('补充说明').value,notes)
+  type(field('补充说明'),'第一份继续写')
+  await click('保存说明')
+  assert.equal(logs('saveProjectNotes')[0].editRound,1)
+  assert.match(get('.ib-note-head').textContent!,/交办 0 次/)
+  await click('发送给开发 Worker')
+  assert.equal(logs('botSend')[0].round,1)
+  assert.match(get('.ib-note-head').textContent!,/已交办 1 次/)
+  assert.equal(field('补充说明').readOnly,true)
+  await click('查看开发 Worker')
+  assert.equal(logs('botOpen').length,1)
+  assert.equal(logs('botSend').length,1)
+})
+
+test('下拉菜单只选择交办方式，暂停项不可用，同名主管按 ID 明确选择', async t => {
   const { get, field, click, logs, handlers } = await mount(t, {
     botList: () => ({ bots: [
       { id: 'qa', name: '质量验收工程师', paused: false },
@@ -578,10 +646,8 @@ test('下拉菜单只选择 Bot，暂停项不可用，缺少唯一主管时不�
     ] }),
     botSend: () => ({ status: 'queued', opened: true }),
   })
-  await click('发送给研发主管')
-  assert.match(get('footer .failure').textContent!, /选择 Bot/)
-  await click('选择其他 Bot')
-  assert.equal(field('研发主管（已暂停）').disabled, true)
+  await click('选择交办方式')
+  assert.equal(field('研发主管（Spec 协作）（已暂停）').disabled, true)
   assert.equal(get('.ib-bot-menu').querySelector('img'), null)
   await click('质量验收工程师')
   assert.equal(logs('botSend').length, 0)
@@ -589,10 +655,59 @@ test('下拉菜单只选择 Bot，暂停项不可用，缺少唯一主管时不�
   assert.deepEqual(logs('botSend'), [{ archiveId: archived(draft).archiveId, epoch: 'first',
     version: 1, round: 1, stamp: 'first-hash', botId: 'qa', botName: '质量验收工程师' }])
   assert.match(get('footer .status').textContent!, /排队/)
-  handlers.botList = () => ({ bots: [{ id: 'a', name: '研发主管' }, { id: 'b', name: '研发主管' }] })
+  handlers.botList = () => ({ bots: [{ id: 'a', name: '研发主管', paused: false }, { id: 'b', name: '研发主管', paused: false }] })
   await click('刷新')
-  await click('发送给研发主管')
+  await click('选择交办方式')
+  assert.equal(field('研发主管（Spec 协作） · a').getAttribute('aria-pressed'), 'false')
+  await click('研发主管（Spec 协作） · b')
   assert.equal(logs('botSend').length, 1)
+  await click('发送给研发主管')
+  assert.equal(logs('botSend')[1].botId, 'b')
+})
+
+test('直接开发后可交独立验收，Bot 不可用时仍能切回原 Worker，回执互不混淆', async t => {
+  const { click, logs, handlers, get } = await mount(t, {
+    botList: () => ({ bots: [{ id: 'direct', name: '质量验收工程师', paused: false }] }),
+    botSend: () => ({ status: 'accepted', opened: true }),
+    botOpen: () => ({ status: 'accepted', opened: true }),
+  })
+  await click('发送给开发 Worker')
+  await click('选择交办方式')
+  await click('质量验收工程师')
+  await click('发送给质量验收工程师')
+  handlers.botList = () => { throw Error('读取 Bot 失败') }
+  await click('选择交办方式')
+  assert.match(get('.ib-bot-menu .failure').textContent!, /读取 Bot 失败/)
+  await click('直接开发（单 Worker）')
+  await click('查看开发 Worker')
+  assert.equal(logs('botSend').length, 2)
+  assert.equal(logs('botSend')[1].botId, 'direct')
+  assert.deepEqual(logs('botOpen'), [logs('botSend')[0]])
+})
+
+test('Bot 列表未返回时可立即切回直接开发，迟到的空列表不影响交办', async t => {
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const { click, logs, handlers, field, get } = await mount(t, {
+    botList: () => ({ bots: [{ id: 'lead', name: '研发主管', paused: false }] }),
+    botSend: () => ({ status: 'accepted', opened: true }),
+  })
+  await click('选择交办方式')
+  await click('研发主管（Spec 协作）')
+  handlers.botList = async () => { await pending; return { bots: [] } }
+  await click('选择交办方式')
+  await click('直接开发（单 Worker）')
+  finish()
+  await tick()
+  assert.equal(get('.ib-bot-menu').hidden, true)
+  await click('选择交办方式')
+  assert.match(get('.ib-bot-menu').textContent!, /仍可直接开发/)
+  await click('直接开发（单 Worker）')
+  assert.deepEqual(logs('botSend'), [])
+  await click('发送给开发 Worker')
+  assert.equal(logs('botSend')[0].mode, 'direct')
+  assert.ok(field('查看开发 Worker'))
+  assert.doesNotMatch(get('footer .status').textContent!, /会话/)
 })
 
 test('补充说明保留换行和首尾空格，保存后可重开，切换需求时未保存的草稿各自独立', async t => {

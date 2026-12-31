@@ -284,7 +284,8 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     const {identity,archive}=await state(p.epoch)
     const id=field(p.archiveId,'档案',128,true)
     const version=integer(p.version,'版本',1)
-    if(!save){
+    const editRound=p.editRound===undefined?undefined:integer(p.editRound,'修改次数',1)
+    if(!save&&editRound===undefined&&!p.refreshNotes){
       const {record}=await archive.inspect(id,version)
       if(record.retiredAt)throw stale()
       const owner=digest(JSON.stringify([identity.profile.scope,caseIdentity(record.info,record).caseKey]))
@@ -292,9 +293,9 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
       if(data.jobs.length)publishSources(record,data.jobs)
     }
     await auth.requireCurrent(p.epoch)
-    const result=await archive.projectNotes(id,version,save?{notes:p.notes,stamp:p.stamp}:undefined)
+    const result=await archive.projectNotes(id,version,save?{notes:p.notes,stamp:p.stamp}:undefined,editRound,p.refreshNotes===true)
     await auth.requireCurrent(p.epoch)
-    if(result.notes.length>60000)throw Error('补充说明超过 60000 字，请直接在项目中编辑补充说明.md。')
+    if(result.notes.length>60000)throw Error('补充说明超过 60000 字，请直接在对应目录中编辑修改说明.md。')
     return result
   }
   const actions:Record<string,(p:Params,signal?:AbortSignal)=>Promise<unknown>>={

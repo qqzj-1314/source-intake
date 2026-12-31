@@ -1,4 +1,4 @@
-/* The grid scrolls inside the editor. Keep the filename and column headers in view. */
+/* Keep horizontal scrolling inside the table when the sidebar is narrow. */
 .sm .dx-head { gap: 7px; }
 .sm .dx-head h1 { margin-right: 0; }
 .sm .dx-head .ib-hint { margin-right: auto; max-width: 32%; }
@@ -59,15 +59,29 @@
   .sm .dx-head h1 { margin-right: auto; }
   .sm-tools { margin-top: 8px; gap: 4px; }
   .sm-tools .dx-query { flex-basis: 100%; }
-  .inbox .sm select { min-width: 0; max-width: 32%; padding-inline: 4px; }
+  .inbox .sm select { min-width: 0; max-width: 100%; padding-inline: 4px; }
+  .sm-tools select { flex: 1; }
   .sm-data th.sm-file { width: 156px; }
   .sm-scroll { scroll-padding-left: 160px; }
   .sm-pager { gap: 4px; }
   .sm-pager button { padding-inline: 6px; }
+}
+@media (max-width: 490px) {
+  .sm .dx-head { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .sm .dx-head h1 { grid-column: 2 / -1; margin-right: 0; }
+  .sm-note { margin-block: 6px; }
+  .sm-pager { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); padding-block: 6px; }
+  .sm-pager > :is(strong,span:last-of-type) { margin: auto; }
+  .sm-pager select { justify-self: end; }
 }
 @media (max-width: 440px) {
   .sm-data .sm-file { left: auto; }
   .sm-scroll { scroll-padding-left: 0; }
   .sm .dx-head button { padding-inline: 6px; }
   .sm .dx-head svg { display: none; }
+}
+@media (max-width: 390px) {
+  .sm-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sm-tools .dx-query { grid-column: 1 / -1; }
+  .inbox .sm .sm-tools select { width: 100%; }
 }

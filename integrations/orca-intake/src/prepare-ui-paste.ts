@@ -1,6 +1,55 @@
+import { request } from './bridge'
 import { button, el, field, hint, input, warning } from './inbox-dom'
-import { PASTE_JSON_BYTES, type PreparationView } from './prepare-types'
+import { PASTE_MAX_BYTES, PASTE_PART_BYTES, type PreparationView } from './prepare-types'
 import type { Submit } from './prepare-ui-files'
+
+export async function requestPaste(input: Record<string, unknown>, progress: (message: string) => void) {
+  const { text, ...target } = input
+  if (typeof text !== 'string') throw Error('请先粘贴源码。')
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+  async function send<T>(name: string, payload: object) {
+    try { return await request<T>(name, payload) }
+    catch (error) {
+      // Orca shares the panel budget across windows. Retry only a refusal
+      // before dispatch, never a timeout or other ambiguous write result.
+      if (!(error instanceof Error) || !/too many panel requests/i.test(error.message)) throw error
+      progress('本机请求较多，10 秒后继续传送…')
+      await wait(10_100)
+      return request<T>(name, payload)
+    }
+  }
+  if (text.length <= PASTE_PART_BYTES && new Blob([JSON.stringify(text)]).size <= 48 * 1024)
+    return send<PreparationView>('preparePaste', input)
+
+  const bytes = new TextEncoder().encode(text)
+  const { upload } = await send<{ upload: string }>('preparePasteBegin', { ...target, bytes: bytes.length })
+  try {
+    const parts = Math.ceil(bytes.length / PASTE_PART_BYTES)
+    let started = Date.now()
+    for (let i = 0; i < parts; i++) {
+      // The host accepts 120 requests in 10 seconds, including other UI activity.
+      if (i && i % 90 === 0) {
+        const remaining = 10_100 - (Date.now() - started)
+        if (remaining > 0) {
+          progress('已传送 ' + i + ' / ' + parts + ' 段，稍后自动继续…')
+          await wait(remaining)
+        }
+        started = Date.now()
+      }
+      progress('正在本机传送源码 ' + (i + 1) + ' / ' + parts + ' 段…')
+      const offset = i * PASTE_PART_BYTES
+      const part = bytes.subarray(offset, offset + PASTE_PART_BYTES)
+      const data = btoa(String.fromCharCode(...part))
+      const { next } = await send<{ next: number }>('preparePastePart', { upload, offset, data })
+      if (next !== offset + part.length) throw Error('源码分段未收齐，请重新加入清单。')
+    }
+    progress('正在核对完整源码…')
+    return await send<PreparationView>('preparePaste', { ...target, upload })
+  } catch (error) {
+    await request('preparePasteCancel', { upload }).catch(() => {})
+    throw error
+  }
+}
 
 const key = (s: string) => s.normalize('NFC').toLowerCase()
 export function pendingFiles(view: PreparationView) {
@@ -81,8 +130,12 @@ export function pasteDrafts() {
           feedback.replaceChildren(warning('请先粘贴源码。'))
           return source.focus()
         }
-        if (text.length > PASTE_JSON_BYTES || new Blob([JSON.stringify(text)]).size > PASTE_JSON_BYTES) {
-          feedback.replaceChildren(warning('单次粘贴内容过大，请保存为文件后选择本地文件。'))
+        if (text.length > PASTE_MAX_BYTES || new Blob([text]).size > PASTE_MAX_BYTES) {
+          feedback.replaceChildren(warning('粘贴内容过大，单个文件及每批源码合计最多 16 MiB。草稿已保留。'))
+          return
+        }
+        if (/[\uD800-\uDFFF]/u.test(text)) {
+          feedback.replaceChildren(warning('源码含不完整的 Unicode 字符，请检查后再粘贴。'))
           return
         }
         submit('preparePaste', { file: filename.value.trim(), text })
@@ -105,7 +158,7 @@ export function pasteDrafts() {
         changed()
         source.focus()
       }, 'quiet')
-      actions.append(add, clear, hint('按 UTF-8 保存。加入后可预览，确认导入才写入项目。'))
+      actions.append(add, clear, hint('长代码可一次粘贴，按 UTF-8 保存。每批最多 16 MiB，确认导入才写入项目。'))
       editor.replaceChildren(field('源码文件名', filename, '支持 CSP、JS、CSS、CLS。完整类可留空文件名，按 Class 声明识别。'),
         field('源码内容', source), feedback, actions)
       changed()

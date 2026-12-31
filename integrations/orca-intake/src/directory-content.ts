@@ -118,6 +118,11 @@ function scanTerms(encoded:string,query:Map<number,string>,suffixes?:Uint8Array)
   }
   return {size:b.readUInt32BE(),hits}
 }
+function termSuffixes(query:Map<number,string>){
+  const suffixes=new Uint8Array(65536)
+  for(const id of query.keys())suffixes[id&0xffff]=1
+  return suffixes
+}
 function strongest(terms:{token:string;points:number;line:number}[]){
   const out:string[]=[]
   const lines:number[]=[]
@@ -129,6 +134,41 @@ function strongest(terms:{token:string;points:number;line:number}[]){
   }
   return {lines,terms:out}
 }
+
+// Explicit searches can include common labels such as “提交”. Require every
+// indexed fragment of each missing word, without applying recommendation
+// frequency cutoffs. Only show a real matching token and its own line.
+export function manualContent(words:string[]){
+  const query=new Map<number,string>()
+  const groups=new Map<string,number[]>()
+  for(const word of words){
+    if(sensitive.test(word))continue
+    const ids=[...new Set(tokens(word))].map(token=>{
+      const id=signature(token)
+      query.set(id,token)
+      return id
+    })
+    if(ids.length)groups.set(word,ids)
+  }
+  const suffixes=termSuffixes(query)
+  return (row:Entry,missing:string[]):TextHit|undefined=>{
+    if(!row.signals?.terms||row.state!=='ready'||missing.some(word=>!groups.has(word)))return
+    const hits=scanTerms(row.signals.terms,query,suffixes).hits
+    const seen=new Map(hits.map(hit=>[hit.term,hit]))
+    const evidence=[]
+    let weight=0
+    for(const word of missing){
+      for(const id of groups.get(word)!){
+        const hit=seen.get(id)
+        if(!hit)return
+        const token=query.get(id)!
+        weight=Math.max(weight,hit.count)
+        evidence.push({token,line:hit.line,points:token.length})
+      }
+    }
+    return {file:row.file,weight,...strongest(evidence)}
+  }
+}
 // BM25 is evaluated by type so a short page and a large class do not
 // suppress one another. The UI only receives words already in the query.
 export function contentHits(repo:Entry[],term:string){
@@ -136,8 +176,7 @@ export function contentHits(repo:Entry[],term:string){
   if(!repo.length)return out
   const query=vocabulary(term)
   if(!query.size)return out
-  const suffixes=new Uint8Array(65536)
-  for(const id of query.keys())suffixes[id&0xffff]=1
+  const suffixes=termSuffixes(query)
   for(const ext of ['.csp','.js','.cls']){
     const hitsByDoc=new Map<Entry,{size:number;hits:Seen[]}>()
     const df=new Map<number,number>()

@@ -1,7 +1,7 @@
 {
   "name": "source-intake-orca",
   "private": true,
-  "version": "0.7.3",
+  "version": "0.8.0",
   "type": "module",
   "description": "我的需求 · Orca 工作区的本地接单插件",
   "engines": {

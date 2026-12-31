@@ -3,12 +3,14 @@ import type {CaseInfo} from './case-types'
 import type {Site} from './review-types'
 import {sameSite} from './review-ui-fields'
 import {directoryQuery} from './directory-query'
-import {localChoices,type LocalTarget} from './directory-local'
-import type {Clue,Detail,DirectoryOverview,DirectoryPage,Filter,Kind,Match,Preview} from './directory-types'
+import {localChoices,localSelection,type LocalTarget} from './directory-local'
+import {safeFile} from './source-file'
+import type {Clue,Detail,DirectoryOverview,DirectoryPage,Filter,IndexStats,Kind,Match,Preview} from './directory-types'
 
 // A target belongs only to the currently mounted, approved development review.
 // The worker validates site, snapshot and file scope again before creating a plan.
 type Target={site:Site;term:string;handle?:import('./review-types').CaseHandle;resume:(preferred:string)=>void}
+type FolderSearch={browse:string;origin:string;stats:IndexStats}
 export const directoryTargets=new WeakMap<Element,()=>Target|undefined>()
 const scoped=(site?:Site)=>site?{site}:{}
 export function count(n:number){return n.toLocaleString('zh-CN')}
@@ -147,9 +149,19 @@ function paneTitle(title:string,back:()=>void){
 export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,review?:Target,useReview=false,local?:LocalTarget){
   let overview:DirectoryOverview={sites:[],annotated:0}
   let site:Site|undefined, filter:Filter='all', serial=0,detailSeq=0,busy=false
+  let folder:(FolderSearch & {previous:Filter;query:string})|undefined
+  function releaseFolder(){
+    if(!folder)return
+    const {browse,previous,query:before}=folder
+    folder=undefined
+    filter=previous
+    query.value=before
+    void call(ctx,'directoryDiscard',{token:browse}).catch(()=>undefined)
+  }
   let changed=false
   function back(preferred=''){
     if(busy||!ctx.current())return
+    releaseFolder()
     ctx.back()
     if(changed||preferred)review?.resume(preferred)
   }
@@ -160,14 +172,33 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
   const area=el('div','dx-area')
   const feedback=el('div','dx-message')
   feedback.setAttribute('aria-live','polite')
-  const term=initial?directoryQuery(initial):''
-  const query=input('检索菜单、页面和文件',(initial||useReview)&&review?.term||term,'输入需求、字段、按钮、菜单、类名或标签')
+  const term=(initial||useReview)&&review?.term||(initial?directoryQuery(initial):'')
+  const defaultPrompt='输入需求、字段、按钮、菜单、类名或标签'
+  const query=input('检索菜单、页面和文件',term,defaultPrompt)
   query.maxLength=4000
   const filterMenu=el('select','ib-input')
   filterMenu.setAttribute('aria-label','检索范围')
   const picker=el('select','ib-input')
   picker.setAttribute('aria-label','医院与版本')
   const toolbar=el('div','dx-tools')
+  const shortcuts=el('div','dx-shortcuts')
+  const findPages=button('手动搜 CSP',()=>manualSearch('pages'),'secondary','search')
+  const findFiles=button('搜全部源码',()=>manualSearch('source'),'secondary')
+  const browse=button('补查本地目录',()=>void browseFolder(),'secondary','folder')
+  browse.title='临时搜索所选源码目录，包括未收录的子页，不更改本组索引'
+  const leave=button('返回原目录',()=>{
+    releaseFolder()
+    message()
+    list()
+  },'link','back')
+  const reset=button('恢复本单推荐',()=>{
+    releaseFolder()
+    query.value=term
+    filter=filterMenu.value='recommended'
+    message()
+    list()
+  },'link','refresh')
+  shortcuts.append(findPages,findFiles,browse,leave,reset)
   const controls=el('div','dx-query')
   const metrics=el('div','dx-metrics')
   const columns=el('div','dx-columns')
@@ -185,9 +216,74 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
   const active=()=>ctx.current()&&target.isConnected
   const boundSite=()=>review&&overview.sites.find(x=>x.site&&sameSite(x.site,review.site))?.site
   const message=(node?:HTMLElement)=>{feedback.replaceChildren(...(node?[node]:[]))}
-  const restore=()=>{head.hidden=false;area.replaceChildren(toolbar,metrics,columns)}
+  const selections=new Map<string,ReturnType<typeof localSelection>>()
+  let picks:ReturnType<typeof localSelection>|undefined
+  function selectionForScope(){
+    if(!local||site&&(site.hospital!==local.hospital||review&&!sameSite(site,review.site)))return
+    const scope=site?JSON.stringify([site.hospital,site.campus,site.version]):''
+    const prior=selections.get(scope)
+    if(prior)return prior
+    const selection=localSelection(target,local,async (files,hospital)=>{
+      if(!active()||picks!==selection||!selection.bar.isConnected)return
+      let saved=false
+      await exclusive(async()=>{
+        message(status('正在保存本单待补文件名…'))
+        await local.save(files,hospital)
+        saved=true
+      })
+      if(saved&&active()){
+        back()
+        local.focus()
+      }
+    })
+    selections.set(scope,selection)
+    return selection
+  }
+  function eligible(row:Match){
+    const path=row.wire||row.file
+    return row.state==='ready'&&row.linked<=1&&safeFile(path)&&
+      (folder?row.linked===1:!overview.source?.stats.teamVersion||row.linked===1&&(!site||row.usable||!/\.csp$/i.test(path)))
+  }
+  function manualSearch(range:'pages'|'source'){
+    if(query.value===term)query.value=''
+    filter=filterMenu.value=range
+    message()
+    void search(0)
+    query.focus()
+    query.select()
+  }
+  function refreshShortcuts(){
+    findPages.setAttribute('aria-pressed',String(filter==='pages'))
+    findFiles.setAttribute('aria-pressed',String(filter==='source'))
+    reset.hidden=!term||filter==='recommended'&&query.value===term
+    query.placeholder=filter==='pages'?'搜 CSP 文件名、标题、页面文字，如 MDT 签到':
+      filter==='source'?'搜文件名、相对路径、类名或源码关键词':defaultPrompt
+  }
+  query.addEventListener('input',refreshShortcuts)
   function showError(e:unknown){if(active())message(warning(describe(e)))}
+  async function browseFolder(){
+    await exclusive(async()=>{
+      message(status('选择含 csp 文件夹的模块目录，或选择源码根目录。仅临时查找，不替换本组索引。'))
+      const pick=await call<{token?:string}>(ctx,'directoryPick',{kind:'source'})
+      if(!active())return
+      if(!pick.token)return message()
+      message(status('正在本机临时索引所选目录，保留原目录和已选文件…'))
+      const result=await call<FolderSearch>(ctx,'directoryBrowse',{token:pick.token})
+      if(!active())return
+      folder={...result,previous:filter,query:query.value}
+      if(query.value===term)query.value=''
+      filter=filter==='source'?'source':'pages'
+      message(hint('临时查找包含地图外文件。仅可补入文件名，不会更新索引或医院菜单。'))
+      list()
+    })
+    if(active()&&folder)query.focus()
+  }
   function metricsFor(page:DirectoryPage){
+    if(folder){
+      const {stats}=folder
+      metrics.replaceChildren(hint('临时目录 · '+count(stats.rows)+' 个文件 · '+count(stats.pages)+' 个 CSP 页面 · 闲置 15 分钟后释放'))
+      return
+    }
     const current=overview.sites.find(s=>s.site&&site&&sameSite(s.site,site))
     const pairs:[string,number][]=[['本组文件',overview.source?.stats.rows||0],['已索引页面',page.indexedPages||0]]
     const team=overview.source?.stats
@@ -218,39 +314,50 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
   }
   function list(reset=false){
     ++serial;++detailSeq
-    restore()
+    head.hidden=false
     picker.replaceChildren(option('','仅本组源码'))
     overview.sites.forEach((x,i)=>picker.append(option(String(i),siteLabel(x.site))))
     const index=site?overview.sites.findIndex(x=>x.site&&site&&sameSite(x.site,site)):-1
     picker.value=index>=0?String(index):''
     site=overview.sites[index]?.site
+    choose.hidden=upload.hidden=browse.hidden=picker.disabled=!!folder
+    leave.hidden=!folder
+    if(folder)picker.replaceChildren(option('','临时目录 · '+folder.origin))
     const items=[['recommended','按需求推荐'],['all','全部'],['menus','医院菜单'],['linked','已关联菜单'],['review','需复核'],['reports','报表'],['disabled','有停用标记'],
-      ['source','本组源码'],['pages','页面文字'],['indirect','菜单外页面'],['notes','有个人标注']]
+      ['source','本组源码'],['pages','CSP 页面'],['indirect','菜单外页面'],['notes','有个人标注']]
     const localFilters=['source','pages','notes','recommended']
     if(!site&&overview.source?.stats.teamVersion){
       items.splice(1,0,['team','本组菜单'])
       localFilters.push('team','reports')
     }
-    filterMenu.replaceChildren(...items.filter(([key])=>site||localFilters.includes(key)).map(([key,name])=>option(key,name)))
+    filterMenu.replaceChildren(...items.filter(([key])=>folder?key==='pages'||key==='source':site||localFilters.includes(key)).map(([key,name])=>option(key,name)))
     if(reset||!items.some(([k])=>k===filter)||!site&&!localFilters.includes(filter))
       filter=query.value.trim()?'recommended':site?'all':overview.source?.stats.teamVersion?'team':'source'
     filterMenu.value=filter
-    if(!overview.source&&!overview.sites.length){
+    picks=selectionForScope()
+    area.replaceChildren(shortcuts,toolbar,metrics,columns)
+    if(picks)area.append(picks.bar)
+    if(!folder&&!overview.source&&!overview.sites.length){
       const intro=el('div','dx-intro')
       intro.append(icon('folder'),el('h2','','建立本地源码目录'),
         el('p','','先选择本组源码根目录，再导入医院的菜单文件。两步可以分开进行。'),
         hint('在本机索引菜单、相对路径、标题、检索词摘要和引用。不会复制整套源码，也不会连接医院。'))
       const line=el('div','dx-actions')
       line.append(button('选择源码根目录',()=>void preview('source',undefined),'primary','folder'),
-        button('选择菜单表',()=>menuForm(),'secondary','file'))
+        button('选择菜单表',()=>menuForm(),'secondary','file'),
+        button('补查本地目录',()=>void browseFolder(),'secondary','search'))
       intro.append(line)
-      area.replaceChildren(intro)
+      area.replaceChildren(intro,...(picks?[picks.bar]:[]))
       return
     }
     void search(0)
   }
   picker.addEventListener('change',()=>{site=picker.value===''?undefined:overview.sites[Number(picker.value)].site;message();list(true)})
-  filterMenu.addEventListener('change',()=>{filter=filterMenu.value as Filter;message();void search(0)})
+  filterMenu.addEventListener('change',()=>{
+    const range=filterMenu.value as Filter
+    if(range==='pages'||range==='source')return manualSearch(range)
+    filter=range;message();void search(0)
+  })
   onEnter(query,()=>void search(0))
   async function exclusive(action:()=>Promise<void>){
     if(busy)return
@@ -267,13 +374,16 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
   async function search(offset:number,preferred=''){
     const turn=++serial
     ++detailSeq
+    refreshShortcuts()
+    picks?.preview()
     columns.classList.remove('dx-reading')
     const term=query.value.trim()
     rows.replaceChildren(status('正在检索本地目录…'))
     pages.replaceChildren()
     detail.replaceChildren()
     try{
-      const data=await call<DirectoryPage>(ctx,'directorySearch',{...review?.handle,...scoped(site),filter,offset,term})
+      const scope=folder?{browse:folder.browse}:scoped(site)
+      const data=await call<DirectoryPage>(ctx,'directorySearch',{...(!folder&&review?.handle),...scope,filter,offset,term})
       if(!active()||turn!==serial)return
       rows.replaceChildren()
       metricsFor(data)
@@ -282,8 +392,15 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
       previous.disabled=!offset;next.disabled=offset+data.rows.length>=data.count
       pages.append(previous,hint((data.count?count(offset+1)+'–'+count(offset+data.rows.length)+' / ':'')+count(data.count)+' 项'),next)
       if(!data.rows.length){
-        rows.append(el('p','dx-empty',offset?'这一页已没有结果，请返回上一页。':'没有匹配的条目，试试业务关键词、文件名或其他范围。'))
-        detail.append(hint('也可以在这里检索菜单路径、参数、实际描述和个人标签。'))
+        const empty=el('div','dx-empty')
+        empty.append(el('p','',offset?'这一页已没有结果，请返回上一页。':
+          filter==='pages'?'没有匹配的 CSP 页面。试试部分文件名、页面标题或更短的关键词。':
+          '没有匹配的条目，试试业务关键词、文件名或其他范围。'))
+        if(filter==='pages')empty.append(button('在全部源码中查找',()=>manualSearch('source'),'link','search'))
+        if(!folder)empty.append(hint('地图未收录的页面，可点「补查本地目录」搜索整个模块。'))
+        if(picks)empty.append(hint('已知路径，可在下方点「手填文件名」补入本单。'))
+        rows.append(empty)
+        if(!folder)detail.append(hint('可在「索引本组源码」中更新本机索引。'))
         return
       }
       const nodes:HTMLButtonElement[]=[]
@@ -299,15 +416,21 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
         else if(row.title&&/\.csp$/i.test(row.file))node.append(hint(row.title))
         if(row.reason||row.tags.length)node.append(hint([row.reason,row.tags.join(' · ')].filter(Boolean).join(' · ')))
         if(row.evidence?.length)node.append(el('div','dx-proof',row.evidence[0]))
-        nodes.push(node);rows.append(node)
+        nodes.push(node)
+        if(picks&&(filter==='pages'||filter==='source')&&eligible(row)){
+          const line=el('div','dx-select-row')
+          line.append(picks.check(row.wire||row.file,''),node)
+          rows.append(line)
+        }else rows.append(node)
       }
       rows.scrollTop=0
       async function show(id:string){
         const seq=++detailSeq
+        picks?.preview()
         nodes.forEach((n,i)=>n.setAttribute('aria-current',String(data.rows[i].id===id)))
         detail.replaceChildren(status('正在读取条目…'))
         try{
-          const info=await call<Detail>(ctx,'directoryDetail',{...scoped(site),id,stamp:data.stamp})
+          const info=await call<Detail>(ctx,'directoryDetail',{...scope,id,stamp:data.stamp})
           if(!active()||turn!==serial||seq!==detailSeq)return
           renderDetail({...info,item:{...info.item,evidence:data.rows.find(r=>r.id===id)?.evidence}},offset)
         }catch(e){
@@ -324,29 +447,17 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
     title.append(el('h2','',row.name),badge(row))
     detail.replaceChildren(button('返回检索结果',()=>columns.classList.remove('dx-reading'),'quiet dx-back','back'),
       title,reasons(row),evidence(row),related(data))
-    const sameHospital=!site||site.hospital===local?.hospital&&(!review||sameSite(site,review.site))
-    const path=row.wire||row.file
-    const eligible=row.state==='ready'&&row.linked<=1&&/\.(?:csp|js|css|cls)$/i.test(path)&&
-      (!overview.source?.stats.teamVersion||row.linked===1&&(!site||row.usable||!/\.csp$/i.test(path)))
-    const selection=local&&sameHospital&&eligible?localChoices(data,local,async (files,hospital)=>{
-      if(!active()||!title.isConnected)return
-      let saved=false
-      await exclusive(async()=>{
-        message(status('正在保存本单待补文件名…'))
-        await local.save(files,hospital)
-        saved=true
-      })
-      if(saved&&active()){
-        back()
-        local.focus()
-      }
-    }):undefined
+    const selectable=eligible(row)
+    if(selectable&&filter==='recommended')picks?.preview(row.wire||row.file)
+    const selection=picks&&selectable?localChoices(data,picks):undefined
     if(selection){
       detail.append(selection.panel)
-    }else if(eligible&&(!review||local&&!sameHospital)){
+    }else if(selectable&&(!review||local&&!picks)){
       detail.append(hint(local?'请选择本单的医院和版本，或切换到「仅本组源码」后带回。':
         initial?'请先返回需求，确认归属医院、项目名称及建档状态后再带回源码。':
         '请先打开一条需求，再从「用本单检索源码目录」带回文件名并粘贴代码。'))
+    }else if(!folder&&picks&&site&&row.kind==='source'&&!row.usable&&row.linked===1&&/\.csp$/i.test(row.file)){
+      detail.append(hint('请在本院菜单中核对入口，或切换到「仅本组源码」查找本组文件。'))
     }
     if(!selection&&data.shortlist?.length){
       const focus=el('div','dx-focus')
@@ -354,7 +465,7 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
       for(const file of data.shortlist)focus.append(el('code','dx-path',file))
       detail.append(focus)
     }
-    if(review&&row.usable){
+    if(!folder&&review&&row.usable){
       const canBring=boundSite()?site&&sameSite(site,review.site)&&(row.kind==='menu'||row.independent):!site&&row.kind==='source'
       const tools=el('div','dx-actions')
       if(canBring)tools.append(button('回到本单核对',()=>back(row.id),'secondary','back'),
@@ -377,6 +488,7 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
       if(data.more||data.unresolved)files.append(hint('另有未展开或尚未匹配的引用，请核实。'))
       detail.append(files)
     }
+    if(folder)return
     const description=el('textarea','ib-input')
     description.rows=3
     description.maxLength=600
@@ -468,6 +580,7 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
         if(!active())return
         changed=true
         overview=result
+        selections.clear()
         site=scope
         if(!initial&&!useReview)query.value=''
         message(status('已保存 '+count(s.rows)+' 条记录。可按菜单、文件名或需求描述检索。'))

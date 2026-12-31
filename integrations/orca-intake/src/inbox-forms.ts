@@ -1,4 +1,5 @@
 import type { CaseRow, Settings } from './case-types'
+import { botSetupPane } from './inbox-bot-setup'
 import { button, call, checkbox, describe, el, field, fold, hint, icon, input, pane, status, warning, type Context } from './inbox-dom'
 
 export function settingsPane(target: HTMLElement, ctx: Context, saved: (result: Settings) => void, message = '') {
@@ -36,7 +37,7 @@ export function settingsPane(target: HTMLElement, ctx: Context, saved: (result: 
   const configured = prefs.hasToken && prefs.hasGateway
   const group = fold('BOS 连接 · ' + (configured ? '已配置' : '待配置'), secretFields)
   group.open = !configured
-  article.append(group)
+  article.append(botSetupPane(), group)
   const save = button('保存设置', () => ctx.report(async () => {
     if (!!token.value.trim() !== !!gateway.value.trim()) {
       group.open = true

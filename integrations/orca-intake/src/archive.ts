@@ -7,6 +7,7 @@ import { ensureDirectory, openState } from './local.ts';
 import { carryUnchanged, fingerprint, flatten, materials, nameKey, sha, type FileOptions } from './archive-input.ts';
 import { exists, hasMarker, inside, pathKey, projectRoot, recycle, returnFromBin, stale, unsafe, workspace } from './archive-disk.ts';
 import { publishMaterials, type NoteEdit } from './project-materials.ts';
+import { readDeliveries } from './round-delivery.ts';
 
 const schema = `
 CREATE TABLE IF NOT EXISTS intake_archives (
@@ -325,11 +326,11 @@ export function createArchive(home: string, profile: Profile) {
     async inspect(id:string,version:number){
       return withStore(home,db=>candidate(db,scope,id,version))
     },
-    async projectNotes(id:string,version:number,edit?:NoteEdit){
+    async projectNotes(id:string,version:number,edit?:NoteEdit,editRound?:number,refreshOnly=false){
       return withStore(home,db=>transaction(db,()=>{
         const record=select(db,scope,id)
         if(record.version!==version)throw stale()
-        return publishMaterials(record,hash=>bytes(db,scope,hash),edit)
+        return publishMaterials(record,hash=>bytes(db,scope,hash),edit,editRound,readDeliveries(db,scope,id),refreshOnly)
       }))
     },
     async discard(id:string,version:number,expected:string){

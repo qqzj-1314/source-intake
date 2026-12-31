@@ -2,7 +2,8 @@ import path from 'node:path'
 import {digest,field} from './profile'
 import {integer,singleLine} from './case-context'
 import type {Intake,Params} from './intake'
-import {PASTE_JSON_BYTES,type RawSource} from './prepare-types'
+import {PASTE_JSON_BYTES,PASTE_MAX_BYTES,type RawSource} from './prepare-types'
+import {pasteUploads} from './prepare-paste'
 import {declaredClass} from './importer-files'
 import {sourceName} from './locator-source'
 import {activeTask,jobOf,newJob,prepSession,siteOf,siteHash,invalidated,openable,type Dependencies,type PrepRun} from './prepare-core'
@@ -26,10 +27,10 @@ function localRevision(run:PrepRun,p:Params,allowNew=false){
   }
 }
 const pasteOrigin='手工粘贴'
-function pastedSource(p:Params):RawSource{
-  const text=p.text
+function pastedSource(p:Params,assembled?:string):RawSource{
+  const text=assembled??p.text
   if(typeof text!=='string'||!text.trim())throw Error('请先粘贴源码，不能只有空白。')
-  if(text.length>PASTE_JSON_BYTES||Buffer.byteLength(JSON.stringify(text))>PASTE_JSON_BYTES)
+  if(assembled===undefined&&(text.length>PASTE_JSON_BYTES||Buffer.byteLength(JSON.stringify(text))>PASTE_JSON_BYTES))
     throw Error('单次粘贴内容过大，请保存为文件后选择本地文件。')
   if(/[\0\uD800-\uDFFF]/u.test(text))throw Error('源码含空字符或不完整的 Unicode 字符，请检查后再粘贴。')
   let file=field(p.file,'源码文件名',360)
@@ -63,7 +64,7 @@ async function appendLocal(run:PrepRun,raw:RawSource[],paste=false){
     }
     result.push(meta)
   }
-  if(result.length>40||result.reduce((n,i)=>n+i.bytes,0)>16*1024*1024)
+  if(result.length>40||result.reduce((n,i)=>n+i.bytes,0)>PASTE_MAX_BYTES)
     throw Error('本批不能超过 40 个文件或 16 MiB。原选择已保留。')
   await run.refresh()
   run.data.local=result
@@ -131,6 +132,7 @@ async function changedFile(r:PrepRun,p:Params){
 
 export function preparationActions(session:Intake,deps:Dependencies):Intake['actions']{
   const run=prepSession(session,deps)
+  const uploads=pasteUploads()
   function action(op:(r:PrepRun,p:Params)=>Promise<void>):Intake['actions'][string]{
     return (p,signal)=>run(p,signal,true,async r=>{await op(r,p);return r.view()})
   }
@@ -197,9 +199,16 @@ export function preparationActions(session:Intake,deps:Dependencies):Intake['act
       localRevision(r,p)
       await resumePull(r,p.task)
     }),
+    preparePasteBegin:(p,s)=>run(p,s,false,async r=>{
+      localRevision(r,p,true)
+      return uploads.begin(r,p)
+    }),
+    preparePastePart:async p=>uploads.part(p),
+    preparePasteCancel:async p=>uploads.cancel(p),
     preparePaste:action(async(r,p)=>{
       localRevision(r,p,true)
-      await appendLocal(r,[pastedSource(p)],true)
+      const assembled=p.upload===undefined?undefined:uploads.finish(r,p)
+      await appendLocal(r,[pastedSource(p,assembled)],true)
     }),
     preparePick:async(p,s)=>{
       // A modal dialog holds no DB lock. Do not accept a selection back into

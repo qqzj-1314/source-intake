@@ -1,7 +1,10 @@
 import type {EngineRequest,EnginePlan,DiffLine} from './engine'
 import type {CaseHandle} from './review-types'
-// Leave space for the case handle, path and Orca request envelope.
+// Legacy direct Worker requests. Orca's editor has a much smaller 64 KiB frame.
 export const PASTE_JSON_BYTES = 960_000
+export const PASTE_MAX_BYTES = 16 * 1024 * 1024
+// 36 KiB of UTF-8 becomes 48 KiB of base64, leaving space for the envelope.
+export const PASTE_PART_BYTES = 36 * 1024
 export type RawSource={file:string;data:Uint8Array;sha256:string;origin:string;hospital?:true}
 export type StageFile={file:string;origin:string;sha256:string;bytes:number;encoding:string;hospital?:true;working?:{encoding:'UTF-8';sha256:string;bytes:number};target?:string;state:'ready'|'identical'|'conflict'|'unknown'|'written'|'reverted';issue?:string}
 export type Prepared={root:string;operation:string;items:StageFile[];request?:EngineRequest;plan?:EnginePlan;digest:string}

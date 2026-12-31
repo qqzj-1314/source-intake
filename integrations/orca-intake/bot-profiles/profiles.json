@@ -1,0 +1,20 @@
+[
+  {
+    "name": "研发主管",
+    "agent": "codex",
+    "avatar": "mascot:O1",
+    "skill": "spec-coordination"
+  },
+  {
+    "name": "需求分析师",
+    "agent": "codex",
+    "avatar": "mascot:G1",
+    "skill": "spec-analysis"
+  },
+  {
+    "name": "质量验收工程师",
+    "agent": "codex",
+    "avatar": "mascot:I1",
+    "skill": "spec-verification"
+  }
+]

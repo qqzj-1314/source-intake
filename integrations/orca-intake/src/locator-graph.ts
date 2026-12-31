@@ -1,6 +1,7 @@
 // Adapted from desktop src/main/intake/knowledge/graph.ts. Input is an already
 // authorized snapshot. The parser never follows filesystem or network links.
 import { posix } from 'node:path';
+export { safeFile, safeSample } from './source-file.ts';
 import type { Edge, LocatorSource } from './locator-types.ts';
 
 type Ref = Pick<Edge, 'line' | 'reference' | 'issue'>;
@@ -9,21 +10,6 @@ export type Node = {
   file: string; name: string; size: number; digest: string; title: string; line: number;
   labels: Label[]; refs: Ref[]; issues: string[];
 };
-
-// Same excluded path segments as locator-source.sourceName (including its
-// blanket rejection of dot-prefixed segments), without importing the OS picker.
-const blocked = /^(?:\.git|\.source-intake|\.harness|\.ssh|\.aws|node_modules|credentials?|secrets?)$/i;
-export function safeSample(file: string): boolean {
-  if (typeof file !== 'string' || file.length > 360 || file.includes('..') ||
-      !/\.(?:csp|js|css|cls)$/i.test(file)) return false;
-  return file.split('/').every(s => s.length > 0 && s.length <= 240 && !s.startsWith('.') && !s.endsWith('.') &&
-    !blocked.test(s) && /^[\p{L}\p{N}_.$@+-]+$/u.test(s) &&
-    !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])(?:\.|$)/i.test(s));
-}
-
-export function safeFile(file: string): boolean {
-  return safeSample(file) && !(/\.cls$/i.test(file) && file.includes('/'));
-}
 
 export const fold = (s: string) => s.normalize('NFKC').toLowerCase();
 export const key = (s: string) => fold(s).replace(/[\s，。；、：:【】“”「」《》()（）\-_/]/gu, '');

@@ -14,10 +14,9 @@ const version = JSON.parse(await readFile(path.join(project,'package.json'),'utf
 if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('发行版本不合法')
 const final = path.join(release,'Orca-'+version)
 const packages = [
-  'orca-plugin.json', '我的需求.bosdesk', 'worker.mjs',
-  'panel.html','panel.js','editor.html','editor.js','smoke.test.ts',
+  'orca-plugin.json','worker.mjs','panel.html','panel.js','smoke.test.ts',
   'runtime/source_intake.py','runtime/picker.py','runtime/directory.py','runtime/encodings.mjs',
-  'LICENSE','THIRD-PARTY.txt',
+  'runtime/bot-profiles.json','README.md','LICENSE','THIRD-PARTY.txt',
 ]
 const prefix=portable?'':'我的需求/'
 const entries = new Map(packages.map(file=>[prefix+file,'dist/'+file]))

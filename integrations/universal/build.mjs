@@ -25,12 +25,10 @@ const put=async(file,data)=>{
 const edits={
   'worker.ts':[
     ["import { botActions } from './bot-send';",''],
-    [',operations,\n    botActions(session,demos[0])',',operations'],
+    [',operations,\n    botActions(session,demos[0],{host:orca as unknown as WorkspaceHost})',',operations'],
     ['已连接本机 Orca','本地工作台'],
     ['系统密钥库可用','Windows 当前用户加密保护可用'],
     ['系统密钥库不可用，已禁止保存凭据。','当前用户加密保护不可用，已禁止保存凭据。'],
-    ["  orca.commands.register('openDesk',async()=>{await showDesk(orca);return '已打开我的需求'});",''],
-    ["  orca.panels.handle('openDesk',()=>showDesk(orca));",''],
     ["'./runtime/source_intake.py'","'./skill/source-intake/scripts/source_intake.py'"],
     ['createEngine({script})','createEngine({script,python:process.env.SOURCE_INTAKE_PYTHON})']
   ],
@@ -40,6 +38,7 @@ const edits={
     ['只读显示服务端两个 BOS 环境变量是否均已配置','只读显示当前账号 BOS 配置是否完整']
   ],
   'local.ts':[['SourceIntakeOrca','SourceIntakeUniversal']],
+  'project-rounds.ts':[['export const groupByDelivery = true','export const groupByDelivery = false']],
   'directory-input.ts':[['pythonRuntime(path.dirname(script))','pythonRuntime(path.dirname(script),process.env.SOURCE_INTAKE_PYTHON)']],
   'picker.ts':[['pythonRuntime(path.dirname(script))','pythonRuntime(path.dirname(script),process.env.SOURCE_INTAKE_PYTHON)']],
   'profile.ts':[['Orca需求','我的需求-通用版']],
@@ -70,7 +69,7 @@ async function bundle(entry,filename){
     banner:{js:"import {createRequire as _req} from 'node:module';const require=_req(import.meta.url);"}
   })
   const files=Object.keys(result.metafile.inputs)
-  if(files.some(file=>/\/(bot-send|bot-chat)\.ts$/.test(file)))throw Error('发布包不得包含 Bot 模块。')
+  if(files.some(file=>/\/(bot-send|bot-chat|bot-setup)\.ts$/.test(file)))throw Error('发布包不得包含 Bot 模块。')
 }
 async function collect(dir,prefix=''){
   const items=[]

@@ -1,10 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {join} from 'node:path'
 import {readFile,writeFile} from 'node:fs/promises'
 import {deskFixture} from './desk-fixture'
 import {setupRig} from './prepare-rig'
-import {PASTE_JSON_BYTES,type PreparationView,type ReadView} from '../src/prepare-types'
+import {PASTE_JSON_BYTES,PASTE_PART_BYTES as partSize,type PreparationView,type ReadView} from '../src/prepare-types'
 
 const page='csp/dhcem.consultstatis.csp'
 const script='scripts/dhcnewpro/dhcem/consultstatis.js'
@@ -12,6 +13,92 @@ const cls='web.DHCEMConsultStatisQuery.cls'
 const css='styles/consult.css'
 const missing='web.SessionEvents.cls'
 const declaration='\ufeffClass web.DHCEMConsultStatisQuery Extends %RegisteredObject\r\n{\r\n}\r\n'
+
+function transfers(f:Awaited<ReturnType<typeof deskFixture>>){
+  async function begin(bytes:number,file=page){
+    const params={...f.handle,revision:0,file}
+    const {upload}=await f.call<{upload:string}>('preparePasteBegin',{...params,bytes})
+    assert.ok(typeof upload==='string'&&upload)
+    return {...params,upload}
+  }
+  async function send(data:Buffer,file=page){
+    const pending=await begin(data.length,file)
+    for(let offset=0;offset<data.length;offset+=partSize){
+      const chunk=data.subarray(offset,offset+partSize)
+      const result=await f.call('preparePastePart',{upload:pending.upload,offset,data:chunk.toString('base64')})
+      assert.equal(result.next,offset+chunk.length)
+    }
+    return pending
+  }
+  return {begin,send}
+}
+
+test('粘贴分片按字节拼接，保留 BOM、跨片字符和换行，只能提交一次',async t=>{
+  const f=await deskFixture(t)
+  const data=Buffer.from('\ufeff'+'a'.repeat(partSize-4)+'中🙂\r\n')
+  const pending=await transfers(f).send(data)
+  assert.deepEqual((await f.call('prepareGet',f.handle)).local,[])
+  const staged=await f.call<PreparationView>('preparePaste',pending)
+  assert.equal(staged.local.length,1)
+  const [item]=staged.local
+  assert.equal(item.encoding,'UTF-8 BOM')
+  assert.equal(item.bytes,data.length)
+  assert.equal(item.sha256,createHash('sha256').update(data).digest('hex'))
+  await assert.rejects(f.call('preparePaste',{...pending,revision:staged.revision}))
+  assert.equal((await f.call('prepareGet',f.handle)).revision,staged.revision)
+})
+
+test('缺片、乱序、非法编码、超长分片或取消后不能加入清单',async t=>{
+  const f=await deskFixture(t)
+  const {begin,send}=transfers(f)
+  const data=Buffer.alloc(partSize,97).toString('base64')
+  const half=await begin(partSize+1)
+  await f.call('preparePastePart',{upload:half.upload,offset:0,data})
+  await assert.rejects(f.call('preparePaste',half))
+  // YR== 与 YQ== 解码结果相同，前者不是规范 Base64。
+  for(const [bytes,offset,chunk] of [[partSize*2,partSize,data],[partSize+1,0,data+'YQ=='],[1,0,'YR==']] as const){
+    const {upload}=await begin(bytes)
+    await assert.rejects(f.call('preparePastePart',{upload,offset,data:chunk}))
+  }
+  const cancelled=await send(Buffer.from('cancel'))
+  await f.call('preparePasteCancel',{upload:cancelled.upload})
+  await assert.rejects(f.call('preparePaste',cancelled))
+  assert.deepEqual((await f.call('prepareGet',f.handle)).local,[])
+})
+
+test('分片绑定文件、单据、医院和清单版本，不能改投或套用新版本',async t=>{
+  const f=await deskFixture(t)
+  const {send}=transfers(f)
+  const data=Buffer.from('original')
+  await assert.rejects(f.call('preparePaste',{...await send(data),file:script}))
+  for(const field of ['number','hospital'] as const){
+    const pending=await send(data)
+    const prior=f.info[field]
+    f.info[field]+='2'
+    const other=await f.select()
+    await assert.rejects(f.call('preparePaste',{...pending,...other}))
+    assert.deepEqual((await f.call('prepareGet',other)).local,[])
+    f.info[field]=prior
+  }
+  const stale=await send(data)
+  const current=await f.call('prepareCandidates',{...f.handle,revision:0,files:[script]})
+  await assert.rejects(f.call('preparePaste',{...stale,revision:current.revision}))
+  const view=await f.call('prepareGet',f.handle)
+  assert.deepEqual(view.local,[])
+  assert.deepEqual(view.candidates,[script])
+})
+
+test('分片粘贴仍校验字节上限、UTF-8、控制字符、路径和类声明',async t=>{
+  const f=await deskFixture(t)
+  const {begin,send}=transfers(f)
+  for(const bytes of [0,1.5,16*1024*1024+1])await assert.rejects(begin(bytes))
+  await assert.rejects(f.call('preparePaste',{...await send(Buffer.from('source')),text:'other'}))
+  for(const [file,data] of [[page,Buffer.from([0xc3,0x28])],[page,Buffer.from('a\0b')],
+    ['../bad.js',Buffer.from('oops')],[cls,Buffer.from('Class web.Other\n{}')]] as const){
+    await assert.rejects(async()=>f.call('preparePaste',await send(data,file)))
+  }
+  assert.deepEqual((await f.call('prepareGet',f.handle)).local,[])
+})
 
 test('无设备和开发核对时可保存本单待补路径，重启后仍能逐个粘贴并预览',async t=>{
   const f=await deskFixture(t)

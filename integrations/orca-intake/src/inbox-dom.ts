@@ -146,7 +146,8 @@ export function pane(container: HTMLElement, title: string, back: Action, tag = 
   const feedback = el('div', 'feedback')
   footer.append(feedback)
   container.replaceChildren(article, footer)
-  heading.focus({ preventScroll: true })
+  // A preview rendered automatically on startup or refresh must leave focus in the code editor.
+  if (!container.closest('.desk:not(.view-detail)')) heading.focus({ preventScroll: true })
   return { article, footer, feedback, heading }
 }
 

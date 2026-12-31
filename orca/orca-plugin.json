@@ -3,16 +3,14 @@
   "id": "source-intake",
   "name": "我的需求",
   "description": "从 BOS 或手工建档，用内置源码地图定位文件，离线粘贴或从已配对设备拉取源码，按轮次保存修改说明。",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "license": "MIT",
   "engines": { "orca": ">=1.4.324" },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "worker.mjs",
   "contributes": {
-    "commands": [{ "id": "openDesk", "title": "打开我的需求", "when": "global" }],
-    "panels": [{ "id": "intake", "title": "我的需求", "icon": "layers", "entry": "panel.html", "ui": "html" }],
-    "customEditors": [{ "id": "desk", "title": "我的需求", "extensions": [".bosdesk"], "entry": "editor.html", "priority": "default", "contentKind": "text", "frame": "isolated" }]
+    "panels": [{ "id": "intake", "title": "我的需求", "icon": "layers", "entry": "panel.html", "ui": "html", "whenHidden": "keep" }]
   },
   "capabilities": [
     { "kind": "workspace:read" }, { "kind": "workspace:write" },

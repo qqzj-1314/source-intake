@@ -15,7 +15,7 @@ const changes={
   'editor.ts':[
     [hostImport,''],
     [`    if (item.number === 'DEMO-01') {
-      body.append(el('p', 'ib-bot-hint', '发送给研发主管后，主管会安排 Codex 开发和独立验收。仅使用练习副本，不发送所选文件。'))
+      body.append(el('p', 'ib-bot-hint', '默认由一个 Codex Worker 直接修改并自测。可从下拉菜单选择研发主管进行 Spec 协作。仅使用练习副本，不发送所选文件。'))
       footer.append(botButton({ archiveId: item.number, feedback }).group)
     }`,''],
     ['正在打开工作区…','正在定位练习文件…'],['打开工作区','定位练习文件'],['已打开 ','已请求定位 ']
@@ -35,15 +35,20 @@ const changes={
     [`return { version: row.version, stamp: current.stamp, round: round.number }
   }
   function sealed() {
-    if (current && current.saveAs === current.rounds.at(-1)?.name)
-      destination.textContent = '本轮已交办，下次保存会另建修改文件夹。'
+    if (current?.sentCount !== undefined) void read(selection.editRound, true)
   }
-  return {snapshot, sealed}`,`return { round: round.number, name: round.name }
+  return {snapshot, sealed, legacy, version: row.version}`,`return { round: round.number, name: round.name }
   }
   return {snapshot}`],
     ['正在打开「','正在定位「'],['已打开「','已请求定位「'],["button('打开' + round.name","button('定位' + round.name"]
   ],
+  'inbox.ts':[
+    ["import { botSetupButton } from './inbox-bot-setup'",''],
+    ["if (mode === 'recent' && !keyword) empty.append(botSetupButton(detail, configure))",'']
+  ],
   'inbox-forms.ts':[
+    ["import { botSetupPane } from './inbox-bot-setup'",''],
+    ['article.append(botSetupPane(), group)','article.append(group)'],
     ['清除本机密钥库中的两项凭据','清除本机保存的两项凭据'],
     ['仅保存在系统密钥库。','凭据由 Windows 当前用户加密保护。'],
     ['系统密钥库不可用','Windows 当前用户加密保护不可用']

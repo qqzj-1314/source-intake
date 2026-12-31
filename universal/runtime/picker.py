@@ -55,7 +55,7 @@ def folder():
     window = Tk()
     window.withdraw()
     try:
-        name = filedialog.askdirectory(parent=window, title="选择本组源码根目录（含 src 或 frontend、backend）", mustexist=True)
+        name = filedialog.askdirectory(parent=window, title="选择源码根目录或模块目录（含 src、frontend、backend 或 csp）", mustexist=True)
         return [os.path.normpath(name)] if name else []
     finally:
         window.destroy()

@@ -4,6 +4,7 @@ import { button, call, describe, el, field, hint, icon, input, onEnter, stamp, s
 import { detailPane } from './inbox-detail'
 import { confirmDiscard } from './inbox-project'
 import { diagnosticsPane, manualPane, settingsPane } from './inbox-forms'
+import { botSetupButton } from './inbox-bot-setup'
 import { directoryPane, directoryTargets } from './directory-ui'
 import { localTargets } from './directory-local'
 import { sourceMapPane } from './source-map-ui'
@@ -308,6 +309,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
         } else {
           empty.append(el('p', '', mode !== 'bos' ? keyword ? '本地没有匹配的需求' : mode === 'pending' ? '还没有待处理的需求' : '还没有最近处理的需求' : '没有符合条件的 BOS 需求'))
         }
+        if (mode === 'recent' && !keyword) empty.append(botSetupButton(detail, configure))
         if (mode === 'recent') empty.append(button(keyword ? '在 BOS 查找' : '查看 BOS 需求', () => {
           batches.bos.query = state.query
           switchTo('bos', true)
@@ -686,8 +688,8 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   rows.addEventListener('scroll', () => {
     if (rows.clientHeight) batches[mode].scroll = rows.scrollTop
   })
-  // A second Orca editor can change the active account. Recheck when the
-  // original tab becomes visible and retire all material from an old epoch.
+  // Recheck the active account on return to the panel. Keep the current
+  // selection and draft unless the account epoch changed.
   const verify = async () => {
     if (!root.isConnected) {
       window.removeEventListener('focus', verify)
@@ -702,12 +704,15 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       else if(root.isConnected && !writing && settings.epoch===before && mode!=='bos' &&
               detail.querySelector('.ib-location:not(.ib-discard)')&&!root.querySelector('.dx')) {
         const row=batches[mode].data?.rows.find(r=>identity(r)===batches[mode].selected)
+        const notes=detail.querySelector('.ib-notes')
         if(row?.workspaceStamp)await checkLocation(row)
+        if(notes?.isConnected&&!writing&&settings.epoch===before)
+          notes.dispatchEvent(new Event('refresh-notes'))
       }
     } catch {
-      // A transient settings failure must not discard unsaved map cells. The
-      // worker checks the epoch on every read and write, including retries.
-      if (root.isConnected && !writing && settings.epoch === before && !root.querySelector('.sm')) await start()
+      // A transient settings failure must not discard unsaved map cells or
+      // pasted source. The Worker checks the epoch before staging any file.
+      if (root.isConnected && !writing && settings.epoch === before && !root.querySelector('.sm, .pr-paste')) await start()
     }
   }
   window.addEventListener('focus', verify)

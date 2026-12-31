@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>我的需求 0.7.3 · 使用与验收</title>
+<title>我的需求 0.7.8 · 使用与验收</title>
 <style>
 :root{color-scheme:light dark;--ink:#142637;--muted:#586778;--accent:#1059b1;--line:#dce3ec;--light:#f5f8fc;--ok:#206344;--page:#fff;--tag:#e4f4eb;--warn:#91450e}*{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif}main{max-width:940px;margin:auto;padding:32px clamp(18px,5vw,60px) 70px}header,nav,.line{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;font-size:14px;color:var(--muted)}.brand{font-weight:700;display:flex;align-items:center;gap:9px;color:var(--ink);font-size:18px}.brand svg{color:var(--accent)}.tag{font-weight:600;background:var(--tag);color:var(--ok);border-radius:6px;padding:3px 10px;font-size:13px}nav{font-size:14px;margin:18px 0 30px}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:4px}h1,h2,h3{line-height:1.4;letter-spacing:-.02em}h1{font-size:clamp(28px,5vw,38px);margin:32px 0 12px}h2{font-size:23px;margin:40px 0 16px;border-top:1px solid var(--line);padding-top:24px}h3{font-size:17px;margin:0 0 6px}p{margin:8px 0 14px}p.intro{font-size:17px;color:var(--muted)}.box{padding:16px 20px;background:var(--light);border-radius:9px;margin-top:16px}.box p:last-child{margin-bottom:0}.warn{color:var(--warn)}.flow{padding:0;list-style:none;counter-reset:step}.flow li{position:relative;counter-increment:step;padding:0 0 14px 46px;min-height:60px}.flow li:before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;color:var(--accent);background:var(--light);width:30px;height:30px;border-radius:50%;font-weight:700}.flow p{margin:2px 0 8px;color:var(--muted)}details{border-bottom:1px solid var(--line)}summary{font-weight:600;cursor:pointer;padding:14px 0}details p{margin:0 0 16px;color:var(--muted)}summary:hover,summary:focus-visible{color:var(--accent)}code{display:inline-block;max-width:100%;background:var(--light);padding:2px 5px;border-radius:5px;font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}ul{padding-left:21px}footer{margin-top:38px;font-size:13px;color:var(--muted)}b{font-weight:650}
@@ -9,23 +9,32 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 @media print{body{font-size:11pt}main{padding:0}header{font-size:10pt}nav{display:none}h2,h3,summary{break-after:avoid}details,.flow li{break-inside:avoid}details>*{display:block!important}}
 </style></head>
 <body><main>
-<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.7.3 · 内置源码地图</span></header>
+<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.8.0 · 三 Bot 协作</span></header>
 <nav aria-label="指南目录"><a href="#start">第一次打开</a><a href="#handoff">项目资料</a><a href="#status">状态筛选</a><a href="#pull">医院拉取</a><a href="#local">本地补入</a><a href="#map">源码地图</a><a href="#directory">源码目录</a><a href="#scope">按清单取码</a><a href="#help">遇到问题</a><a href="#install">安装与停用</a></nav>
 <h1 id="start">查需求、建项目、拉源码、补说明</h1>
-<p class="intro">在 Orca 右侧选择「我的需求」，点击「打开我的需求」。也可以从命令面板运行同名命令。已建档的单据会出现在「最近处理」。</p>
+<p class="intro">在 Orca 右侧点叠层图标「我的需求」，直接在右栏查看「最近处理」。宽栏同时显示列表和详情，窄栏点单据查看详情，点「返回列表」换单。核对代码时，点「打开入口」可在中间查看文件。</p>
+<h2>先用合成数据试跑</h2>
+<p>在 Orca 配置并登录 Codex。首次打开时点「配置三 Bot 协作」，或从「设置 → 三 Bot 协作」进入。在 Orca 左栏 Bots 点「+」，分别创建名为「研发主管」「需求分析师」「质量验收工程师」的本机 Codex Bot。若已有其他 Bot，也可以复制创建提示到其对话，逐张确认创建卡片。</p>
+<p>点「重新检查」，确认没有重名或暂停的角色。需要更新时请在角色空闲时点「备份并应用配置」，将替换有差异的 <code>SOUL.md</code> 和对应专属技能 <code>SKILL.md</code>。原文件保存在 <code>%LOCALAPPDATA%\SourceIntakeOrca\bot-backups</code>。个人记忆和其他技能保持原样。</p>
+<p>三个角色都就绪后，进入「本地练习 → DEMO-01」，点下拉箭头选「研发主管（Spec 协作）」并发送，在主管会话核对结果。练习不需要 BOS，发送会调用自己的模型。</p>
 <h2 id="handoff">把项目资料准备好</h2>
 <ol class="flow">
 <li><h3>查单建档</h3><p>打开「BOS 需求」，选一条需求或按单号查询。已有医院会直接沿用，缺失时再补填。选好需要的附件，检查项目名称和路径，点「确认建档」。也可以先选源码，再点「建档并导入」。两种方式都会尝试下载选中的附件。</p></li>
 <li><h3>检查原文与附件</h3><p>从「最近处理」打开已建档的需求，插件会从本机档案补齐项目资料。<code>需求说明.md</code> 列出原文、关联单、附件状态和相对路径，保留原先手写的内容。已存的附件原件放在 <code>附件/</code>。如果原文有更新、漏选附件或下载失败，点「重新查看 BOS 原文与附件」，选好需要的附件后点「更新档案」。</p></li>
 <li><h3>准备源码</h3><p>按需选择「医院拉取」「本地补入」或「粘贴代码」。核对文件来源和路径，预览后再导入。导入后可在 <code>源码清单.md</code> 查看工作副本路径、入口和来源。要从本院设备按清单取码，先建档，再<a href="#scope">确认文件清单</a>。</p></li>
-<li><h3>保存本轮，发送给 Bot</h3><p>在已建档详情的「补充说明」中选填沟通结果、操作路径或参考功能，最多 60,000 个字符。点「保存说明」或按 Ctrl+S，输入框下方会提示保存到哪一次修改。点「发送给研发主管」会授权主管安排分析、Codex 开发、独立验收和返工。如只需分析或验收，先点右侧箭头选对应 Bot，再点发送。</p>
-<p>首次发送时，插件会短暂建立发件终端，创建并打开该单的专属 Orca 会话。请在会话内查看进度、澄清需求或退回返工。不同单和不同 Bot 分开，同单下一轮沿用原会话。同一轮重复点击只打开原会话，回执不明先核实。聊天隔离不改变 Bot 本身的记忆和文件权限。</p>
-<p>主管会按要求整理本轮目录的「本轮总结.md」和项目 requirements 下的「开发经验.md」。只读角色在会话里总结。可先用「本地练习」的 DEMO-01 测试，开发只针对独立的合成练习副本。</p></li>
+<li><h3>保存本轮说明</h3><p>在已建档详情的「补充说明」中选填沟通结果、操作路径或参考功能，最多 60,000 个字符。选中「第一次修改」等目录后，点「保存说明」或按 Ctrl+S 可反复保存同一份草稿。收到已接收或排队回执后才计一次交办。同一份说明发给多个角色也只计一次。</p></li>
+<li><h3>选择开发方式并发送</h3>
+<p><b>默认直接开发。</b> 确认项目中可使用 Codex，再点「发送给开发 Worker」。一个 Worker 读取需求说明、补充说明和本轮材料，直接修改工作副本并自测，无需编写 Spec。补充说明以本轮 <code>修改说明.md</code> 为准。每轮直接开发使用独立的 Worker。</p>
+<p><b>Spec 协作。</b> 点右侧箭头，选择「研发主管（Spec 协作）」，再点「发送给研发主管」。主管会安排需求分析、Spec 编写、Codex 开发、独立验收和返工。同一轮只交办一种开发方式。需要切换时，先核对原任务，补充说明并另存新一轮。仍可单独选择需求分析师或质量验收工程师再发送。</p></li>
+<li><h3>查看原任务</h3>
+<p>直接开发按 Orca 偏好使用聊天或终端。点「查看开发 Worker」时，聊天模式会尝试打开本单项目，请根据提示找到原聊天标签或会话 ID。终端模式会尝试切回原开发终端。回执不明时请先核对原任务，重复点击不会再次派工。</p>
+<p>首次交给某个 Bot 时，插件会短暂建立发件终端，创建并打开该单的专属 Orca 会话。请在会话内查看进度、澄清需求或退回返工。不同单和不同 Bot 分开，同单下一轮可沿用原 Bot 会话。聊天隔离不改变 Bot 本身的记忆和文件权限。</p>
+<p>直接开发的 Worker 或协作模式的主管会按要求整理本轮目录的「本轮总结.md」和项目 requirements 下的「开发经验.md」。只读角色在会话里总结。可先用「本地练习」的 DEMO-01 测试，两种开发方式使用同一份独立的合成练习副本。</p></li>
 </ol>
-<section><h2>查看每次修改</h2>
-<p>在「最近处理」打开单据，展开说明下方的「修改记录」，点「打开第一次修改」等按钮。每次都在项目的 <code>requirements/</code> 下单独保存 <code>README.md</code>、<code>requirement.json</code>、<code>修改说明.md</code> 和 <code>attachments/</code>。各次共用原项目源码。手添附件和工作交接留在原目录。</p>
-<p>旧项目在首次打开或更新时，把还在的说明和已下载附件保存为第一次修改。重复打开、保存相同内容或只更新 BOS 状态不会另建目录。更新档案时，原文或附件等材料变化也会另建一轮，沿用当前说明。每次都会保存已下载附件的副本，请留意磁盘空间。</p></section>
-<p class="warn">项目目录内含需求原文、附件和源码。交给 Bot、提交 Git 或分享目录前，检查材料内容和接收范围，避免误传敏感资料。</p>
+<section><h2>切换草稿和查看交办记录</h2>
+<p>在「最近处理」打开单据，选择输入框上方的说明目录即可查看或续写未交办的草稿。切换需求和重读文件不会自动保存。展开「查看说明目录」，点「打开第一次修改」等按钮可查看该目录的 README。每次都在项目的 <code>requirements/</code> 下单独保存 <code>README.md</code>、<code>requirement.json</code>、<code>修改说明.md</code> 和 <code>attachments/</code>。各次共用原项目源码。手添附件和工作交接留在原目录。</p>
+<p>原有目录全部保留。已交办、回执待核实或已有交接记录的说明会受到保护。在最新一份上继续改写并保存会另建草稿。更新档案时，原文或附件变化会单独保留材料快照。目录数量和交办次数分开显示。可点「核对旧交办」补查本机旧版回执，不会发消息或打开会话。旧版只保留各 Bot 最近一轮的记录，更早的次数可能无法找回。</p></section>
+<p class="warn">项目目录内含需求原文、附件和源码。交给开发 Worker 或 Bot、提交 Git 或分享目录前，检查材料内容和接收范围，避免误传敏感资料。</p>
 <section>
 <h2>管理本机项目</h2>
 <p><b>建档前</b>，确认「项目名称」下方的完整路径。默认使用医院和需求标题，重名时可修改项目名称。已有目录不会改名或覆盖。</p>
@@ -58,6 +67,10 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <p>在表格里直接修改模块、名称、别名、实际描述和个人标签。已核对的 CSP 入口还可以改参考菜单 ID 和参考参数。修改多行后批量保存，再用新别名查询，核对文件路径和标注。</p>
 <p>重新索引时，同一路径保留已保存的修改。「恢复默认映射」会保留实际描述和个人标签。修改参考信息不改变本院菜单或取码权限。</p>
 <h2 id="directory">把本组源码和医院菜单对应起来</h2>
+<div class="box"><h3>自己搜索 CSP 和补选文件</h3>
+<p>点「用本单检索源码目录」，再点「手动搜 CSP」。输入部分文件名、相对路径、页面标题或按钮文字，按回车。用空格同时查多个词，例如 <code>MDT 签到</code>。清空后可浏览当前目录的所有 CSP。点「搜全部源码」继续找脚本或类，点「恢复本单推荐」回到原来的需求检索词。</p>
+<p>地图可能没有收录实际子页。点「补查本地目录」，选择含 <code>csp</code> 文件夹的模块目录或整个项目。例如选择 <code>src/frontend/mdt</code> 后搜 <code>conssignin</code>，核对页面和脚本。仅在本机临时搜索，返回原目录或闲置 15 分钟后释放。不会替换原索引，也不会增加医院菜单或修改权限。</p>
+<p>在列表或详情里勾选文件，换词、翻页和「返回原目录」都会保留明确勾选的文件。已知路径时也可「手填文件名」，点「加入已选」。点「已选」可检查或移除。各医院和版本分别选择，点击「带回本单粘贴」后才保存到当前需求。</p></div>
 <div class="box"><h3>159 本组源码地图</h3>
 <p>打开「源码目录」后，在「仅本组源码」中选「本组菜单」。输入菜单名称、参考 ID 或业务词。输入 55325 或“护士分级”，核对预检分级入口、脚本和类。按需求打开时默认使用「按需求推荐」。</p>
 <p>「本组菜单」合并同一文件的多条菜单。详情中的参考编号和参数默认来自标准表，可在「源码地图」中维护。切换到医院后，以本院版本和权限为准。「本组源码」还可以查找子页、脚本和类。「报表」会标明扩展名不同的参考模板。</p>
@@ -65,7 +78,8 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <div class="box"><h3>不连接设备，直接粘贴代码</h3>
 <p>打开需求，检查项目名称，点「用本单检索源码目录」。在结果里勾选入口、脚本和类，或点「只选入口和推荐」。缺失类可在「待核实的跳转与缺件」中勾选「加入待补」。相同类合并显示，可展开查看方法和行号。</p>
 <p>点「带回本单粘贴」，选择待补文件，核对文件名，粘贴一份完整源码，点「加入源码清单」。可以连续加入多份。也可以从单据直接点「粘贴代码」，或在已确认的清单下点「按清单粘贴代码」。</p>
-<p>待补文件名和已加入的源码保存在本机。离开当前需求前，请先将草稿加入清单。粘贴按 UTF-8 保存，需保留原编码或粘贴内容过大时请用「选择本地文件」。点「只读查看」核对后，再点「建档并导入」或「导入本地文件」。只有已加入的源码会导入项目。</p></div>
+<p>请一次粘贴完整文件，长代码会在本机自动分段传送，收齐后按 UTF-8 加入清单。每批最多 40 个文件，合计 16 MiB。看到进度暂停时请等候自动继续。需要保留原编码和换行时请用「选择本地文件」。</p>
+<p>待补文件名和已加入的源码保存在本机。离开当前需求前，请先将草稿加入清单。点「只读查看」核对后，再点「建档并导入」或「导入本地文件」。只有已加入的源码会导入项目。</p></div>
 <ol class="flow">
 <li><h3>索引本组源码</h3><p>在中间工作区顶部打开「源码目录」，点「索引本组源码」，选择包含 <code>src/frontend</code>、<code>src/backend</code> 或 <code>file-center</code> 的授权项目根目录。查看变更预览，点「确认导入」。同一账号共用一套本组索引，文件更新后重新索引。</p></li>
 <li><h3>导入医院菜单</h3><p>核对医院全名、院区和版本，选择原始 <code>.xlsx</code>。表头须有 ID、Caption、SubMenuOf 和 LinkUrl。预览新增、改动、移除和异常，确认后只更新对应医院和版本。可在「索引详情」查看导入时间及异常计数。</p></li>
@@ -84,10 +98,12 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <details><summary>如何验收设备取码</summary>
 <p>对照设备上的原件核验入口、摘要和字节数，检查实际打开的工作副本。只取已确认的文件。补取需要再确认，原批与后续批分别留存。此项须单独实测，模拟通过不代表现场通过。</p></details>
 <h2 id="help">遇到问题</h2>
+<details><summary>粘贴时提示 message too large</summary>
+<p>先把草稿全文另存为 UTF-8 源码文件，在当前粘贴框下方点「选择本地文件」或「追加本地文件」。核对清单中的文件名、大小和预览，确认无误再清空对应的粘贴草稿，继续导入。不要将同一个文件手动分成几次加入。已升级的用户可在备份草稿后重新打开「我的需求」使用自动分段。</p></details>
 <details><summary>更新需求后怎样查找旧内容</summary>
-<p>从「修改记录」打开原轮次。继续编辑以项目根目录的 <code>补充说明.md</code> 为准，在外部改动该文件后，重新读取会保存变化。手动编辑历史目录不会回写当前说明。若直接修改了 <code>需求说明.md</code> 自动生成的段落，更新后可按文件中的链接找到手改备份。附件目录可能同时保留多个版本，当前需求使用的附件以本版说明中的链接为准。</p></details>
+<p>从「查看说明目录」打开原轮次。插件读取所选目录的 <code>修改说明.md</code>。编辑旧目录不会覆盖最新目录和根目录说明。保存最新草稿会同步根目录的 <code>补充说明.md</code>，两份都有外部改动时先备份根目录副本。若直接修改了 <code>需求说明.md</code> 自动生成的段落，更新后可按文件中的链接找到手改备份。附件目录可能同时保留多个版本，当前需求使用的附件以本版说明中的链接为准。</p></details>
 <details><summary>补充说明在其他地方被修改</summary>
-<p>点「重新读取」，比对上方未保存的草稿与下方文件内容。点「采用文件内容」会放弃草稿。如果要保留草稿，请先复制需要的外部修改，点「继续编辑草稿」，合并后再保存。</p></details>
+<p>切回工作台或点「重读文件」，比对上方未保存的草稿与下方文件内容。点「采用文件内容」会放弃草稿。如果要保留草稿，请先复制需要的外部修改，点「继续编辑草稿」，合并后再保存。</p></details>
 <details open><summary>BOS 需求数量和预期不同</summary>
 <p>先切到「全部」，再核对接受人、标题和「创建时间」范围。长列表可以加载更多，打开详情后才读取原文和附件信息。查询失败时可重试，标有「上次」的是相同条件的旧结果。真正的空结果会明确显示 0 条。</p></details>
 <details><summary>没有 BOS 凭据，或者想先离线试用</summary>
@@ -99,8 +115,8 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <details><summary>本机资料在哪里</summary>
 <p>需求说明、附件、补充说明和工作副本保存在设置中的工作目录，默认是用户文档下的 Orca需求。档案页显示实际路径。批次原件和清单位于工作区内的 <code>.source-intake/batches</code>。插件另用 <code>%LOCALAPPDATA%\SourceIntakeOrca</code> 保存索引、准备记录、原始字节与练习数据。保留这两处资料，不要连同插件分发。</p></details>
 <h2 id="install">安装与停用</h2>
-<p>在 Orca 插件管理中查看「我的需求」版本。已安装 0.7.3 时，关闭旧的「我的需求」页再重新打开即可。适用于 Windows 版 Orca 1.4.324 或以上版本，需本机 Python 3.10+ 标准安装（含 pythonw 和 tkinter）及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
+<p>在 Orca「设置 → 插件 → 添加插件 → 从 Git URL 安装」粘贴 <code>https://github.com/qqzj-1314/source-intake/tree/orca-plugin</code>。升级至 0.8.0 前请保存说明并备份未加入清单的草稿。升级后可关闭旧的 <code>我的需求.bosdesk</code> 标签。继续处理旧单前，先核对原交办记录。切换右侧工具时插件会请求保留页面，长时间隐藏或重载后仍可能丢失未保存的内容。适用于 Windows 版 Orca 1.4.324 或以上版本，需本机 Python 3.10+ 标准安装（含 pythonw 和 tkinter）、Git for Windows 及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
 <p>从 Git 克隆完整仓库后，在仓库根目录运行 <code>orca plugin install ".\orca" --json</code>。如果使用的是带有本指南的独立发布包，请在解压目录运行 <code>orca plugin install ".\我的需求" --json</code>。核对插件来源、版本和权限，按当前 Orca 提示完成审批。插件运行于本机受信任的 Worker，可读写工作区和使用自身存储、密钥库。不要把自己的配置、密钥或医院文件发给别人。</p>
 <p>需要暂停时，在 Orca 插件管理中停用「我的需求」。工作目录与本机档案须另行保留。重新启用后先核对账号、位置和原批，再继续。</p>
-<footer>我的需求 · 0.7.3 · 内置源码地图<br>仅在点击发送后交办。请核实 Bot 的工具权限和模型配置，勿发送未经授权的资料。</footer>
+<footer>我的需求 · 0.8.0 · 三 Bot 协作<br>仅在点击发送后交办。请核实开发 Worker 和 Bot 的工具权限与模型配置，勿发送未经授权的资料。</footer>
 </main></body></html>

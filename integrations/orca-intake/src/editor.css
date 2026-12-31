@@ -153,6 +153,9 @@ footer:has(.ib-bot) .feedback:not(:empty) { flex-basis: min(100%, 160px); }
   footer { padding-block: 10px; }
 }
 @media (max-width: 440px) {
+  #app > header { flex-wrap: wrap; gap: 4px; padding-block: 6px; }
+  #app > header h1 { display: none; }
+  #app > header button { padding-inline: 5px; }
   footer { flex-direction: column; gap: 6px; align-items: stretch; }
   footer:has(.ib-bot) .feedback:not(:empty) { flex-basis: auto; }
   .feedback { flex: auto; }

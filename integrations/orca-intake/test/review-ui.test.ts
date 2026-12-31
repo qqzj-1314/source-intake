@@ -4,8 +4,8 @@ import { readFileSync, existsSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
 import { deskFixture, readyDraft } from './desk-fixture'
 
-const html = readFileSync('dist/editor.html', 'utf8')
-const code = readFileSync('dist/editor.js', 'utf8')
+const html = readFileSync('dist/panel.html', 'utf8')
+const code = readFileSync('dist/panel.js', 'utf8')
 
 type Fixture = Awaited<ReturnType<typeof deskFixture>>
 type Params = Record<string, unknown>

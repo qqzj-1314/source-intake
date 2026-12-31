@@ -7,6 +7,7 @@ import { exists, pathKey, stale, workspace } from './archive-disk.ts'
 import { flatten, sha } from './archive-input.ts'
 import type { ArchiveRecord, Attachment, CaseInfo } from './case-types'
 import type { Job } from './prepare-store'
+import type { Deliveries } from './round-delivery'
 
 const legacy = '# 需求说明\n\n请在 Orca 的「我的需求」查看本单原文、关联单和附件。\n原始材料保存在本机私有档案。下方可记录本单工作说明。\n'
 
@@ -99,25 +100,26 @@ function updateEntry(record: ArchiveRecord, body: string, write: typeof replaceT
 }
 
 export type NoteEdit = { notes: unknown; stamp: unknown }
-export function publishMaterials(record: ArchiveRecord, read: (hash: string) => Uint8Array, edit?: NoteEdit) {
+export function publishMaterials(record: ArchiveRecord, read: (hash: string) => Uint8Array, edit?: NoteEdit,
+                                 editRound?: number, deliveries: Deliveries = {}, refreshOnly = false) {
   if (workspace(record).workspace) throw stale()
-  const file = path.join(record.root, '补充说明.md')
-  const history = projectRounds(record)
-  const old = regular(file)
-  const original = old ?? history.restore()
-  let notes = utf8(original).replace(/^\uFEFF/, '')
-  const stamp = (value: Buffer, revision: unknown[]) =>
-    sha(JSON.stringify([record.id, record.version, sha(value), revision]))
+  const history = projectRounds(record, editRound, deliveries)
+  const original = history.original
+  const text = (value: Buffer) => utf8(value).replace(/^\uFEFF/, '')
   if (edit) {
-    if (!old || stamp(old, history.revision) !== edit.stamp) throw Error('补充说明已在其他窗口或编辑器中修改，请重新读取后再保存。')
+    if (!history.view.rounds.length || history.view.stamp !== edit.stamp)
+      throw Error('补充说明已在其他窗口或编辑器中修改，请重新读取后再保存。')
     if (typeof edit.notes !== 'string' || /[\0\uD800-\uDFFF]/u.test(edit.notes) || edit.notes.length > 60_000)
       throw Error('补充说明含无效字符或超过 60000 字。')
-    notes = edit.notes
   }
   const all = flatten(record.info)
+  const result = (state: typeof history) => ({
+    ...state.view, notes: text(state.original), attachments: all.filter(a => a.sha256).length, total: all.length,
+  })
+  if (!edit && (refreshOnly || !history.latest) && history.view.rounds.length) return result(history)
   const files = new Map<string, string>()
   const dir = path.join(record.root, '附件')
-  for (const a of all) {
+  if (history.latest) for (const a of all) {
     if (!a.sha256) continue
     if (!exists(dir)) mkdirSync(dir, {mode: 0o700})
     const st = exists(dir)
@@ -126,14 +128,17 @@ export function publishMaterials(record: ArchiveRecord, read: (hash: string) => 
     immutable(path.join(dir, name), read(a.sha256), a.sha256)
     files.set(a.id, name)
   }
-  const data = edit && notes !== utf8(original).replace(/^\uFEFF/, '') ? Buffer.from(notes) : original
-  const result = history.publish(data, files, read, round => render(record, files, round, true), (round, write) => {
+  const data = edit && typeof edit.notes === 'string' && edit.notes !== text(original) &&
+    edit.notes !== text(original).replace(/\r\n?/g, '\n') ? Buffer.from(edit.notes) : original
+  const changed = history.publish(data, !!edit, files, read, round => render(record, files, round, true), (round, write) => {
+    if (history.view.divergent && history.root && !history.root.equals(data) &&
+        (edit || history.view.rounds.at(-1)?.version !== record.version)) {
+      const hash = sha(history.root)
+      immutable(path.join(record.root, '补充说明-手改备份-' + hash.slice(0, 12) + '.md'), history.root, hash)
+    }
     updateEntry(record, render(record, files, round), write)
-    if (!old) writeFileSync(file, data, {flag: 'wx', mode: 0o600, flush: true})
-    else write(file, old, data)
   })
-  return {notes, stamp: stamp(data, result.revision), attachments: files.size, total: all.length,
-    rounds: result.rounds, saveAs: result.saveAs}
+  return result(changed ? projectRounds(record, editRound, deliveries) : history)
 }
 
 // Publish paths only for committed imports. Never expose credentials, internal

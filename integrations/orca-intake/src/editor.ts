@@ -240,7 +240,7 @@ function render({ items, selection }: Desk) {
     open.disabled = launchPending
     footer.append(feedback, open)
     if (item.number === 'DEMO-01') {
-      body.append(el('p', 'ib-bot-hint', '发送给研发主管后，主管会安排 Codex 开发和独立验收。仅使用练习副本，不发送所选文件。'))
+      body.append(el('p', 'ib-bot-hint', '默认由一个 Codex Worker 直接修改并自测。可从下拉菜单选择研发主管进行 Spec 协作。仅使用练习副本，不发送所选文件。'))
       footer.append(botButton({ archiveId: item.number, feedback }).group)
     }
     detail.append(body, footer)

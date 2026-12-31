@@ -73,13 +73,6 @@ async function diagnostics(orca:OrcaWorkerApi) {
   },'请检查 Python 3.10+、插件内的导入引擎和本地写入权限。');
   return {checks};
 }
-const starter='我的需求.bosdesk';
-async function showDesk(orca:OrcaWorkerApi) {
-  const root=path.join(privateHome(),'我的需求');
-  await createOnce(root,starter,'请在 Orca 桌面端启用「我的需求」。此文件只用于打开界面。\n');
-  await openWorkspaceFile(root,starter,{host:orca as unknown as WorkspaceHost,register:true});
-  return {path:root};
-}
 function exampleRoot(id:string) {
   return path.join(privateHome(),'本地练习',id);
 }
@@ -97,12 +90,10 @@ export default function activate(orca:OrcaWorkerApi) {
     open:async(root,file)=>{await openWorkspaceFile(root,file,{host:orca as unknown as WorkspaceHost,register:true})}
   })
   Object.assign(session.actions,reviewActions(session),locatorActions(session),directoryActions(session),operations,
-    botActions(session,demos[0]));
+    botActions(session,demos[0],{host:orca as unknown as WorkspaceHost}));
   for (const [name,action] of Object.entries(session.actions)) {
     orca.panels.handle(name, async(input,{signal})=>jsonReply(await action(inputObject(input??{}),signal)));
   }
-  orca.commands.register('openDesk',async()=>{await showDesk(orca);return '已打开我的需求'});
-  orca.panels.handle('openDesk',()=>showDesk(orca));
   orca.panels.handle('desk',async()=>({
     items:demos.map(({before,after,...row})=>row),
     selection:selection(await orca.storage.get('practice.selection'))

@@ -107,7 +107,9 @@ export async function callOrca(opts: WorkspaceOptions, args: string[], phase: st
       const cli = await executable('orca');
       const { stdout } = await exec(cli, argv, {
         cwd: tmpdir(), env: localEnv(), encoding: 'utf8', windowsHide: true,
-        timeout: args[0] === 'repo' ? 30_000 : 15_000, maxBuffer: MAX_BYTES,
+        timeout: args[0] === 'agent' && args[1] === 'launch' ? 45_000 :
+          args[0] === 'repo' || args[0] === 'agent' && args[1] === 'installed' ? 30_000 : 15_000,
+        maxBuffer: MAX_BYTES,
       });
       response = JSON.parse(stdout.replace(/^\uFEFF/, ''));
     }

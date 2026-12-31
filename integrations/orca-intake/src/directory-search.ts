@@ -1,7 +1,7 @@
 import {posix} from 'node:path'
 import {excluded,fold,key,safeFile} from './locator-graph.ts'
 import type {Dep,Detail,DirectoryPage,DirectoryPicks,Entry,Filter,Match,Note,Practice,PriorHit} from './directory-types'
-import {contentHits,priorMatches,type TextHit} from './directory-content.ts'
+import {contentHits,manualContent,priorMatches,type TextHit} from './directory-content.ts'
 import {shortlist,similarity,trailIndex} from './directory-evidence.ts'
 import type {Site} from './review-types'
 
@@ -75,6 +75,71 @@ function score(row:Annotated,words:string[],query:string,source?:Annotated){
 
 type Rank={score:number;reason:string;evidence?:string[]}
 type Ranked={row:Annotated;rank:Rank;order:number}
+
+function explanations(h:TextHit){
+  const grouped=new Map<number,string[]>()
+  h.terms.forEach((term,i)=>{
+    const line=h.lines[i]
+    grouped.set(line,[...grouped.get(line)||[],term])
+  })
+  return posix.basename(h.file)+' · '+[...grouped].map(([n,terms])=>
+    (n?'第 '+n+' 行 ':'')+terms.join('、')).join(' · ')
+}
+
+// File and page searches work on the visible snapshot only. Paths are search
+// strings, never filesystem reads or a substitute for a verified route.
+const fileEnd=/\.(?:csp|js|css|cls|raq|rpx)$/
+function manualRows(scope:Annotated[],term:string,boundSite:boolean){
+  let text=fold(term.trim()).replaceAll('\\','/').replace(/(\.(?:csp|js|css|cls|raq|rpx))[?#].*$/s,'$1')
+  if(/^(?:https?:\/\/|[a-z]:\/|\/)/.test(text)&&fileEnd.test(text))
+    text=text.match(/\/((?:src\/(?:frontend|backend)|csp|scripts|styles|css)\/.+)$/)?.[1]||
+      (text.startsWith('/')?text:posix.basename(text))
+  const literal=(word:string)=>word.includes('/')||fileEnd.test(word)
+  // A module abbreviation and a field can occur in different places, e.g.
+  // “MDT签到” can match an MDT filename and the 签到 button in that page.
+  const words=[...new Set(text.replace(/^\.?\//,'').split(/\s+/).filter(Boolean)
+    .flatMap(word=>literal(word)?[word]:word.split(/(?<=[a-z])(?=[\u3400-\u9fff])|(?<=[\u3400-\u9fff])(?=[a-z])/)))]
+  const content=manualContent(words.filter(word=>!literal(word)))
+  const results:Ranked[]=[]
+  for(const row of scope){
+    const fields:[string,string][]=[]
+    function add(label:string,...values:(string|undefined)[]){
+      for(const value of values)if(value)fields.push([label,fold(value)])
+    }
+    add('文件名',row.name)
+    add('入口路径',row.file)
+    add('完整路径',row.path)
+    const paths=fields.slice()
+    add('页面标题',row.title)
+    const page=row.localMap||row.team
+    if(page){
+      add('本组业务词',page.caption,...page.terms)
+      add('本组模块',page.area)
+      if(!boundSite)add('参考表参数',...(page.variants||[]))
+    }
+    add('个人标签',...(row.tags||[]))
+    add('实际描述',row.description)
+    const missing:string[]=[],reasons=new Set<string>()
+    let score=0
+    for(const word of words){
+      const choices=literal(word)?paths:fields
+      const exact=!boundSite&&page?.ids.some(id=>String(id)===word)?['本组菜单编号']:choices.find(([,v])=>v===word)
+      const found=exact||choices.find(([,v])=>v.includes(word))
+      if(!found){missing.push(word);continue}
+      reasons.add(found[0]+(exact?'完全匹配':'包含检索词'))
+      score+=exact?2000:1000
+    }
+    const hit=missing.length?content(row,missing):undefined
+    if(missing.length&&!hit)continue
+    if(hit){
+      reasons.add(/\.csp$/i.test(row.file)?'页面文字':'源码内容')
+      score+=Math.min(100,hit.weight)
+    }
+    const rank={score,reason:[...reasons].join(' · '),...(hit?{evidence:[explanations(hit)]}:{})}
+    results.push({row,rank,order:score})
+  }
+  return results.sort((a,b)=>b.order-a.order||a.row.path.localeCompare(b.row.path,'zh-CN'))
+}
 export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,prior:Practice[]=[],reserved:string[]=[]){
   const byFile=index(repo,r=>r.file)
   const curated=repo.some(r=>r.team)
@@ -160,15 +225,6 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       max.set(ext,Math.max(max.get(ext)||0,h.weight))
     }
     const relative=(h?:TextHit)=>h?h.weight/(max.get(fold(posix.extname(h.file)))||1):0
-    const explanations=(h:TextHit)=>{
-      const grouped=new Map<number,string[]>()
-      h.terms.forEach((term,i)=>{
-        const line=h.lines[i]
-        grouped.set(line,[...grouped.get(line)||[],term])
-      })
-      return posix.basename(h.file)+' · '+[...grouped].map(([n,terms])=>
-        (n?'第 '+n+' 行 ':'')+terms.join('、')).join(' · ')
-    }
     const boosts=new Map<string,Rank>()
     function lexical(src:Annotated):Rank{
       const cached=boosts.get(src.id)
@@ -328,8 +384,9 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
     }
     if(last&&last.term===term&&last.filter===filter&&last.compact===compact&&last.ignore===ignore)return last
     last=undefined
-    const history=priorMatches(prior,term,ignore)
-    const results=rankRows(term,filter,compact,history)
+    const manual=!compact&&!!term.trim()&&(filter==='pages'||filter==='source')
+    const history=manual?[]:priorMatches(prior,term,ignore)
+    const results=manual?manualRows(filter==='pages'?pages:repo,term,boundSite):rankRows(term,filter,compact,history)
     const value={term,filter,compact,ignore,results,history}
     if(results.length<=10_000)last=value
     return value

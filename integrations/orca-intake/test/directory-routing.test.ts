@@ -76,6 +76,58 @@ test('证据按各词的实际行号分组，不把多行命中写成同一行',
   assert.match(proof,/第 4 行 交班/)
 })
 
+test('手动搜 CSP 能浏览子页，组合模块、文件名和常用文字，不混入脚本或历史推荐',()=>{
+  const target={...source('dhcmdt.consdiscuss.csp','<title>讨论详情</title>\n<button>确认签到</button>\n<script src="SignIn.js"></script>'),
+    team:{caption:'会诊讨论',terms:['会诊讨论室'],ids:[],area:'多学科 MDT'},tags:['现场会议'],description:'会议记录页'}
+  const script=source('SignIn.js','const action="确认签到"; const other="会场编号"')
+  const others=Array.from({length:12},(_,i)=>source('Other'+i+'.csp',
+    '<button>确认签到</button>\n<div>consdiscuss</div>\n<a href="dhcmdt.consdiscuss.csp">讨论详情</a>'))
+  const term='病区质控登记'
+  const history:Practice={caseId:'old',batch:'A',file:others[0].file,number:'12',at:'2026-01-01',tokens:practiceTokens(term)}
+  const index=directoryIndex([menu('1',others[0].name)],[...others,script,target],'stamp',[history])
+  const pages=(term:string)=>index.search(term,'pages')
+  assert.equal(pages('').count,13)
+  assert.ok(pages('').rows.every(r=>r.kind==='source'&&r.file.endsWith('.csp')))
+  assert.equal(pages('签到').count,13)
+  assert.equal(index.search('签到','source').count,14)
+  assert.equal(index.search('SignIn.js','source').rows[0].wire,script.file)
+  assert.deepEqual(index.search('会场编号','source').rows.map(r=>r.wire),[script.file])
+  assert.equal(pages('SignIn.js').count,0)
+  assert.equal(pages('会场编号').count,0)
+  assert.equal(pages('签到完成').count,0)
+  const mixed=pages('MDT 签到')
+  assert.equal(mixed.count,1)
+  assert.ok(mixed.rows[0].independent)
+  assert.match(mixed.rows[0].evidence![0],/第 2 行 签到/)
+  for(const word of ['consdiscuss','讨论详情','会诊讨论室','现场会','会议记录','会诊 现场','多学科 签到','MDT签到']){
+    assert.equal(pages(word).rows[0].wire,target.file,word)
+  }
+  for(const path of [target.name,'CSP\\DHCMDT.CONSDISCUSS.CSP',target.path,'D:\\work\\src\\frontend\\demo\\csp\\dhcmdt.consdiscuss.csp',
+    '/imedical/web/csp/dhcmdt.consdiscuss.csp?Mode=Room','https://example.invalid/app/csp/dhcmdt.consdiscuss.csp#room']){
+    assert.deepEqual(pages(path).rows.map(r=>r.wire),[target.file],path)
+  }
+  assert.equal(pages(term).count,0)
+  assert.equal(index.search(term,'source').count,0)
+  assert.equal(index.suggest(site,term).items[0].wire,others[0].file)
+  assert.deepEqual(index.search('签到','recommended').rows.map(r=>r.wire).sort(),[target.file,script.file].sort())
+})
+
+test('普通项目手动检索同名 CSP 时可按本组路径区分，但不会取得自动选择权限',()=>{
+  const first=source('Review.csp','<div>同名页</div>')
+  const second={...first,id:'s-extra',path:'src/frontend/second/csp/Review.csp'}
+  const ref=source('List.csp','window.open("Review.csp")')
+  const index=directoryIndex([],[first,second,ref],'stamp')
+  for(const filter of ['pages','source'] as const){
+    const result=index.search('Review.csp',filter)
+    assert.equal(result.count,2)
+    assert.ok(result.rows.every(r=>r.linked===2&&!r.usable))
+    const byPath=index.search('src\\frontend\\second\\csp\\Review.csp',filter)
+    assert.deepEqual(byPath.rows.map(r=>r.id),[second.id])
+    assert.equal(byPath.rows[0].usable,false)
+    assert.equal(index.search('Other.csp',filter).count,0)
+  }
+})
+
 test('连续翻页保留顺序，切换筛选、忽略单号和推荐模式时分别计算，展示层改动不回写',()=>{
   const a=source('One.csp','<div>复核记录</div>')
   const b=source('Two.csp','<div>复核记录</div>')

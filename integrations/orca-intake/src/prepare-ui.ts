@@ -1,7 +1,7 @@
 import { request } from './bridge'
 import { button, describe, el, field, fold, hint, input, status, warning, type DetailExtension } from './inbox-dom'
 import { localTargets } from './directory-local'
-import { pasteDrafts, pendingFiles, mergeFiles } from './prepare-ui-paste'
+import { pasteDrafts, pendingFiles, mergeFiles, requestPaste } from './prepare-ui-paste'
 import { pullPanel } from './prepare-ui-pull'
 import { mountLocator } from './locator-ui'
 import { batches, pendingTask } from './prepare-ui-batches'
@@ -291,14 +291,19 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
       const remote = ['prepareStart', 'prepareTargets', 'prepareBind'].includes(action)
       const feedback = remote ? authorized()?.slot : alerts
       if (!feedback) { busy = false; return }
-      feedback.replaceChildren(status(progress[action]))
+      const message = status(progress[action])
+      feedback.replaceChildren(message)
       try {
-        const result = await request<PreparationView>(action, { ...handle, ...payload })
+        const input = { ...handle, ...payload }
+        const result = action === 'preparePaste'
+          ? await requestPaste(input, text => { message.textContent = text })
+          : await request<PreparationView>(action, input)
         await accept(result, action)
       } catch (error) {
         // Do not offer a second remote submit, import or revert after an uncertain result.
         const preserve = ['preparePick', 'prepareRemove', 'preparePaste', 'prepareCandidates', 'prepareTargets', 'preparePullTargets'].includes(action)
-        failed(error, !preserve)
+        const tooLarge = action === 'preparePaste' && /message too large/i.test(describe(error))
+        failed(tooLarge ? Error('消息超过本机限制，草稿已保留。请先另存为 UTF-8 文件，从下方选择本地文件，核对后清空草稿。') : error, !preserve)
         if (preserve && remote) drawRemote()
         if (action === 'preparePaste') alerts.scrollIntoView?.({ block: 'nearest' })
       } finally {

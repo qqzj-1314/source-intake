@@ -1,14 +1,14 @@
 import {randomUUID} from 'node:crypto'
 import {field} from './profile'
 import {singleLine,integer,resolveCase} from './case-context'
-import {staleDirectory} from './directory-search'
+import {directoryIndex,staleDirectory} from './directory-search'
 import {inputObject,type Intake,type Params} from './intake'
 import {selectSourceRoot} from './picker'
 import {directoryStore} from './directory-db'
 import {readNote} from './source-map-store'
 import {readDirectoryInput} from './directory-input'
 import type {Site} from './review-types'
-import type {Batch,Kind,Filter} from './directory-types'
+import type {Batch,Kind,Filter,Match} from './directory-types'
 
 function siteOf(value:unknown,allowLocal=false):Site|undefined{
   if(value==null)return
@@ -19,6 +19,18 @@ function siteOf(value:unknown,allowLocal=false):Site|undefined{
 type Selected={scope:string;epoch:string;site?:Site;stamp:string;kind:Kind;path:string;expires:number;batch?:Batch}
 type Options={folder?:typeof selectSourceRoot;load?:typeof readDirectoryInput}
 const expired=()=>Error('导入预览已失效或账号已变化，请重新选择文件。')
+const expiredBrowse=()=>Error('临时目录已失效或账号已变化，请重新补查本地目录。')
+const browseIdle=15*60_000
+const browseOnly=()=>Error('本地补查仅支持搜索 CSP 页面或源码文件，不能关联医院、需求或取码操作。')
+const temporary=(value:unknown)=>typeof value==='string'&&value.startsWith('browse-')
+const browsing=(p:Params)=>Object.hasOwn(p,'browse')||temporary(p.stamp)
+function localFields(p:Params,keys:string[]){
+  if(Object.keys(p).some(key=>key!=='epoch'&&!keys.includes(key)))throw browseOnly()
+}
+function offline(row:Match){
+  row.usable=false
+  delete row.independent
+}
 const filters:Filter[]=['all','team','menus','linked','source','review','reports','disabled','notes','pages','indirect','recommended']
 
 export function directoryActions(session:Intake,opts:Options={}):Intake['actions']{
@@ -26,6 +38,21 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
   const pending=new Map<string,Selected>()
   type Store=ReturnType<typeof directoryStore>
   type Index=Awaited<ReturnType<Store['index']>>
+  // A user-picked folder has no hospital routes or persistent directory stamp.
+  // Only search and detail can access this separate, short-lived index.
+  let browse:{token:string;scope:string;epoch:string;index:Index;expires:number;timer:NodeJS.Timeout}|undefined
+  let browseSeq=0
+  function clearBrowse(){
+    if(browse)clearTimeout(browse.timer)
+    browse=undefined
+  }
+  function localIndex(token:unknown,scope:string,epoch:string){
+    if(browse&&Date.now()>=browse.expires)clearBrowse()
+    if(!browse||token!==browse.token||scope!==browse.scope||epoch!==browse.epoch)throw expiredBrowse()
+    browse.expires=Date.now()+browseIdle
+    browse.timer.refresh()
+    return browse.index
+  }
   const lifetime=60_000
   let snapshot:{version:string;index:Index;expires:number;timer:NodeJS.Timeout}|undefined
   function clearSnapshot(){
@@ -58,9 +85,11 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
     if(!item||item.expires<Date.now()||item.scope!==scope||item.epoch!==epoch)throw expired()
     return {id,item}
   }
-  const context=async(p:Params)=>{
+  const context=async(p:Params,allowBrowse=false)=>{
+    if(!allowBrowse&&browsing(p))throw browseOnly()
     const {identity}=await session.state(p.epoch)
     const scope=identity.profile.scope,epoch=identity.settings.epoch
+    if(browse&&(scope!==browse.scope||epoch!==browse.epoch))clearBrowse()
     return {scope,epoch,store:directoryStore(session.home,scope)}
   }
   async function finish<T>(p:Params,promise:Promise<T>){
@@ -94,6 +123,25 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
       pending.set(token,{scope,epoch,site,stamp,kind,path:chosen[0],expires:Date.now()+600_000})
       return {token}
     },
+    directoryBrowse:async(p,signal)=>{
+      localFields(p,['token'])
+      const {scope,epoch}=await context(p)
+      const {item,id}=take(p.token,scope,epoch)
+      if(item.kind!=='source'||item.site||item.batch||!item.path)throw expired()
+      pending.delete(id)
+      signal?.throwIfAborted()
+      const seq=++browseSeq
+      const batch=await (opts.load||readDirectoryInput)('source',item.path,signal)
+      await session.state(epoch)
+      signal?.throwIfAborted()
+      if(seq!==browseSeq||batch.kind!=='source')throw expiredBrowse()
+      const index=directoryIndex([],batch.rows,'browse-'+randomUUID())
+      clearBrowse()
+      const timer=setTimeout(clearBrowse,browseIdle)
+      timer.unref()
+      browse={token:'browse-'+randomUUID(),scope,epoch,index,expires:Date.now()+browseIdle,timer}
+      return {browse:browse.token,origin:batch.origin,stats:batch.stats}
+    },
     directoryInspect:async(p,signal)=>{
       const {scope,epoch,store}=await context(p)
       const {item,id}=take(p.token,scope,epoch)
@@ -112,6 +160,12 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
     },
     directoryDiscard:async p=>{
       const {scope,epoch}=await context(p)
+      if(temporary(p.token)){
+        localFields(p,['token'])
+        localIndex(p.token,scope,epoch)
+        clearBrowse()
+        return {discarded:true}
+      }
       const {id}=take(p.token,scope,epoch)
       pending.delete(id)
       return {discarded:true}
@@ -127,15 +181,22 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
       return finish(p,store.apply({...item,batch:item.batch}))
     }),
     directorySearch:async(p,signal)=>{
-      const {store,epoch}=await context(p)
+      const {store,scope,epoch}=await context(p,true)
       const filter=(p.filter??'all') as Filter
+      const local=browsing(p)
+      if(local){
+        localFields(p,['browse','filter','term','offset'])
+        if(filter!=='pages'&&filter!=='source')throw browseOnly()
+      }
       if(!filters.includes(filter))throw Error('请选择有效的检索范围。')
       const site=siteOf(p.site)
       const term=field(p.term,'搜索词',4000)
-      const index=await display(store,epoch,signal,site)
-      const ignored=await ignore(p)
+      signal?.throwIfAborted()
+      const index=local?localIndex(p.browse,scope,epoch):await display(store,epoch,signal,site)
+      const ignored=local?'':await ignore(p)
       signal?.throwIfAborted()
       const page=index.search(term,filter,integer(p.offset??0,'分页位置'),20,false,ignored)
+      if(local)page.rows.forEach(offline)
       await session.state(p.epoch)
       return page
     },
@@ -151,9 +212,15 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
       return result
     },
     directoryDetail:async(p,signal)=>{
-      const {store,epoch}=await context(p)
-      const index=await display(store,epoch,signal,siteOf(p.site,true),singleLine(p.stamp,'目录版本',64,true))
+      const {store,scope,epoch}=await context(p,true)
+      const local=browsing(p)
+      if(local)localFields(p,['browse','id','stamp'])
+      const stamp=singleLine(p.stamp,'目录版本',64,true)
+      signal?.throwIfAborted()
+      const index=local?localIndex(p.browse,scope,epoch):await display(store,epoch,signal,siteOf(p.site,true),stamp)
+      if(local&&index.stamp!==stamp)throw expiredBrowse()
       const result=index.detail(singleLine(p.id,'目录条目',96,true))
+      if(local)offline(result.item)
       await session.state(p.epoch)
       return result
     },

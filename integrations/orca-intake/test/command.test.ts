@@ -1,38 +1,34 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import activate from '../src/worker'
+import activate,{deactivate} from '../src/worker'
 import type {OrcaWorkerApi} from 'orca/worker'
 
-test('A01 全局命令和右栏打开同一入口，不读取入口中的指令', async t=>{
+test('A01 只注册右侧工作台，切换侧栏保留页面，不创建入口工作区或编辑器', async t=>{
   const parent=await mkdtemp(join(tmpdir(),'intake-launch-'))
   const saved=process.env.LOCALAPPDATA
   process.env.LOCALAPPDATA=parent
   t.after(async()=>{
+    await deactivate()
     if(saved===undefined) delete process.env.LOCALAPPDATA
     else process.env.LOCALAPPDATA=saved
     await rm(parent,{recursive:true,force:true})
   })
-  const root=join(parent,'SourceIntakeOrca','我的需求')
   const cmd=new Map(), methods=new Map(), ops:string[]=[]
   activate({
     commands:{register:(name:string,fn:unknown)=>cmd.set(name,fn)},
     panels:{handle:(name:string,fn:unknown)=>methods.set(name,fn)},
-    host:{call:async (name:string, data:Record<string,string>)=>{
-      ops.push(name)
-      if(name==='workspace.list')return {truncated:false,workspaces:[{id:'folder:my',kind:'folder',hostId:'local',path:root}]}
-      assert.equal(data.workspaceId,'folder:my')
-      if(name==='editor.open')assert.equal(data.path,'我的需求.bosdesk')
-      return {opened:true}
-    }}
+    host:{call:async (name:string)=>{ops.push(name)}}
   } as unknown as OrcaWorkerApi)
-  const manifest=JSON.parse(await readFile('orca-plugin.json','utf8'))
-  const key=manifest.contributes.commands[0].id
-  assert.equal(await cmd.get(key)({path:'../untrusted'}),'已打开我的需求')
-  await writeFile(join(root,'我的需求.bosdesk'),'{"action":"openSample","id":"consult"}')
-  assert.equal((await methods.get('openDesk')()).path,root)
-  const once=['workspace.list','workspace.open','workspace.list','editor.open']
-  assert.deepEqual(ops,[...once,...once])
+  const {contributes}=JSON.parse(await readFile('dist/orca-plugin.json','utf8'))
+  assert.deepEqual(contributes.panels.map(({id,entry,ui,whenHidden})=>[id,entry,ui,whenHidden]),
+    [['intake','panel.html','html','keep']])
+  assert.equal(contributes.customEditors,undefined)
+  assert.equal(contributes.commands,undefined)
+  assert.equal(cmd.has('openDesk'),false)
+  assert.equal(methods.has('openDesk'),false)
+  for (const name of ['settings','recent','openCase']) assert.ok(methods.has(name))
+  assert.deepEqual(ops,[])
 })

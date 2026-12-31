@@ -1,10 +1,7 @@
-/** The document is a launcher. Never parse its contents or run document-provided actions. */
 interface Frame {
   plugin: { request(name: string, data?: unknown, options?: { timeoutMs: number }): Promise<unknown> };
-  document?: { get(): Promise<unknown> };
 }
 const host = (globalThis as unknown as { orca?: Frame }).orca;
-if (host?.document) void host.document.get().catch(() => undefined);
 
 export async function request<T = unknown>(name: string, data?: unknown): Promise<T> {
   if (!host) throw new Error('请从 Orca 的「我的需求」打开此页。');

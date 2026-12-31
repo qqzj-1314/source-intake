@@ -4,8 +4,12 @@ import { exists, pathKey } from './archive-disk.ts'
 import { flatten, sha } from './archive-input.ts'
 import { conflict, limit, regular, replaceText, utf8 } from './project-files.ts'
 import type { ArchiveRecord, CaseInfo } from './case-types'
+import type { Deliveries } from './round-delivery'
 
-export type Round = { number: number; name: string; version: number; createdAt: string }
+export type Round = { number: number; name: string; version: number; createdAt: string
+  delivery?: Deliveries[number]; locked?: boolean }
+// The standalone workbench has no Bot. Its build retains one snapshot per save.
+export const groupByDelivery = true
 const metadataLimit = 4 * 1024 * 1024
 const roundConflict = () => Error('修改目录已被占用、缺失或归属异常，请核对 requirements 下的记录。未覆盖已有文件。')
 
@@ -45,7 +49,7 @@ function readRound(record: ArchiveRecord, number: number) {
   if (info?.archiveId !== record.id || info.number !== number || !Number.isSafeInteger(info.version) ||
       info.version < 1 || info.version > record.version || typeof meta.created_at !== 'string' ||
       !Number.isFinite(Date.parse(meta.created_at)) || typeof info.notesHash !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(info.notesHash)) throw roundConflict()
+      !/^[a-f0-9]{64}$/.test(info.notesHash) || typeof meta.requirement?.prompt !== 'string') throw roundConflict()
   const round: Round = { number, name, version: info.version, createdAt: meta.created_at }
   return { round, dir, file, data, meta }
 }
@@ -96,7 +100,7 @@ function snapshot(stage: string, record: ArchiveRecord, round: Round, notes: Buf
   const requirement = { ...describe(record.info), prompt: utf8(notes).replace(/^\uFEFF/, ''),
     linked_requirements: linked(record.info) }
   const orca = { archiveId: record.id, number: round.number, version: record.version,
-    notesHash: sha(notes), draft }
+    notesHash: sha(notes), draft, ...(groupByDelivery ? { editableNotes: true } : {}) }
   const manifest = { created_at: round.createdAt, orca, requirement, attachments }
   if (round.number === 1) {
     const original = regular(path.join(record.root, '需求说明.md'))
@@ -110,43 +114,62 @@ function snapshot(stage: string, record: ArchiveRecord, round: Round, notes: Buf
   write('requirement.json', metadata(manifest))
 }
 
-// The package directories are the history. A material version and a user's
-// revision are independent. All callers hold the archive's SQLite writer lock.
-export function projectRounds(record: ArchiveRecord) {
+// Directory numbers identify files, not Bot submissions. Old installations may
+// have created several directories for one draft. Never rename or merge them.
+export function projectRounds(record: ArchiveRecord, editRound: number | undefined, deliveries: Deliveries) {
   const base = path.join(record.root, 'requirements')
   const rounds: Round[] = []
-  let last: ReturnType<typeof readRound> | undefined
+  let legacy = false
+  let selected: ReturnType<typeof readRound> | undefined
   if (exists(base)) {
     directory(base)
     const count = readdirSync(base).filter(name => /^第[零一二三四五六七八九十百千0-9]+次修改$/.test(name)).length
     for (let n = 1; n <= count; n++) {
-      last = readRound(record, n)
-      rounds.push(last.round)
+      const entry = readRound(record, n)
+      const delivery = deliveries[n]
+      if (delivery) entry.round.delivery = delivery
+      else if (entry.meta.orca.editableNotes !== true) legacy = true
+      entry.round.locked = !!delivery || !!exists(path.join(entry.dir, 'handoffs'))
+      rounds.push(entry.round)
+      if (n === (editRound ?? count)) selected = entry
     }
   }
-  const prompt = last && path.join(last.dir, '修改说明.md')
-  const saved = prompt && regular(prompt)
-  if (last && !saved) throw roundConflict()
-  // Starting a handoff seals an empty package without editing its contents.
-  // The editor's stamp must stay usable for the next save and for other roles.
-  const placeholder = last && last.round.version === record.version && last.meta.orca.draft === true &&
-    last.meta.requirement?.prompt === '' && last.meta.orca.notesHash === sha('') && !saved?.length
-  const draft = placeholder && !exists(path.join(last!.dir, 'handoffs'))
-  const previous = last?.meta.orca.notesHash
-  const revision = [rounds.length, previous, placeholder, saved && sha(saved)]
-  const restore = () => {
-    if (saved && sha(saved) !== previous) throw roundConflict()
-    return saved || Buffer.alloc(0)
+  if (editRound !== undefined && !selected) throw roundConflict()
+  const latest = !selected || selected.round.number === rounds.length
+  const prompt = selected && path.join(selected.dir, '修改说明.md')
+  const saved = prompt ? regular(prompt) : undefined
+  if (selected && !saved) throw roundConflict()
+  const previous = selected?.meta.orca.notesHash
+  const rootFile = path.join(record.root, '补充说明.md')
+  const root = latest ? regular(rootFile) : undefined
+  const rootChanged = root && sha(root) !== previous
+  const fileChanged = saved && sha(saved) !== previous
+  // Legacy users also edit the root copy. Import a root-only change on an
+  // explicit save. When both files changed, show the selected Markdown.
+  const fromRoot = !!(rootChanged && !fileChanged && !selected?.round.locked)
+  const original = (fromRoot ? root : saved) ?? root ?? Buffer.alloc(0)
+  const divergent = !!(rootChanged && saved && !fromRoot && !root!.equals(saved))
+  const needsSync = !!selected && (!!fileChanged || (latest && !root?.equals(original)) || fromRoot)
+  const revision = sha(JSON.stringify([record.id, record.version, rounds.length, selected?.round.number,
+    selected && sha(selected.data), saved && sha(saved), root && sha(root)]))
+  const changedVersion = !selected || latest && selected.round.version !== record.version
+  const placeholder = selected?.meta.orca.draft === true && previous === sha('') && !saved?.length
+  const append = !!selected?.round.locked || (!groupByDelivery && latest && !placeholder)
+  const next = roundName(rounds.length + 1)
+  const view = {
+    rounds, stamp: revision, needsSync, divergent, fromRoot, legacy: groupByDelivery && legacy,
+    sentCount: groupByDelivery ? rounds.filter(r => r.delivery === 'accepted' || r.delivery === 'queued').length : undefined,
+    saveAs: latest && append ? next : selected?.round.name ?? next,
   }
-  function publish(notes: Buffer, files: Map<string, string>, read: (hash: string) => Uint8Array,
+
+  function publish(notes: Buffer, editing: boolean, files: Map<string, string>, read: (hash: string) => Uint8Array,
                    render: (round: Round) => string, update: (round: Round, write: typeof replaceText) => void) {
-    const changed = !last || last.round.version !== record.version || sha(notes) !== previous
-    const create = changed && !draft
-    // An intentional clear is a saved revision, never an empty placeholder.
-    const pending = create ? !notes.length && last?.round.version !== record.version : !!draft && !changed
-    const number = rounds.length + (create ? 1 : 0)
-    const round = create ? {number, name: roundName(number), version: record.version, createdAt: new Date().toISOString()} :
-      last!.round
+    if (editing && editRound !== undefined && selected?.round.locked)
+      throw Error('该目录已有交办或交接记录，不能覆盖原说明。请在最新一轮继续填写草稿。')
+    // Browsing, reopening an editor and external edits never advance a draft.
+    const create = changedVersion || (editing && append && !notes.equals(saved!))
+    const round = create ? { number: rounds.length + 1, name: next, version: record.version,
+      createdAt: new Date().toISOString() } : selected!.round
     const target = path.join(base, round.name)
     let stage: string | undefined
     const undo: (() => void)[] = []
@@ -162,22 +185,36 @@ export function projectRounds(record: ArchiveRecord) {
         directory(base)
         if (exists(target)) throw roundConflict()
         stage = mkdtempSync(path.join(record.root, '.intake-round-'))
-        snapshot(stage, record, round, notes, pending, render(round), files, read)
-      } else if (changed && last && prompt && saved) {
-        // Only the untouched, empty placeholder created on filing can be filled.
-        last.meta.orca.draft = false
-        last.meta.orca.notesHash = sha(notes)
-        last.meta.requirement.prompt = utf8(notes).replace(/^\uFEFF/, '')
+        snapshot(stage, record, round, notes, changedVersion && !notes.length, render(round), files, read)
+      } else if (editing && selected && prompt && saved && !selected.round.locked &&
+                 (needsSync || !notes.equals(saved))) {
+        // Old non-empty packages did not record a per-archive receipt. Retain
+        // the original Markdown when first switching one to in-place editing.
+        if (groupByDelivery && !selected.meta.orca.editableNotes) {
+          if (saved.length && !notes.equals(saved)) {
+            const backup = path.join(selected.dir, '修改说明-升级备份-' + sha(saved).slice(0,12) + '.md')
+            const prior = regular(backup)
+            if (prior && !prior.equals(saved)) throw conflict()
+            if (!prior) writeFileSync(backup, saved, {flag: 'wx', mode: 0o600, flush: true})
+          }
+          selected.meta.orca.editableNotes = 'upgraded'
+        }
+        selected.meta.orca.draft = false
+        selected.meta.orca.notesHash = sha(notes)
+        selected.meta.requirement.prompt = utf8(notes).replace(/^\uFEFF/, '')
         write(prompt, saved, notes)
-        write(last.file, last.data, metadata(last.meta), metadataLimit)
+        write(selected.file, selected.data, metadata(selected.meta), metadataLimit)
       }
-      update(round, write)
+      if (latest) {
+        update(round, write)
+        if (!root) writeFileSync(rootFile, notes, {flag: 'wx', mode: 0o600, flush: true})
+        else if (editing || create) write(rootFile, root, notes)
+      }
       if (stage) {
         directory(base)
         if (exists(target)) throw roundConflict()
         renameSync(stage, target)
         stage = undefined
-        rounds.push(round)
       }
     } catch (e) {
       let failed = false
@@ -190,8 +227,7 @@ export function projectRounds(record: ArchiveRecord) {
       if (stage && path.dirname(stage) === record.root && pathKey(realpathSync.native(stage)) === pathKey(stage))
         rmSync(stage, {recursive:true, force:true})
     }
-    return { rounds, saveAs: roundName(pending ? number : number + 1),
-      revision: changed ? [number, sha(notes), !!pending, sha(notes)] : revision }
+    return create || editing || !root && latest
   }
-  return { publish, revision, restore }
+  return { publish, view, original, latest, root }
 }

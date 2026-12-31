@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {join} from 'node:path'
-import {readFile} from 'node:fs/promises'
+import {mkdir,readFile,writeFile} from 'node:fs/promises'
 import {directoryStore} from '../src/directory-db'
 import {directoryIndex} from '../src/directory-search'
+import {directoryActions} from '../src/directory'
 import {normalizeMenus} from '../src/directory-input'
 import {describeSource} from '../src/prepare-files'
 import {digest} from '../src/profile'
@@ -261,6 +262,97 @@ test('导入与标注检查账号、医院、版本和快照，更新保留同�
   await workbook(f.parent,copy)
   await importRows(f.call,'menu')
   assert.equal((await f.call('directorySearch',{site,term:'绿色检查'})).count,0)
+})
+
+test('本地补查可搜索地图外的 CSP 和脚本，临时快照不更改已登记目录、菜单和权限',async t=>{
+  const f=await deskFixture(t)
+  await attach(f)
+  await importRows(f.call,'source')
+  await importRows(f.call,'menu')
+  const before=await f.call('directoryOverview')
+  const formal=await f.call('directorySearch',{site,filter:'menus',term:'普通列表'})
+  const folder=join(f.parent,teamOrigin)
+  const entry=join(folder,'src/frontend/emnur/csp')
+  const extra=join(folder,'src/frontend/other/csp')
+  await mkdir(entry,{recursive:true})
+  await mkdir(extra,{recursive:true})
+  await writeFile(join(entry,'dhcem.patchecklev.hisui.csp'),'<title>预检分级</title>')
+  await writeFile(join(extra,'MDTSign.csp'),'<button>到场签到</button>\n<script src="Sign.js"></script>')
+  await writeFile(join(extra,'Sign.js'),'const label="到场人员"')
+  Object.assign(f.session.actions,directoryActions(f.session,{folder:async()=>[folder],load:read}))
+  const pick=()=>f.call('directoryPick',{kind:'source'})
+  const preview=await pick()
+  assert.equal((await f.call('directoryInspect',preview)).stats.pages,1)
+  await assert.rejects(f.call('directoryBrowse',preview),/失效/)
+  await f.call('directoryDiscard',preview)
+  const selected=await pick()
+  const result=await f.call('directoryBrowse',selected)
+  assert.deepEqual(Object.keys(result).sort(),['browse','origin','stats'])
+  assert.equal(result.origin,teamOrigin)
+  assert.equal(result.stats.pages,2)
+  await assert.rejects(f.call('directoryBrowse',selected),/失效/)
+  await assert.rejects(f.call('directoryInspect',selected),/失效/)
+  const {browse}=result
+  const search={browse,filter:'pages',term:'MDT 签到'}
+  const found=await f.call('directorySearch',search)
+  assert.equal(found.count,1)
+  assert.equal(found.selectable,0)
+  const item=found.rows[0]
+  const details={browse,stamp:found.stamp,id:item.id}
+  const detail=await f.call('directoryDetail',details)
+  for(const row of [item,detail.item]){
+    assert.equal(row.wire,'csp/MDTSign.csp')
+    assert.equal(row.usable,false)
+    assert.equal('independent' in row,false)
+  }
+  assert.deepEqual(detail.deps.map((r:any)=>r.file),['csp/Sign.js'])
+  const script=await f.call('directorySearch',{browse,filter:'source',term:'到场人员'})
+  assert.equal(script.rows[0].wire,'csp/Sign.js')
+  assert.equal(script.rows[0].usable,false)
+  assert.doesNotMatch(JSON.stringify([found,detail,script]),/到场签到|<button>|"signals"|"hash"|orca-spec-/)
+  for(const params of [{site},{key:f.handle.key},{hospital:f.hospital},{archiveId:'fake'},{filter:'recommended'},{filter:'menus'}])
+    await assert.rejects(f.call('directorySearch',{...search,...params}),/仅支持/)
+  await assert.rejects(f.call('directoryDetail',{...details,site}),/仅支持/)
+  await assert.rejects(f.call('directoryDetail',{...details,stamp:formal.stamp}),/重新补查/)
+  await assert.rejects(f.call('directoryDetail',{stamp:found.stamp,id:item.id}),/重新补查/)
+  await assert.rejects(f.call('directoryNote',{...details,description:'不得写入',tags:[]}),/仅支持/)
+  await assert.rejects(f.call('directorySuggest',{browse,site,term:'签到'}),/仅支持/)
+  await assert.rejects(f.call('directoryApply',{token:browse,confirmed:true}),/失效/)
+  assert.deepEqual(await f.call('directoryOverview'),before)
+  assert.equal((await f.call('directorySearch',{filter:'pages',term:'MDTSign.csp'})).count,0)
+  assert.deepEqual(await f.call('directorySearch',{site,filter:'menus',term:'普通列表'}),formal)
+  await f.call('directoryDiscard',{token:browse})
+  await assert.rejects(f.call('directorySearch',search),/重新补查/)
+  await assert.rejects(f.call('directoryDetail',details),/重新补查/)
+})
+
+test('本地补查只接收本次选定的源码目录，替换、超时和账号切换后不回退到正式目录',async t=>{
+  const f=await deskFixture(t)
+  await attach(f)
+  const menu=await f.call('directoryPick',{kind:'menu',site})
+  await assert.rejects(f.call('directoryBrowse',menu),/失效/)
+  const pick=()=>f.call('directoryPick',{kind:'source'})
+  const selected=await pick()
+  await assert.rejects(f.call('directoryBrowse',{...selected,path:f.parent}),/仅支持/)
+  await assert.rejects(f.session.actions.directoryBrowse({...selected,epoch:f.epoch},AbortSignal.abort()),{name:'AbortError'})
+  await assert.rejects(f.call('directoryBrowse',selected),/失效/)
+  const scan=async()=>(await f.call('directoryBrowse',await pick())).browse
+  const search=(browse:unknown)=>f.call('directorySearch',{browse,filter:'pages',term:'Queue.csp'})
+  const first=await scan()
+  const second=await scan()
+  for(const invalid of [null,'',undefined,'unavailable',first])await assert.rejects(search(invalid),/重新补查/)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  now+=14*60_000
+  assert.equal((await search(second)).count,1)
+  now+=14*60_000
+  assert.equal((await search(second)).count,1)
+  now+=15*60_000
+  await assert.rejects(search(second),/重新补查/)
+  const browse=await scan()
+  const {epoch}=await f.call('saveSettings',{account:'另一账号',acceptor:'另一人',baseDir:f.baseDir})
+  await assert.rejects(search(browse),/账号/)
+  await assert.rejects(f.call('directorySearch',{browse,epoch,filter:'pages',term:'Queue.csp'}),/重新补查/)
 })
 
 test('同名同文件同参数的两条菜单保留各自标注',async t=>{

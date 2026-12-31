@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync, existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -14,8 +15,8 @@ import { attach, fakeSite, importRows } from './directory-fixture'
 import type { BatchView, PreparationView, StageFile } from '../src/prepare-types'
 import type { CaseHandle } from '../src/review-types'
 
-const html = readFileSync('dist/editor.html', 'utf8')
-const code = readFileSync('dist/editor.js', 'utf8')
+const html = readFileSync('dist/panel.html', 'utf8')
+const code = readFileSync('dist/panel.js', 'utf8')
 
 type Fixture = Awaited<ReturnType<typeof deskFixture>>
 type Params = Record<string, unknown>
@@ -29,13 +30,15 @@ async function mount(t: TestContext, f: Fixture, previewFromList = true) {
   const request = t.mock.fn((name: string, input: Params = {}) => {
     const data = structuredClone(input)
     calls.push({ name, input: data })
+    if (name.startsWith('preparePaste') && Buffer.byteLength(JSON.stringify({ name, data })) > 64 * 1024)
+      throw Error('message too large')
     const task = Promise.resolve().then(() => f.session.actions[name](data)).then(response => structuredClone(response))
     pending.add(task)
     void task.then(() => pending.delete(task), () => pending.delete(task))
     return task
   })
   async function idle() {
-    for (let turn = 0; turn < 30; turn++) {
+    for (let turn = 0; turn < 550; turn++) {
       await new Promise<void>(resolve => setImmediate(resolve))
       if (!pending.size) return
       await Promise.allSettled([...pending])
@@ -593,10 +596,11 @@ test('无目录也可直接粘贴完整类，空白和过大内容不发送，�
   ui.fill('源码内容', '    ')
   await ui.click('加入源码清单')
   assert.match(ui.get('.pr-paste').textContent!, /先粘贴/)
-  ui.fill('源码内容', '测'.repeat(320000))
+  ui.fill('源码内容', '测'.repeat(Math.ceil(16 * 1024 * 1024 / 3)))
   await ui.click('加入源码清单')
   assert.match(ui.get('.pr-paste').textContent!, /过大/)
   assert.equal(ui.count('preparePaste'), 0)
+  assert.equal(ui.count('preparePasteBegin'), 0)
   const code = 'Class web.Pasted Extends %RegisteredObject\n{\n}\n'
   ui.fill('源码内容', code)
   await ui.click('用本单检索源码目录')
@@ -613,6 +617,108 @@ test('无目录也可直接粘贴完整类，空白和过大内容不发送，�
   assert.equal(ui.count('prepareStart') + ui.count('prepareImport'), 0)
 })
 
+test('64 KiB 消息限制下整页粘贴超过 1 MiB 的 init.csp，建档保留完整原件和工作副本', async t => {
+  const f = await deskFixture(t)
+  const ui = await mount(t, f)
+  const source = '<html>\n' + '<div title="中文🙂">\\</div>\n'.repeat(46000) + '</html>\n'
+  const bytes = Buffer.from(source)
+  const sha = createHash('sha256').update(bytes).digest('hex')
+  assert.ok(bytes.length > 1024 * 1024)
+  await ui.click('粘贴代码')
+  ui.fill('源码文件名', 'init.csp')
+  ui.fill('源码内容', source)
+  await ui.click('加入源码清单')
+  assert.equal(ui.get('.pr-alerts').textContent, '')
+  assert.equal(ui.count('preparePasteBegin'), 1)
+  assert.ok(ui.count('preparePastePart') > 1)
+  assert.equal(ui.count('preparePaste'), 1)
+  assert.equal(ui.latest('preparePaste').text, undefined)
+  assert.equal(ui.field('源码内容').value, '')
+  assert.match(ui.get('.pr-files').textContent!, new RegExp(sha))
+  assert.equal(existsSync(f.baseDir), false)
+  await ui.click('只读查看 init.csp')
+  assert.match(ui.get('.pr-reader').textContent!, /中文🙂/)
+  await ui.click('建档并导入')
+  const view = await f.call<PreparationView>('prepareGet', ui.latest('prepareGet'))
+  const batch = view.batches[0]
+  assert.equal(batch.items[0].bytes, bytes.length)
+  assert.equal(batch.items[0].sha256, sha)
+  for (const file of ['frontend/csp/init.csp', '.source-intake/batches/' + batch.batchId + '/originals/0001_0001.bin'])
+    assert.equal(createHash('sha256').update(readFileSync(join(view.root!, file))).digest('hex'), sha)
+})
+
+test('长粘贴中途失败会清理分段、保留草稿，再次点击只加入一个文件', async t => {
+  const f = await deskFixture(t)
+  const part = f.session.actions.preparePastePart
+  let attempts = 0
+  f.session.actions.preparePastePart = async p => {
+    if (++attempts === 2) throw Error('message too large')
+    return part(p)
+  }
+  const ui = await mount(t, f)
+  const source = '测'.repeat(25000)
+  await ui.click('粘贴代码')
+  ui.fill('源码文件名', 'init.csp')
+  ui.fill('源码内容', source)
+  await ui.click('加入源码清单')
+  assert.match(ui.get('.pr-alerts').textContent!, /草稿已保留/)
+  assert.equal(ui.field('源码内容').value, source)
+  assert.equal(ui.count('preparePasteCancel'), 1)
+  assert.equal(ui.count('preparePaste'), 0)
+  assert.equal(ui.count('prepareImport'), 0)
+  const win = ui.doc.defaultView!
+  const settings = f.session.actions.settings
+  f.session.actions.settings = async () => { throw Error('too many panel requests') }
+  win.dispatchEvent(new win.Event('focus'))
+  await ui.idle()
+  f.session.actions.settings = settings
+  assert.equal(ui.field('源码内容').value, source)
+  await ui.click('加入源码清单')
+  assert.equal(ui.count('preparePaste'), 1)
+  assert.equal(ui.get('.pr-files').querySelectorAll('.pr-file').length, 1)
+  assert.equal(ui.field('源码内容').value, '')
+})
+
+test('单个 16 MiB 文件可完整加入，遇到宿主限流只重试被拒的一段', async t => {
+  const f = await deskFixture(t)
+  const part = f.session.actions.preparePastePart
+  let throttled = false
+  f.session.actions.preparePastePart = async p => {
+    if (!throttled && p.offset) {
+      throttled = true
+      throw Error('too many panel requests')
+    }
+    return part(p)
+  }
+  const ui = await mount(t, f)
+  const win = ui.doc.defaultView!
+  const schedule = win.setTimeout.bind(win)
+  const waits: number[] = []
+  t.mock.method(win, 'setTimeout', (fn: () => void, ms: number, ...args: unknown[]) => {
+    if (ms < 5000) return schedule(fn, ms, ...args)
+    waits.push(ms)
+    queueMicrotask(fn)
+    return 1
+  })
+  const source = 'a'.repeat(16 * 1024 * 1024 - 3) + '尾'
+  await ui.click('粘贴代码')
+  ui.fill('源码文件名', 'init.csp')
+  ui.fill('源码内容', source)
+  await ui.click('加入源码清单')
+  assert.equal(ui.get('.pr-alerts').textContent, '')
+  assert.ok(waits.includes(10100))
+  assert.ok(waits.length > 1)
+  assert.equal(ui.count('preparePasteBegin'), 1)
+  assert.equal(ui.count('preparePaste'), 1)
+  assert.match(ui.get('.pr-files').textContent!, new RegExp(createHash('sha256').update(source).digest('hex')))
+  ui.fill('源码文件名', 'extra.js')
+  ui.fill('源码内容', 'x')
+  await ui.click('加入源码清单')
+  assert.match(ui.get('.pr-alerts').textContent!, /16 MiB/)
+  assert.equal(ui.field('源码内容').value, 'x')
+  assert.equal(ui.get('.pr-files').querySelectorAll('.pr-file').length, 1)
+})
+
 test('已核对首轮清单可直接粘贴，无需设备', async t => {
   const { f, plan } = await authorised(t)
   const ui = await mount(t, f)
@@ -621,6 +727,191 @@ test('已核对首轮清单可直接粘贴，无需设备', async t => {
   assert.deepEqual(ui.latest('prepareCandidates').files, plan.files)
   assert.equal(ui.field('源码文件名').value, plan.files[0])
   assert.equal(ui.count('prepareTargets') + ui.count('prepareStart'), 0)
+})
+
+test('手动搜 CSP 后可跨关键词补选脚本、移除误选，带回原单时保留已有待补和草稿', async t => {
+  const f = await deskFixture(t)
+  await attach(f)
+  const folder = join(f.parent, 'example/src/frontend/one')
+  const signIn = 'csp/med/SignIn.csp'
+  const script = 'csp/med/SignIn.js'
+  await writeFile(join(folder, signIn), '<title>会诊签到核对</title>')
+  await writeFile(join(folder, script), 'const caption = "会诊签到核对"')
+  await importRows(f.call, 'source')
+  const ui = await mount(t, f)
+  const query = '检索菜单、页面和文件'
+  async function search(term: string) {
+    ui.fill(query, term)
+    ui.field('查询', ui.get('.dx')).click()
+    await ui.idle()
+  }
+  await ui.click('用本单检索源码目录')
+  const original = ui.field(query).value
+  assert.ok(original.includes(f.info.title))
+  await ui.click('带回本单粘贴')
+  const draft = '<title>原页面未提交草稿</title>'
+  ui.fill('源码内容', draft)
+  await ui.click('用本单检索源码目录')
+  await ui.click('手动搜 CSP')
+  assert.equal(ui.field('检索范围').value, 'pages')
+  assert.equal(ui.field(query).value, '')
+  assert.equal(ui.doc.activeElement, ui.field(query))
+  await search('会诊签到核对')
+  assert.equal(ui.doc.querySelectorAll('.dx-row').length, 1)
+  assert.equal(ui.field(signIn).checked, false)
+  await ui.click('恢复本单推荐')
+  assert.equal(ui.field('检索范围').value, 'recommended')
+  assert.equal(ui.field(query).value, original)
+  assert.equal(ui.latest('directorySearch').term, original)
+  await ui.click('手动搜 CSP')
+  await search('SignIn.csp')
+  await ui.click(signIn)
+  await search('Queue.csp')
+  assert.equal(ui.field(page).checked, false)
+  await ui.click(js)
+  await search(signIn)
+  assert.equal(ui.field(signIn).checked, true)
+  await ui.click('查看已选文件')
+  await ui.click('移除 ' + js)
+  await ui.click('搜全部源码')
+  assert.equal(ui.field('检索范围').value, 'source')
+  await search('SignIn.js')
+  assert.equal(ui.field(script).checked, false)
+  await ui.click(script)
+  await ui.click('带回本单粘贴')
+  assert.equal(ui.doc.querySelector('.dx'), null)
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, signIn, script])
+  assert.equal(ui.latest('prepareCandidates').key, ui.latest('prepareGet').key)
+  assert.equal(ui.doc.activeElement, ui.field('源码内容'))
+  ui.fill('待补文件', page)
+  assert.equal(ui.field('源码内容').value, draft)
+  assert.equal(ui.count('preparePaste') + ui.count('prepareImport') + ui.count('preparePull') +
+    ui.count('preparePullTargets') + ui.count('prepareTargets') + ui.count('prepareStart'), 0)
+})
+
+test('补查本地目录沿用检索词，返回原目录后可一并带回新增页面和脚本，原索引保持不变', async t => {
+  const f = await deskFixture(t)
+  await attach(f)
+  await importRows(f.call, 'source')
+  const folder = join(f.parent, 'example/src/frontend/one')
+  const extra = 'csp/med/ExtraSignIn.csp'
+  const script = 'csp/med/ExtraSignIn.js'
+  await writeFile(join(folder, extra), '<title>临时签到页</title>\n<script src="ExtraSignIn.js"></script>')
+  await writeFile(join(folder, script), 'function confirmSignIn() {}')
+  const ui = await mount(t, f)
+  const query = '检索菜单、页面和文件'
+  const term = 'ExtraSignIn'
+  await ui.click('用本单检索源码目录')
+  await ui.click('只选入口')
+  assert.equal(ui.field(page).checked, true)
+  await ui.click('手动搜 CSP')
+  ui.fill(query, term)
+  ui.field('查询', ui.get('.dx')).click()
+  await ui.idle()
+  assert.equal(ui.doc.querySelector('.dx-row'), null)
+  await ui.click('补查本地目录')
+  assert.equal(ui.latest('directoryPick').kind, 'source')
+  assert.equal(ui.field(query).value, term)
+  assert.equal(ui.latest('directorySearch').term, term)
+  assert.equal(ui.field('检索范围').value, 'pages')
+  assert.equal(ui.doc.querySelectorAll('.dx-row').length, 1)
+  assert.equal(ui.doc.querySelector('[aria-label="保存标注"]'), null)
+  assert.equal(ui.doc.querySelector('[aria-label="回到本单核对"]'), null)
+  await ui.click(extra)
+  await ui.click(script)
+  await ui.click('返回原目录')
+  assert.equal(ui.field(query).value, term)
+  assert.equal(ui.latest('directorySearch').term, term)
+  assert.equal(ui.doc.querySelector('.dx-row'), null)
+  assert.ok(ui.get('.dx-empty'))
+  await ui.click('带回本单粘贴')
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, extra, script])
+  assert.equal(ui.count('directoryApply') + ui.count('directoryNote') + ui.count('preparePull') +
+    ui.count('preparePullTargets') + ui.count('prepareTargets') + ui.count('prepareStart'), 0)
+})
+
+test('缺医院时跨搜索保留输入，零命中可手填未收录文件，去重后只带回明确选择', async t => {
+  const f = await deskFixture(t)
+  f.info.hospital = ''
+  await attach(f)
+  await importRows(f.call, 'source')
+  const ui = await mount(t, f)
+  await ui.click('用本单检索源码目录')
+  await ui.click('手动搜 CSP')
+  ui.fill('本单归属医院', fakeSite.hospital)
+  await ui.click(page)
+  const missing = 'csp/med/UnlistedStation.csp'
+  ui.fill('检索菜单、页面和文件', missing)
+  ui.field('查询', ui.get('.dx')).click()
+  await ui.idle()
+  assert.equal(ui.doc.querySelector('.dx-row'), null)
+  assert.equal(ui.field('本单归属医院').value, fakeSite.hospital)
+  await ui.click('手填文件名')
+  ui.fill('待补文件名', page.toUpperCase())
+  await ui.click('加入已选')
+  ui.fill('待补文件名', missing)
+  await ui.click('加入已选')
+  assert.equal(ui.count('prepareCandidates'), 0)
+  await ui.click('带回本单粘贴')
+  assert.equal(ui.field('归属医院').value, fakeSite.hospital)
+  assert.equal(ui.latest('prepareCandidates').hospital, fakeSite.hospital)
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, missing])
+  assert.equal(ui.count('file') + ui.count('preparePull') + ui.count('preparePullTargets') +
+    ui.count('prepareTargets') + ui.count('prepareStart'), 0)
+})
+
+test('手动搜 CSP 在列表直接跨页勾选，只保留主动选择，手填错误和超限可原地修正', async t => {
+  const f = await deskFixture(t)
+  await attach(f)
+  const names = Array.from({length: 41}, (_, i) => 'csp/med/Station' + String(i).padStart(2, '0') + '.csp')
+  for (const name of names)
+    await writeFile(join(f.parent, 'example/src/frontend/one', name), '<title>签到</title>')
+  await importRows(f.call, 'source')
+  const ui = await mount(t, f)
+  await ui.click('用本单检索源码目录')
+  await ui.click('手动搜 CSP')
+  ui.fill('检索菜单、页面和文件', 'Station')
+  ui.field('查询', ui.get('.dx')).click()
+  await ui.idle()
+  for (let i = 0; i < names.length; i++) {
+    if (i && i % 20 === 0) {
+      ui.field('下一页', ui.get('.dx')).click()
+      await ui.idle()
+    }
+    const box = ui.field('选择 ' + names[i])
+    assert.equal(box.checked, false)
+    box.click()
+    if (!(i % 20)) assert.equal(ui.field(names[i]).checked, true)
+  }
+  assert.equal(ui.field('带回本单粘贴').disabled, true)
+  assert.match(ui.get('.dx-selection').textContent!, /最多带回 40/)
+  await ui.click('手填文件名')
+  await ui.click('移除 ' + names[0])
+  assert.equal(ui.field('带回本单粘贴').disabled, false)
+  ui.fill('待补文件名', '../unsafe.csp')
+  await ui.click('加入已选')
+  assert.match(ui.get('.dx-selection').textContent!, /有效的相对文件名/)
+  await ui.click('带回本单粘贴')
+  assert.equal(ui.count('prepareCandidates'), 0)
+  ui.fill('待补文件名', '')
+  await ui.click('带回本单粘贴')
+  assert.deepEqual(ui.latest('prepareCandidates').files, names.slice(1))
+})
+
+test('手动检索已勾选文件后切换到别院，不能手填或带回该单', async t => {
+  const f = await deskFixture(t)
+  await attach(f)
+  await importRows(f.call, 'source')
+  await importRows(f.call, 'menu', { ...fakeSite, hospital: '另一家医院' })
+  const ui = await mount(t, f)
+  await ui.click('用本单检索源码目录')
+  await ui.click('手动搜 CSP')
+  await ui.click(page)
+  ui.fill('医院与版本', '0')
+  await ui.idle()
+  assert.equal(ui.doc.querySelector('[aria-label="带回本单粘贴"]'), null)
+  assert.equal(ui.doc.querySelector('[aria-label="手填文件名"]'), null)
+  assert.equal(ui.count('prepareCandidates'), 0)
 })
 
 test('其他医院不能带回，本单重开可继续待补，已入清单不重复提示', async t => {

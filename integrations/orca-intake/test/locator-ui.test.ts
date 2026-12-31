@@ -9,8 +9,8 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import type { LocateQuery, Menu } from '../src/locator-types'
 
-const html = readFileSync('dist/editor.html', 'utf8')
-const code = readFileSync('dist/editor.js', 'utf8')
+const html = readFileSync('dist/panel.html', 'utf8')
+const code = readFileSync('dist/panel.js', 'utf8')
 
 type Fixture = Awaited<ReturnType<typeof deskFixture>>
 type Params = Record<string, unknown>

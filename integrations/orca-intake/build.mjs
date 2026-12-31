@@ -21,17 +21,29 @@ const worker=await build({...bundle, metafile:true, entryPoints:['src/worker.ts'
     ctx.onResolve({filter:/^@exodus\/bytes\/multi-byte\.js$/},()=>({path:'./runtime/encodings.mjs',external:true}))
   }}],
   outfile:dist+'/worker.mjs', banner:{js:"import {createRequire as _intakeRequire} from 'node:module';const require=_intakeRequire(import.meta.url);"}});
-await build({...bundle, entryPoints:['src/panel.ts','src/editor.ts'], platform:'browser', format:'iife', minify:true, outdir:dist});
+await build({...bundle, entryPoints:{panel:'src/editor.ts'}, platform:'browser', format:'iife', minify:true, outdir:dist});
 const styles=await Promise.all(['editor','inbox','locator','prepare','directory','source-map'].map(name=>utf8('src/'+name+'.css')));
-await writeFile(dist+'/editor.html', html('<main id="app"></main>',styles.join('\n'),'editor.js'));
-await writeFile(dist+'/panel.html', html(
-  '<button type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h8l2 3h8v11H3zM8 12h8m-8 4h5"/></svg>打开我的需求<span>↗</span></button><output role="status"></output>',
-  'body{margin:12px;color:var(--orca-foreground);font:13px var(--orca-font-sans,system-ui)} button{display:flex;width:100%;align-items:center;gap:9px;cursor:pointer;background:var(--orca-card);font:inherit;color:inherit;border:1px solid var(--orca-border);padding:10px;border-radius:7px} span{margin-left:auto} button:hover{background:var(--orca-accent)} button:focus-visible{outline:2px solid var(--orca-ring)} output{display:block;line-height:1.6;margin-top:12px;overflow-wrap:anywhere;color:var(--orca-muted-foreground)}',
-  'panel.js'));
+await writeFile(dist+'/panel.html', html('<main id="app"></main>',styles.join('\n'),'panel.js'));
 await copyFile('../../skill/source-intake/scripts/source_intake.py',dist+'/runtime/source_intake.py');
 await copyFile('src/picker.py',dist+'/runtime/picker.py');
 await copyFile('src/directory.py',dist+'/runtime/directory.py');
+// Ship the reviewed role instructions only. Orca owns IDs, chats, memory and bot.json.
+const roles = JSON.parse(await utf8('bot-profiles/profiles.json'));
+const expected = ['研发主管/spec-coordination','需求分析师/spec-analysis','质量验收工程师/spec-verification'];
+if (roles.length !== expected.length) throw Error('需要三份 Bot 配置');
+const profiles = await Promise.all(roles.map(async ({name,skill,agent,avatar},i) => {
+  if (name+'/'+skill !== expected[i] || agent !== 'codex' || !/^mascot:[A-Z]1$/.test(avatar))
+    throw Error('Bot 角色清单与交办入口不符');
+  const base = 'bot-profiles/'+skill+'/';
+  const soul = await utf8(base+'SOUL.md');
+  const instructions = await utf8(base+'skills/'+skill+'/SKILL.md');
+  if (!soul.includes('skills/'+skill+'/SKILL.md') || !instructions.startsWith('---\nname: '+skill+'\n'))
+    throw Error('Bot 角色与技能不匹配 '+name);
+  return {name,agent,avatar,skill,soul,instructions};
+}));
+await writeFile(dist+'/runtime/bot-profiles.json',JSON.stringify(profiles,null,2)+'\n');
 await writeFile(dist+'/LICENSE',await utf8('../../LICENSE'));
+await writeFile(dist+'/README.md',await utf8('docs/Git安装.md'));
 const roots=new Set();
 for(const output of [...Object.values(worker.metafile.outputs),...Object.values(codec.metafile.outputs)]) {
   if(output.bytes>1024*1024)throw Error('插件 Worker 或编码组件超出宿主单文件上限。')
@@ -50,5 +62,4 @@ for(const root of [...roots].sort()){
 }
 await writeFile(dist+'/THIRD-PARTY.txt',notices.join('\n\n').replaceAll('\r\n','\n').replace(/[ \t]+$/gm,'')+'\n');
 await copyFile('orca-plugin.json',dist+'/orca-plugin.json');
-await writeFile(dist+'/我的需求.bosdesk','请在 Orca 桌面端启用「我的需求」插件，此文件只用于打开界面。\n');
 await writeFile(dist+'/smoke.test.ts',await utf8('checks/smoke.test.ts'));

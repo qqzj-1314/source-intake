@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
 
-// Exercise exactly what the real editor loads. The only fake is Orca's bridge.
+// Exercise exactly what the sidebar panel loads. The only fake is Orca's bridge.
 // Run the build first. Never auto-fetch the document's script or any other URL.
-const html = readFileSync('dist/editor.html', 'utf8')
-const script = readFileSync('dist/editor.js', 'utf8')
+const html = readFileSync('dist/panel.html', 'utf8')
+const script = readFileSync('dist/panel.js', 'utf8')
 const items = [
   { id: 'consult', number: 'DEMO-01', title: '会诊人筛选', hospital: '示例医院', summary: '查询和导出一致。', filename: 'Consult.js' },
   { id: 'print', number: 'DEMO-02', title: '打印份数', hospital: '示例医院', summary: '<img onerror="openSample()" src=x>', filename: 'Print.js' },
@@ -33,16 +33,13 @@ async function frame(t: TestContext, saved: Selection = {}, overrides: Replies =
     calls.push({ name, input })
     return handlers[name](input)
   })
-  Object.assign(window, { orca: {
-    plugin: { request },
-    document: { get: async () => ({ text: '{"action":"openSample","id":"print"}' }) },
-  } })
+  Object.assign(window, { orca: { plugin: { request } } })
   function node(selector: string) {
     const target = doc.querySelector<HTMLElement>(selector)
     assert.ok(target, '页面应包含 ' + selector)
     return target
   }
-  assert.ok(node('script[src="./editor.js"]'))
+  assert.ok(node('script[src="./panel.js"]'))
   window.eval(script)
   await tick()
   return {
@@ -59,7 +56,7 @@ async function frame(t: TestContext, saved: Selection = {}, overrides: Replies =
   }
 }
 
-test('A01 入口文件只打开本地练习，搜索和键盘切换不触发工作区操作', async t => {
+test('A01 本地练习在面板内打开，搜索和键盘切换不触发工作区操作', async t => {
   const { doc, node, calls, click, key, type } = await frame(t)
   assert.deepEqual(calls.map(c => c.name), ['desk'])
   assert.match(node('header').textContent!, /本地练习/)
@@ -90,25 +87,38 @@ test('A01 入口文件只打开本地练习，搜索和键盘切换不触发工�
   assert.ok(calls.every(c => ['desk', 'remember'].includes(c.name)))
 })
 
-test('DEMO-01 只交办练习单，超时后核对会话不重复发送，切换练习无残留', async t => {
+test('DEMO-01 默认直接开发且只交办练习单，超时只核对原 Worker，切换练习无残留', async t => {
   const { doc, node, calls, click } = await frame(t, {}, {
-    botList: () => ({ bots: [{ id: 'lead', name: '研发主管', paused: false }] }),
     botSend: () => { throw Error('timed out') },
     botOpen: () => ({ status: 'unknown', opened: true }),
     pick: () => ({ names: ['私有文件.txt'], cancelled: false }),
   })
+  assert.match(node('.ib-bot-hint').textContent!, /一个 Codex Worker.*Spec 协作.*不发送所选文件/)
+  assert.equal(node('.ib-bot-send').textContent, '发送给开发 Worker')
   await click('.picker button')
   await click('.ib-bot-send')
   assert.match(node('footer .failure').textContent!, /核对/)
-  assert.equal(node('.ib-bot-send').textContent, '打开研发主管会话')
+  assert.equal(node('.ib-bot-send').textContent, '查看开发 Worker')
   await click('.ib-bot-send')
-  const input = { archiveId: 'DEMO-01', botId: 'lead', botName: '研发主管' }
+  const input = { archiveId: 'DEMO-01', mode: 'direct' }
   assert.deepEqual(calls.filter(c => c.name.startsWith('bot')), [
-    { name: 'botList', input: {} }, { name: 'botSend', input }, { name: 'botOpen', input },
+    { name: 'botSend', input }, { name: 'botOpen', input },
   ])
-  assert.match(node('footer .failure').textContent!, /待核实/)
+  assert.match(node('footer .failure').textContent!, /待核实.*查看开发 Worker/)
   await click('[data-key=print]')
   assert.equal(doc.querySelector('.ib-bot'), null)
+})
+
+test('DEMO-01 仍可选择研发主管，仅在点击发送后交办 Spec 协作', async t => {
+  const { calls, click } = await frame(t, {}, {
+    botList: () => ({ bots: [{ id: 'lead', name: '研发主管', paused: false }] }),
+    botSend: () => ({ status: 'accepted', opened: true }),
+  })
+  await click('.ib-bot-choose')
+  await click('[aria-label="研发主管（Spec 协作）"]')
+  assert.deepEqual(calls.filter(c => c.name.startsWith('bot')), [{ name: 'botList', input: {} }])
+  await click('.ib-bot-send')
+  assert.deepEqual(calls.at(-1), { name: 'botSend', input: { archiveId: 'DEMO-01', botId: 'lead', botName: '研发主管' } })
 })
 
 test('A01 隐藏列表后仍记住搜索、选中行、滚动位置，重新打开恢复状态', async t => {

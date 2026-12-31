@@ -1,14 +1,14 @@
 import {test,type TestContext} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,existsSync} from 'node:fs'
-import {rename,writeFile,readFile} from 'node:fs/promises'
+import {cp,rename,writeFile,readFile,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {JSDOM} from 'jsdom'
 import {deskFixture} from './desk-fixture'
 
 async function inbox(t:TestContext,f:Awaited<ReturnType<typeof deskFixture>>) {
-  const dom=new JSDOM(readFileSync('dist/editor.html','utf8'),{runScripts:'outside-only',pretendToBeVisual:true})
+  const dom=new JSDOM(readFileSync('dist/panel.html','utf8'),{runScripts:'outside-only',pretendToBeVisual:true})
   const {window}=dom
   const doc=window.document
   const calls:string[]=[]
@@ -19,7 +19,7 @@ async function inbox(t:TestContext,f:Awaited<ReturnType<typeof deskFixture>>) {
     try{return structuredClone(await f.call(name,structuredClone(p)))}
     catch(e){throw new window.Error((e as Error).message)}
   }}}})
-  window.eval(readFileSync('dist/editor.js','utf8'))
+  window.eval(readFileSync('dist/panel.js','utf8'))
   const button=(label:string)=>doc.querySelector<HTMLButtonElement>('button[aria-label="'+label+'"]')
   const name=()=>doc.querySelector<HTMLInputElement>('input[aria-label="项目名称"]')!
   const until=async(predicate:()=>unknown)=>{
@@ -64,7 +64,7 @@ test('建档后在打包页面保存补充说明，文件可直接读取，重�
   assert.ok(!calls.includes('reviewSave')&&!calls.includes('detail')&&!calls.includes('search'))
 })
 
-test('打包页面在上次说明上继续编辑，保存与 Ctrl+S 分次留档，重启后仍可接续',async t=>{
+test('打包页面保存与 Ctrl+S 反复续写同一草稿，重启后仍为 0 次交办',async t=>{
   const f=await deskFixture(t)
   const saved=await f.call('file',f.handle)
   const first=join(saved.root,'requirements','第一次修改')
@@ -80,7 +80,7 @@ test('打包页面在上次说明上继续编辑，保存与 Ctrl+S 分次留档
   const original='沿用现有查询条件。'
   type(original)
   await click('保存说明')
-  await until(()=>target()?.includes('第二次修改'))
+  await until(()=>doc.querySelector('.ib-notes .status')?.textContent?.includes('已保存'))
   assert.equal(editor().value,original)
   const before=await readFile(join(first,'README.md'))
   const oldNotes=await readFile(join(first,'修改说明.md'),'utf8')
@@ -89,19 +89,80 @@ test('打包页面在上次说明上继续编辑，保存与 Ctrl+S 分次留档
   const next=original+'\n增加明细查询。'
   type(next)
   editor().dispatchEvent(new window.KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}))
-  await until(()=>target()?.includes('第三次修改'))
+  await until(()=>doc.querySelector('.ib-notes .status')?.textContent?.includes('已保存'))
   assert.ok(button('保存说明')!.disabled)
+  assert.match(target()!,/第一次修改.*保存不计次/)
   assert.equal(await readFile(join(saved.root,'补充说明.md'),'utf8'),next)
-  assert.ok((await readFile(join(second,'修改说明.md'),'utf8')).includes(next))
-  assert.ok(existsSync(join(second,'README.md')))
+  assert.equal(existsSync(second),false)
   assert.deepEqual(await readFile(join(first,'README.md')),before)
-  assert.equal(await readFile(join(first,'修改说明.md'),'utf8'),oldNotes)
+  assert.equal(await readFile(join(first,'修改说明.md'),'utf8'),next)
   await f.restart()
   const reopened=await inbox(t,f)
-  await reopened.until(()=>reopened.button('打开第二次修改'))
-  assert.ok(reopened.button('打开第一次修改'))
+  await reopened.until(()=>reopened.button('打开第一次修改'))
+  assert.equal(reopened.button('打开第二次修改'),null)
+  assert.match(reopened.doc.querySelector('.ib-note-head')!.textContent!,/已交办 0 次/)
   assert.equal(reopened.doc.querySelector<HTMLTextAreaElement>('.ib-notes textarea')!.value,next)
-  assert.equal(existsSync(join(saved.root,'requirements','第三次修改')),false)
+  assert.equal(existsSync(second),false)
+})
+
+test('切换真实打包页面的需求和说明目录只读，重获焦点保留草稿并对比外部文件',async t=>{
+  const f=await deskFixture(t)
+  f.info.number='3102'
+  f.info.title='其他医院需求'
+  const other=await f.call('file',await f.select())
+  const saved=await f.call('file',f.handle)
+  const base=join(saved.root,'requirements'), first=join(base,'第一次修改'), second=join(base,'第二次修改')
+  await cp(first,second,{recursive:true})
+  const file=join(first,'修改说明.md'), manifest=join(second,'requirement.json')
+  const meta=JSON.parse(await readFile(manifest,'utf8'))
+  meta.orca.number=2
+  await writeFile(manifest,JSON.stringify(meta))
+  await writeFile(file,'第一次的外部补充')
+  await writeFile(join(second,'修改说明.md'),'第二份')
+  const {doc,window,button,click,until,calls}=await inbox(t,f)
+  const editor=()=>doc.querySelector<HTMLTextAreaElement>('.ib-notes textarea')!
+  const picker=()=>doc.querySelector<HTMLSelectElement>('.ib-note-head select')!
+  const select=(n:string)=>{
+    picker().value=n
+    picker().dispatchEvent(new window.Event('change'))
+  }
+  const type=(s:string)=>{
+    editor().value=s
+    editor().dispatchEvent(new window.Event('input',{bubbles:true}))
+  }
+  const open=(id:string)=>doc.querySelector<HTMLButtonElement>('.case-row[data-key="'+id+'"]')!.click()
+  await until(()=>editor()?.value==='第二份')
+  assert.equal(picker().value,'2')
+  type('第二份未保存')
+  select('1')
+  await until(()=>editor()?.value==='第一次的外部补充')
+  await writeFile(file,'外部再次补全')
+  window.dispatchEvent(new window.Event('focus'))
+  await until(()=>editor()?.value==='外部再次补全')
+  type('第一份未保存')
+  open(other.archiveId)
+  await until(()=>doc.querySelector('.ib-location code')?.textContent===other.root && editor()?.readOnly===false)
+  open(saved.archiveId)
+  await until(()=>editor()?.value==='第一份未保存')
+  assert.equal(picker().value,'1')
+  assert.equal(await readFile(file,'utf8'),'外部再次补全')
+  await writeFile(file,'外部第三版')
+  window.dispatchEvent(new window.Event('focus'))
+  await until(()=>doc.querySelector('.ib-notes pre')?.textContent==='外部第三版')
+  assert.equal(editor().value,'第一份未保存')
+  assert.ok(button('保存说明')!.disabled)
+  assert.equal(calls.filter(n=>n==='saveProjectNotes').length,0)
+  await click('继续编辑草稿')
+  type('第一份合并完成')
+  await click('保存说明')
+  await until(()=>doc.querySelector('.ib-notes .status')?.textContent?.includes('第一次修改'))
+  assert.equal(await readFile(file,'utf8'),'第一份合并完成')
+  select('2')
+  await until(()=>editor()?.value==='第二份未保存')
+  assert.equal(await readFile(join(second,'修改说明.md'),'utf8'),'第二份')
+  assert.equal((await readdir(base)).length,2)
+  assert.equal(calls.filter(n=>n==='saveProjectNotes').length,1)
+  assert.ok(!calls.some(n=>n.startsWith('bot')))
 })
 
 test('列表垃圾桶独立可用，取消无写入，删除后自动选中待处理，改名重建不联网',async t=>{
