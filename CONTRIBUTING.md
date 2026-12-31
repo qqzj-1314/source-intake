@@ -19,7 +19,22 @@ orca plugin test .\orca --json
 
 发布时将默认分支的 `orca/` 子树同步到 `orca-plugin` 分支，保持根目录存在 `orca-plugin.json`。用 `git rev-parse origin/main:orca` 和 `git rev-parse 'origin/orca-plugin^{tree}'` 核对两个目录的 Git 树相同。使用正常快进推送，保留旧版历史。
 
-## 通用客户端本地验证
+## WorkBuddy 和 Qoder 工作台
+
+通用版使用 [独立宿主和构建入口](integrations/universal)，共享 Orca 版的界面与业务源码。适配只在构建通用包时应用。宿主接口或 Bot 入口有变化时，先核对构建中的替换检查。发布文档和技能分别编辑 `integrations/universal/README.md` 和 `integrations/universal/SKILL.md`。
+
+```powershell
+npm --prefix plugin ci --ignore-scripts
+npm --prefix integrations/orca-intake ci --ignore-scripts
+node integrations/universal/build.mjs
+node integrations/universal/build.mjs --verify
+node universal/check.mjs
+node --test --test-concurrency=2 integrations/universal/test/*.test.mjs
+```
+
+测试使用临时用户目录和合成项目。Windows 回归包含凭据保护、安装和卸载、浏览器会话、分轮记录、地图、两端 MCP 接续与撤回。提交 `universal/` 后用 `git subtree split --prefix=universal HEAD` 生成发布提交，以普通快进推送到 `universal` 分支。核对 `git rev-parse origin/main:universal` 和 `git rev-parse 'origin/universal^{tree}'` 一致。再克隆此分支，用 `node check.mjs` 验证无开发依赖的运行包。仅更新通用版时无需发布 Orca。
+
+## 其他通用客户端本地验证
 
 需要 Node.js 22.19+、Python 3.10+。开发构建需要 npm，Tk GUI 测试还需可用的 Tk/显示环境。
 

@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --orca-background: #171b22;
+    --orca-foreground: #e5eaf1;
+    --orca-muted-foreground: #abb6c7;
+    --orca-border: #394452;
+    --orca-accent: #293442;
+    --orca-primary: #295fbf;
+    --orca-primary-foreground: #fff;
+    --orca-ring: #95bcff;
+    --brand: #8eb9ff;
+    --positive: #7edcb5;
+    --risk: #ffb676;
+  }
+}
+.web-copy { margin-top: 10px; }
+.web-copy .ib-line { flex-wrap: wrap; gap: 8px; }
+.web-copy .status { padding: 6px 0 0; }
+.web-copy textarea { margin-top: 6px; width: 100%; }

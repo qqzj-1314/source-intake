@@ -7,5 +7,8 @@
 *.ps1 text eol=lf
 bin/*.mjs linguist-generated=true
 orca/** text eol=lf linguist-generated=true
+universal/** text eol=lf linguist-generated=true
+universal/*.cmd text eol=crlf
+integrations/universal/setup/*.cmd text eol=crlf
 integrations/orca-intake/src/*.css text eol=lf
 integrations/orca-intake/checks/*.ts text eol=lf
