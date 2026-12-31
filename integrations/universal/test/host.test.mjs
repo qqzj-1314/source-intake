@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
@@ -14,7 +14,9 @@ const database = 'universal-host.sqlite3'
 const windows = process.platform === 'win32'
 
 function fixture(t) {
-  const root = mkdtempSync(path.join(tmpdir(),'intake-host-'))
+  // The Windows runner can expose TEMP using an 8.3 alias. Pass the actual
+  // directory to the host so that only the links created below are rejected.
+  const root = mkdtempSync(path.join(realpathSync.native(tmpdir()),'intake-host-'))
   t.after(() => rmSync(root,{recursive:true,force:true,maxRetries:3}))
   const home = path.join(root,'私有目录')
   mkdirSync(home,{mode:0o700})

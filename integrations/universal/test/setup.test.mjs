@@ -18,7 +18,7 @@ const doc = path => JSON.parse(read(path).replace(/^\uFEFF/, ''))
 const backups = dir => readdirSync(dir).filter(f => f.endsWith('.bak'))
 const reg = file => doc(file).mcpServers.source_intake
 function fixture(t) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'source-intake-setup-')))
+  const base = mkdtempSync(join(realpathSync.native(tmpdir()), 'source-intake-setup-'))
   t.after(() => rmSync(base, {recursive:true, force:true, maxRetries:3}))
   const root = join(base,'通用 包 & #')
   const home = join(base,'测试 账号')
