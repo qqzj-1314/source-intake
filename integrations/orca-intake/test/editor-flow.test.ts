@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom'
 import {deskFixture,readyDraft} from './desk-fixture'
 import {jsonReply} from '../src/worker'
 
-test('A11/A14 打包页直连真实 Worker 服务，最近档案打开已存结论、修订与历史版本',async t=>{
+test('A11/A14 打包页直连真实 Worker 服务，最近档案直接定位、保留原核对记录',async t=>{
   const f=await deskFixture(t)
   const first=await f.get()
   await f.store(first,readyDraft(first))
@@ -33,20 +33,13 @@ test('A11/A14 打包页直连真实 Worker 服务，最近档案打开已存结�
   }
   const click=async(label:string)=>(await wait('button[aria-label="'+label+'"]')).click()
   ;(await wait('.case-row')).click()
-  await wait('.rv-top','需开发')
-  await click('核对需求')
-  const input=await wait('textarea[aria-label="本次范围"]') as HTMLTextAreaElement
-  input.value+='，同时将筛选应用到导出'
-  input.dispatchEvent(new window.Event('input',{bubbles:true}))
-  assert.equal(doc.querySelector('.rv-next'),null)
-  await click('预览结论')
-  await wait('.rv-form','核对预览')
+  await wait('.pr-top','源码定位')
+  assert.equal(doc.querySelector('.rv'),null)
+  assert.equal(doc.querySelector('.lc'),null)
+  await click('源码定位')
+  await wait('.lc-top','取码清单')
   assert.equal((await f.get(h)).revision,1)
-  await click('保存核对')
-  await wait('.rv-form','已保存规格 v2')
-  assert.equal((await f.get(h)).assessment.conclusion,'pending')
-  await click('查看核对单 v1')
-  const report=await wait('[aria-label="核对单 v1"]') as HTMLTextAreaElement
-  assert.ok(report.readOnly&&report.value.includes('历史或已失效'))
+  assert.equal((await f.get(h)).assessment.conclusion,'development')
+  assert.equal(doc.querySelector('[aria-label="本次范围"]'),null)
   assert.deepEqual(errors,[])
 })

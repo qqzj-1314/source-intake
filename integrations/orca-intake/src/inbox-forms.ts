@@ -104,7 +104,7 @@ export function manualPane(target: HTMLElement, ctx: Context, preview: (result: 
 export async function diagnosticsPane(target: HTMLElement, ctx: Context) {
   const { article, footer } = pane(target, '运行自检', ctx.back)
   const results = el('div', 'results')
-  article.append(hint('我的需求 0.4.3 · 本机自检不连接医院，也不调用模型。'), results)
+  article.append(hint('我的需求 · 本机自检不连接医院，也不调用模型。'), results)
   const again = button('重新检查', run, 'secondary', 'pulse')
   footer.append(again)
   async function run() {

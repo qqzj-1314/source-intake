@@ -1,7 +1,7 @@
 import {digest} from './profile'
 import {integer} from './case-context'
 import {textDiff} from './engine'
-import {decodeSource,sourceName} from './locator-source'
+import {decodeSource,sourceName,sourcePreview} from './locator-source'
 import {locate,safeFile} from './locator-engine'
 import type {Plan} from './locator-types'
 import type {Job,PrepStore,CaseData} from './prepare-store'
@@ -17,12 +17,8 @@ export function describeSource(source:RawSource):StageFile{
   sourceName(source.file)
   if(!(source.data instanceof Uint8Array)||!source.data.length||source.data.length>16*1024*1024||
     !source.origin?.trim()||source.sha256!==digest(source.data))throw invalidResult()
-  const parsed=decodeSource(source.file,source.data)
-  const bom=source.data[0]===239&&source.data[1]===187&&source.data[2]===191
-  const lead=source.data[0]*256+source.data[1]
-  const encoding=parsed.unknownEncoding?'未知':lead===0xfffe?'UTF-16 LE':lead===0xfeff?'UTF-16 BE':
-    bom?'UTF-8 BOM':Buffer.from(parsed.text).equals(source.data)?'UTF-8':
-    parsed.truncated?'待完整核对':'GB18030'
+  const parsed=sourcePreview(source.file,source.data)
+  const encoding=parsed.encoding
   const unknown=!!parsed.unknownEncoding
   return {file:source.file,sha256:source.sha256,origin:source.origin,bytes:parsed.bytes,encoding,
     state:unknown?'unknown':'ready',...(unknown?{issue:'无法确认编码，仅供核对原字节。'}:parsed.truncated?{issue:'预览已截断。'}:{})}
@@ -35,7 +31,7 @@ export function acceptSources(requested:string[],raw:RawSource[]){
     if(!x||!safeFile(x.file)||!requested.includes(x.file)||seen.has(x.file)||!x.data||
        (total+=x.data.byteLength)>16*1024*1024)throw invalidResult()
     seen.add(x.file)
-    return describeSource(x)
+    return {...describeSource(x),hospital:true as const}
   })
   return {files,missing:requested.filter(x=>!seen.has(x))}
 }
@@ -139,7 +135,10 @@ export async function readSelection(store:PrepStore,data:CaseData,p:Params,impor
       result.diff.push(row)
     }
     if(digest(current)===meta.sha256)result.issue='工作副本与原件字节相同。'
-    else if(source.text===parsed.text)result.issue='文字一致，但编码或字节序标记不同。'
+    else if(source.text===parsed.text){
+      const copy=job.receipt.items.find(x=>x.file===meta.file)?.working
+      result.issue=copy?.sha256===parsed.sha256?'原件 '+meta.encoding+'，工作副本 UTF-8。正文和换行一致。':'文字一致，但编码或字节序标记不同。'
+    }
     else if(source.text.replace(/\r\n?/g,'\n')===parsed.text.replace(/\r\n?/g,'\n'))result.issue='文字一致，换行格式发生变化。'
     else if(!result.issue&&result.diff.length&&source.text.replace(/\s/g,'')!==parsed.text.replace(/\s/g,''))
       result.changeHash=digest(current)

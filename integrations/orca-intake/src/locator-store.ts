@@ -52,7 +52,7 @@ function label(v: unknown, limit: number, empty = false, multiline = false): str
   return v;
 }
 function targetSite(site: Site): Site {
-  return { hospital: label(site?.hospital, 180), campus: label(site?.campus, 180, true), version: label(site?.version, 160) };
+  return { hospital: label(site?.hospital, 180), campus: label(site?.campus, 180, true), version: label(site?.version, 160, true) };
 }
 function verifySite(a: Site, b: Site) {
   if (a?.hospital !== b.hospital || a?.campus !== b.campus || a?.version !== b.version) {
@@ -156,7 +156,7 @@ function validatePlan(input: Plan, site: Site) {
   if (Buffer.byteLength(body) > 190_000) throw Error('计划超过 190000 字节，请缩小范围。');
   const plan = JSON.parse(body) as Plan;
   if (!plan.query || !plan.result || !plan.entry || plan.result.entry !== plan.entry ||
-      !plan.development?.length || !plan.files?.length || !Array.isArray(plan.result.files)) throw invalid();
+      (plan.sourceOnly === true ? plan.development?.length !== 0 : !plan.development?.length) || !plan.files?.length || !Array.isArray(plan.result.files)) throw invalid();
   label(plan.reason, 4096, false, true);
   array(plan.development, 40).forEach(id => label(id, 64));
   const files = strictNames(plan.files);
@@ -201,10 +201,12 @@ async function use<T>(home: string, write: boolean, action: (db: DatabaseSync) =
   } finally { db.close(); }
 }
 
-export function locatorStore(home: string, scope: string, location: Site) {
+export function locatorStore(home: string, scope: string, location: Site, caseKey?: string) {
   if (!scope?.trim()) throw Error('账号范围未确定。');
   const site = targetSite(location);
-  const target = hash(JSON.stringify(['locator/v1', scope, site]));
+  // With no product version the samples belong to this case alone.
+  if (!site.version && !isHash(caseKey)) throw invalid();
+  const target = hash(JSON.stringify(site.version ? ['locator/v1', scope, site] : ['locator/case', scope, site, caseKey]));
   return {
     catalog(): Promise<Catalog> {
       return use(home, false, db => current(db, target));

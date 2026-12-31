@@ -1,20 +1,13 @@
 import { carryUnchanged, materials, nameKey } from './archive-input'
-import { field, digest } from './profile'
+import { digest } from './profile'
+import { singleLine } from './input-fields.ts'
+export {integer,singleLine} from './input-fields.ts'
 import type { Intake, Params } from './intake'
 import type { ArchiveRecord,CaseInfo } from './case-types'
 import type { CaseHandle } from './review-types'
 import {projectName} from './project-name'
 
 const expired=()=>Error('档案版本已变化，请重新打开该单并核对材料。')
-export function singleLine(value:unknown,label:string,limit=120,required=false){
-  const v=field(value,label,limit,required).normalize('NFC')
-  if(/[\r\n\t]/.test(v))throw Error(label+'不能换行。')
-  return v
-}
-export function integer(value:unknown,label:string,min=0){
-  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<min)throw Error(label+'无效。')
-  return value
-}
 
 export function caseIdentity(info:CaseInfo,record?:ArchiveRecord){
   const practiceId=digest(JSON.stringify(['review/1',info.source,nameKey(info.number),nameKey(info.hospital)]))

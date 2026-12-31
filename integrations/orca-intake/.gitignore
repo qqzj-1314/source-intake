@@ -1,5 +1,6 @@
 /dist/
 /.test-build/
+/.test-build-*/
 /.orca/
 /node_modules/
 /out/

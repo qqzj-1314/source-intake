@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = "/source-exchange/v2"
+PUSH_RETENTION = "until_ack"
 MAX_BODY = 24 * 1024 * 1024
 MAX_META_LINE = 512 * 1024
 HEX16_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -106,6 +107,18 @@ CREATE TABLE IF NOT EXISTS tasks (
     PRIMARY KEY (route_id, task_id)
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_claim ON tasks(route_id, device_id, status, created_at);
+CREATE TABLE IF NOT EXISTS push_receivers (
+    device_id TEXT PRIMARY KEY REFERENCES devices(device_id) ON DELETE CASCADE,
+    requester_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_inbox (
+    route_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    file_count INTEGER NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    PRIMARY KEY (route_id, task_id),
+    FOREIGN KEY(route_id,task_id) REFERENCES tasks(route_id,task_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
@@ -290,6 +303,13 @@ class Store:
                 legacy_set = [c for c in ("pending_agent_token", "pending_requester_token") if c in acols]
                 if legacy_set:
                     conn.execute("UPDATE applications SET " + ", ".join(f"{c}=NULL" for c in legacy_set))
+                # A device push is an inbox message, not a queued read. Retain
+                # existing uncollected 2.2 messages as well as new ones until ACK.
+                # Do not revive purged rows or extend ordinary pull results.
+                conn.execute(
+                    "UPDATE tasks SET result_expires_at=NULL WHERE status='succeeded' "
+                    "AND result_cipher IS NOT NULL AND result_expires_at IS NOT NULL "
+                    "AND (route_id,task_id) IN (SELECT route_id,task_id FROM push_inbox)")
                 conn.executescript(SCHEMA_INDEXES)
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             finally:
@@ -548,7 +568,10 @@ class Store:
                              "WHERE route_id=? AND task_id=?", (row["route_id"], row["task_id"]))
                 self._audit(conn, "task.expired", "system", route_id=row["route_id"], task_id=row["task_id"],
                             detail={"reason": "租约多次超时未完成"}, now=now)
-        stale_results = conn.execute("SELECT route_id, task_id FROM tasks WHERE status IN ('succeeded','failed') AND result_expires_at<=?", (now,)).fetchall()
+        stale_results = conn.execute(
+            "SELECT route_id, task_id FROM tasks t WHERE status IN ('succeeded','failed') "
+            "AND result_expires_at<=? AND NOT EXISTS (SELECT 1 FROM push_inbox i "
+            "WHERE i.route_id=t.route_id AND i.task_id=t.task_id)", (now,)).fetchall()
         for row in stale_results:
             conn.execute("UPDATE tasks SET status='expired', request_cipher=NULL, result_cipher=NULL WHERE route_id=? AND task_id=? AND status IN ('succeeded','failed')",
                          (row["route_id"], row["task_id"]))
@@ -677,6 +700,84 @@ class Store:
                         detail={"outcome": outcome, "fileCount": file_count, "totalBytes": reported_bytes}, now=now)
             return {"ok": True, "duplicate": False, "status": status, "taskId": task_id}
 
+    def publish_push(self, token, body, cipher):
+        """Store a device-initiated snapshot for the exact recipient of the grant.
+
+        A push is a *finished* result, never an executable or claimable task.
+        Reuse atomic ACK, per-requester isolation and revocation, without a result deadline.
+        """
+        if not isinstance(body, dict) or set(body) != {
+                "deviceId", "pushId", "resultSha256", "fileCount", "totalBytes"}:
+            raise ApiError(400, "PUSH_INVALID", "推送信息不完整")
+        pid, device = body["pushId"], body["deviceId"]
+        sha, count, size = body["resultSha256"], body["fileCount"], body["totalBytes"]
+        if not all(isinstance(v, str) and HEX32_RE.fullmatch(v) for v in (pid, device)):
+            raise ApiError(400, "PUSH_INVALID", "推送编号无效")
+        if (type(count) is not int or not 1 <= count <= 2000 or type(size) is not int or
+                not count <= size <= 16 * 1024 * 1024 or not isinstance(cipher, bytes) or
+                not max(28, size) < len(cipher) <= self.max_res_cipher):
+            raise ApiError(413, "SIZE_EXCEEDED", "单批代码请控制在 16 MiB 以内")
+        if (not isinstance(sha, str) or not HEX64_RE.fullmatch(sha) or
+                not hmac.compare_digest(hashlib.sha256(cipher).hexdigest(), sha)):
+            raise ApiError(400, "DIGEST_MISMATCH", "推送内容校验失败")
+        with self._tx() as conn:
+            dev, now = self._auth_agent_tx(conn, token, device)
+            route = dev["route_id"]
+            target = conn.execute(
+                "SELECT t.token_hash FROM push_receivers p JOIN route_tokens t ON t.token_hash=p.requester_hash "
+                "WHERE p.device_id=? AND t.route_id=? AND t.role='requester' AND t.revoked_at IS NULL",
+                (device, route)).fetchone()
+            if not target:
+                raise ApiError(409, "NO_RECEIVER", "未关联接收端，请使用新版重新配对")
+            owner = target["token_hash"]
+            self._sweep_tx(conn, now)
+            old = conn.execute(
+                "SELECT t.status,t.device_id,t.requester_hash,t.result_sha256,t.result_expires_at,"
+                "i.file_count,i.total_bytes FROM tasks t LEFT JOIN push_inbox i USING(route_id,task_id) "
+                "WHERE t.route_id=? AND t.task_id=?", (route, pid)).fetchone()
+            if old:
+                if (old["device_id"] != device or old["requester_hash"] != owner or old["result_sha256"] != sha
+                        or old["file_count"] != count or old["total_bytes"] != size):
+                    raise ApiError(409, "PUSH_CONFLICT", "相同编号已有另一批代码")
+                if old["status"] not in ("succeeded", "confirmed"):
+                    raise ApiError(410, "PUSH_EXPIRED", "本次推送已过期")
+                return {"ok": True, "duplicate": True, "pushId": pid, "status": old["status"],
+                        "expiresAt": None, "retention": PUSH_RETENTION}
+            pending = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(t.result_cipher)),0) FROM push_inbox i "
+                "JOIN tasks t USING(route_id,task_id) WHERE t.route_id=? AND t.status='succeeded'",
+                (route,)).fetchone()
+            if pending[0] >= self.max_queue or pending[1] + len(cipher) > 256 * 1024 * 1024:
+                raise ApiError(429, "INBOX_FULL", "云端暂存已满，请先收取已有代码")
+            # expires_at is NOT NULL for all tasks. There's no claim window for
+            # an already finished push. Its independent result expiry stays NULL.
+            conn.execute(
+                "INSERT INTO tasks(route_id,task_id,device_id,status,created_at,expires_at,request_sha256,"
+                "outcome,result_cipher,result_sha256,finished_at,result_expires_at,requester_hash) "
+                "VALUES(?,?,?,'succeeded',?,?,?,'ok',?,?,?,?,?)",
+                (route, pid, device, now, now, 'device-push', cipher, sha, now, None, owner))
+            conn.execute("INSERT INTO push_inbox(route_id,task_id,file_count,total_bytes) VALUES(?,?,?,?)",
+                         (route, pid, count, size))
+            self._audit(conn, "push.received", "device:" + device, route_id=route, device_id=device,
+                        task_id=pid, detail={"fileCount": count, "totalBytes": size}, now=now)
+            return {"ok": True, "duplicate": False, "pushId": pid, "status": "succeeded",
+                    "expiresAt": None, "retention": PUSH_RETENTION}
+
+    def inbox(self, token):
+        with self._tx(write=False) as conn:
+            route, now = self._auth_requester_tx(conn, token)
+            entries = conn.execute(
+                "SELECT t.task_id AS pushId,t.device_id AS deviceId,t.created_at AS createdAt,"
+                "NULL AS expiresAt,t.result_sha256 AS resultSha256,"
+                "i.file_count AS fileCount,i.total_bytes AS totalBytes FROM tasks t "
+                "JOIN push_inbox i USING(route_id,task_id) JOIN devices d ON d.device_id=t.device_id "
+                "WHERE t.route_id=? AND t.requester_hash=? AND t.status='succeeded' "
+                "AND d.disabled=0 AND d.revoked_at IS NULL "
+                "AND t.result_cipher IS NOT NULL ORDER BY t.created_at, t.task_id",
+                (route["route_id"], route["token_hash"])).fetchall()
+            return {"route": self._route_public(route), "items": [dict(row, retention=PUSH_RETENTION) for row in entries],
+                    "serverTime": now}
+
     def get_route(self, route_id):
         conn = self._connect()
         try:
@@ -764,7 +865,8 @@ class Store:
             return {
                 "taskId": task["task_id"], "routeId": task["route_id"], "deviceId": task["device_id"],
                 "status": task["status"], "outcome": task["outcome"] if include_result or task["status"] in ("confirmed", "expired") else None,
-                "createdAt": task["created_at"], "expiresAt": task["expires_at"], "finishedAt": task["finished_at"],
+                "createdAt": task["created_at"], "finishedAt": task["finished_at"],
+                "expiresAt": None if task["request_sha256"] == "device-push" else task["expires_at"],
                 "resultExpiresAt": task["result_expires_at"], "attempts": task["attempts"],
                 "hasResult": include_result,
                 "resultSha256": task["result_sha256"] if include_result else None,
@@ -1381,6 +1483,11 @@ class Store:
             conn.execute(
                 "INSERT OR IGNORE INTO route_tokens(token_hash,route_id,role,label,created_at,revoked_at) VALUES(?,?, 'requester', ?, ?, NULL)",
                 (row["pending_requester_token_hash"], row["route_id"], req_label[:100], now))
+            # The grant pins the receiving identity. Never infer it from another
+            # requester on the route or accept a recipient chosen by the sender.
+            conn.execute("INSERT INTO push_receivers(device_id,requester_hash) VALUES(?,?) "
+                         "ON CONFLICT(device_id) DO UPDATE SET requester_hash=excluded.requester_hash",
+                         (row["approved_device_id"], row["pending_requester_token_hash"]))
             conn.execute(
                 "UPDATE applications SET status='approved', stage='approved', grant_envelope=?, pending_agent_token_hash='', "
                 "pending_requester_token_hash='', pending_requester_label='', replaces_device_id='' WHERE app_id=?",
@@ -1596,7 +1703,8 @@ class Handler(BaseHTTPRequestHandler):
             path = self.path
             store = self.server.store
             if method == "GET" and path == ROOT + "/ping":
-                return self.reply(200, {"ok": True, "service": "si-exchange-v2", "version": 2, "release": "2.1.0"})
+                return self.reply(200, {"ok": True, "service": "si-exchange-v2", "version": 2, "release": "2.3.0",
+                                        "pushTtl": None, "pushRetention": PUSH_RETENTION})
             if method == "POST" and path == ROOT + "/applications":
                 peer = self.client_address[0] if isinstance(self.client_address, tuple) else ""
                 real_ip = self.headers.get("X-Real-IP", "") if peer in ("127.0.0.1", "::1") else ""
@@ -1653,6 +1761,11 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and path == ROOT + "/agent/result":
                 meta, cipher = self.read_envelope()
                 return self.reply(200, store.submit_result(self.bearer(), meta, cipher))
+            if method == "POST" and path == ROOT + "/agent/push":
+                meta, cipher = self.read_envelope()
+                return self.reply(200, store.publish_push(self.bearer(), meta, cipher))
+            if method == "GET" and path == ROOT + "/inbox":
+                return self.reply(200, store.inbox(self.bearer()))
             if method == "GET" and path == ROOT + "/route":
                 return self.reply(200, store.route_info(self.bearer()))
             m = re.fullmatch(re.escape(ROOT) + r"/tasks/([0-9a-f]{32})(/(ack|cancel|result))?", path)

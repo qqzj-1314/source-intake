@@ -1,0 +1,256 @@
+{
+  "source": "synthetic",
+  "transport": "injected",
+  "note": "使用本地真实导入引擎、隔离客户端替身和文件存在性检查。耗时不代表院端速度。",
+  "cases": [
+    {
+      "id": "N1",
+      "description": "单 JS",
+      "files": [
+        "csp/med/Queue.js"
+      ],
+      "entry": "csp/med/Queue.js",
+      "expect": "opened",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "opened",
+      "ready": true,
+      "starts": 1,
+      "requests": [
+        [
+          "csp/med/Queue.js"
+        ]
+      ],
+      "opened": [
+        "frontend/csp/med/Queue.js"
+      ],
+      "elapsedMs": 6778
+    },
+    {
+      "id": "N2",
+      "description": "页面和脚本",
+      "files": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js"
+      ],
+      "entry": "csp/med/Queue.csp",
+      "expect": "opened",
+      "forbidden": [
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "opened",
+      "ready": true,
+      "starts": 1,
+      "requests": [
+        [
+          "csp/med/Queue.csp",
+          "csp/med/Queue.js"
+        ]
+      ],
+      "opened": [
+        "frontend/csp/med/Queue.csp"
+      ],
+      "elapsedMs": 7925
+    },
+    {
+      "id": "N3",
+      "description": "页面、脚本、后台及共享导出",
+      "files": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp"
+      ],
+      "entry": "csp/med/Queue.csp",
+      "expect": "opened",
+      "forbidden": [
+        "csp/med/Other.js"
+      ],
+      "actual": "opened",
+      "ready": true,
+      "starts": 1,
+      "requests": [
+        [
+          "csp/med/Queue.csp",
+          "csp/med/Queue.js",
+          "web.Queue.cls",
+          "csp/med/QueueXls.csp"
+        ]
+      ],
+      "opened": [
+        "frontend/csp/med/Queue.csp"
+      ],
+      "elapsedMs": 7154
+    },
+    {
+      "id": "N4",
+      "description": "同院已有档案续办",
+      "files": [
+        "csp/med/Queue.js"
+      ],
+      "entry": "csp/med/Queue.js",
+      "expect": "opened",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "opened",
+      "ready": true,
+      "starts": 1,
+      "requests": [
+        [
+          "csp/med/Queue.js"
+        ]
+      ],
+      "opened": [
+        "frontend/csp/med/Queue.js"
+      ],
+      "elapsedMs": 19457
+    },
+    {
+      "id": "E1",
+      "description": "同名不同参数",
+      "files": [],
+      "entry": "",
+      "expect": "choose",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "choose",
+      "ready": false,
+      "starts": 0,
+      "requests": [],
+      "opened": [],
+      "elapsedMs": 310
+    },
+    {
+      "id": "E2",
+      "description": "无索引首轮",
+      "files": [],
+      "entry": "csp/med/Queue.js",
+      "expect": "confirm",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "confirm",
+      "ready": false,
+      "starts": 0,
+      "requests": [],
+      "opened": [],
+      "elapsedMs": 415
+    },
+    {
+      "id": "E3",
+      "description": "已选设备后离线",
+      "files": [],
+      "entry": "csp/med/Queue.js",
+      "expect": "offline",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "offline",
+      "ready": false,
+      "starts": 1,
+      "requests": [],
+      "opened": [],
+      "elapsedMs": 1659
+    },
+    {
+      "id": "E4",
+      "description": "返回缺件，只补一个脚本",
+      "files": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js"
+      ],
+      "entry": "csp/med/Queue.csp",
+      "expect": "missing",
+      "forbidden": [
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "missing",
+      "ready": false,
+      "starts": 1,
+      "requests": [
+        [
+          "csp/med/Queue.csp",
+          "csp/med/Queue.js"
+        ],
+        [
+          "csp/med/Queue.js"
+        ]
+      ],
+      "opened": [
+        "frontend/csp/med/Queue.csp",
+        "frontend/csp/med/Queue.csp"
+      ],
+      "elapsedMs": 12332
+    },
+    {
+      "id": "E5",
+      "description": "本地目标已有修改",
+      "files": [
+        "csp/med/Queue.js"
+      ],
+      "entry": "csp/med/Queue.js",
+      "expect": "blocked",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "blocked",
+      "ready": false,
+      "starts": 1,
+      "requests": [
+        [
+          "csp/med/Queue.js"
+        ]
+      ],
+      "opened": [],
+      "elapsedMs": 5944
+    },
+    {
+      "id": "E6",
+      "description": "提交前目标变化",
+      "files": [],
+      "entry": "csp/med/Queue.js",
+      "expect": "blocked",
+      "forbidden": [
+        "csp/med/Queue.csp",
+        "csp/med/Queue.js",
+        "web.Queue.cls",
+        "csp/med/QueueXls.csp",
+        "csp/med/Other.js"
+      ],
+      "actual": "blocked",
+      "ready": false,
+      "starts": 1,
+      "requests": [],
+      "opened": [],
+      "elapsedMs": 3527
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type {PairedBinding} from './pull-reader'
 import type {DatabaseSync} from 'node:sqlite'
 import {openState} from './local'
 import {digest} from './profile'
@@ -11,8 +12,13 @@ export type Job={
   target?:RemoteTarget;binding?:RemoteBinding;context?:RemoteContext;ack?:RemoteStatus
   prepared?:Prepared;receipt?:Applied;submitted?:boolean;attempts:number;started:number;ended?:number
 }
+export type PendingPull={
+  binding:PairedBinding;label:string;context:RemoteContext;files:string[];prefix:string;saved?:string
+}
 export type CaseData={
-  revision:number;local:StageFile[];material:string;directory?:string
+  sourceSite?:{material:string;campus:string;version:string;serial:number}
+  pull?:PendingPull
+  revision:number;local:StageFile[];candidates?:string[];material:string;directory?:string
   device?:{target:RemoteTarget;siteHash:string};jobs:Job[]
 }
 const schema=`
@@ -62,10 +68,11 @@ export function preparationStore(home:string,owner:string){
       })
     },
     async raw(items:StageFile[]):Promise<RawSource[]>{
-      return use(home,db=>items.map(({file,sha256,bytes,origin})=>{
+      return use(home,db=>items.map(({file,sha256,bytes,origin,hospital})=>{
         const data=binary(db,owner,sha256)
         if(data.byteLength!==bytes)throw damaged()
-        return {file,sha256,data,origin}
+        // Older staged pulls only recorded the worker-generated origin.
+        return {file,sha256,data,origin,...(hospital||origin.startsWith('院端 · ')?{hospital:true as const}:{})}
       }))
     },
     async save(data:CaseData,stage:string,job?:Job,sources:RawSource[]=[]){

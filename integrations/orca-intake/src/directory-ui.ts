@@ -3,7 +3,8 @@ import type {CaseInfo} from './case-types'
 import type {Site} from './review-types'
 import {sameSite} from './review-ui-fields'
 import {directoryQuery} from './directory-query'
-import type {Detail,DirectoryOverview,DirectoryPage,Filter,Kind,Match,Preview} from './directory-types'
+import {localChoices,type LocalTarget} from './directory-local'
+import type {Clue,Detail,DirectoryOverview,DirectoryPage,Filter,Kind,Match,Preview} from './directory-types'
 
 // A target belongs only to the currently mounted, approved development review.
 // The worker validates site, snapshot and file scope again before creating a plan.
@@ -39,7 +40,18 @@ export function evidence(row:Match){
   block.hidden=!block.childElementCount
   return block
 }
-export function trails(data:Detail,find?:(term:string)=>void,supplement?:(file:string)=>void){
+function groupClues(clues:Clue[],key:(c:Clue)=>string){
+  const groups=new Map<string,Clue[]>()
+  for(const c of clues){
+    const id=key(c)
+    const group=groups.get(id)
+    if(group)group.push(c)
+    else groups.set(id,[c])
+  }
+  return groups
+}
+const clueTarget=(c:Clue)=>c.kind==='reverse'?c.from:c.file
+export function trails(data:Detail,find?:(term:string)=>void,supplement?:(file:string)=>void,localMissing?:(file:string)=>HTMLElement|undefined){
   const box=el('div','dx-trails')
   const clues=data.clues||[]
   if(data.clueCount&&data.clueCount>clues.length)box.append(hint('共 '+data.clueCount+' 条线索，优先显示入口和主要脚本的前 '+clues.length+' 条。可单独检索其他文件。'))
@@ -47,18 +59,32 @@ export function trails(data:Detail,find?:(term:string)=>void,supplement?:(file:s
   const weak=clues.filter(c=>c.kind!=='call')
   for(const [title,items] of [['待核实的跳转与缺件',weak],['后台调用',clues.filter(c=>c.kind==='call')]] as const){
     if(!items.length)continue
-    const group=fold(title+' · '+items.length)
+    // Match the directory's full-path comparison without importing its Node-only graph.
+    const grouped=groupClues(items,c=>c.kind+'|'+clueTarget(c).normalize('NFKC').toLowerCase())
+    const group=fold(title+' · '+grouped.size+' 组（'+items.length+' 条线索）')
     group.append(hint('只展示静态线索。请确认实际分支、权限及院端版本，不会自动勾选。'))
-    for(const c of items){
+    for(const refs of grouped.values()){
+      const c=refs[0]
       const line=el('div','dx-ref')
-      const name=c.kind==='reverse'?c.from:c.file
+      const head=el('div','dx-trail-head')
+      const name=clueTarget(c)
       const target=c.kind==='configuration'?({ChartBook:'页签簿与当前安全组',EMCGrpNode:'工作站节点配置','data-url':'运行时页签地址'} as Record<string,string>)[c.file]:name
-      line.append(el('span','dx-chip',labels[c.kind]),el('code','dx-path',(target||name)+(c.method?' · '+c.method:'')),
-        hint(c.from+' · 第 '+c.line+' 行'))
-      if(find&&c.kind!=='configuration')line.append(button('在目录中查找',()=>find(name),'link','search'))
-      if(supplement&&c.kind==='missing'&&c.method&&/\.cls$/i.test(c.file)){
-        const add=button('作为手工补入候选',()=>{supplement(c.file)},'link')
-        line.append(add)
+      const method=c.method&&refs.every(r=>r.method===c.method)?c.method:''
+      head.append(el('span','dx-chip',labels[c.kind]),el('code','dx-path',(target||name)+(method?' · '+method:'')))
+      if(find&&c.kind!=='configuration')head.append(button('在目录中查找',()=>find(name),'link','search'))
+      const missing=refs.find(r=>r.kind==='missing'&&r.method&&/\.cls$/i.test(r.file))
+      if(supplement&&missing)head.append(button('作为手工补入候选',()=>supplement(missing.file),'link'))
+      const pick=c.kind==='missing'?localMissing?.(name):undefined
+      if(pick)head.append(pick)
+      line.append(head)
+      const origins=refs.length>3?el('details','dx-origins'):line
+      if(origins!==line){
+        origins.append(el('summary','',refs.length+' 条线索 · 查看来源和行号'))
+        line.append(origins)
+      }
+      for(const [from,hits] of groupClues(refs,r=>r.from)){
+        const locations=hits.map(r=>(!method&&r.method?r.method+' ':'')+'第 '+r.line+' 行')
+        origins.append(hint((c.kind==='reverse'?'':from+' · ')+locations.join('、')))
       }
       group.append(line)
     }
@@ -91,6 +117,12 @@ export function related(data:Detail){
     add('入口参数',item.params)
     add('报表名称',item.report)
   }
+  if(item.team){
+    add('本组模块',[item.team.area,item.team.caption].filter(Boolean).join(' / '))
+    if(item.kind==='source'&&item.team.ids.length)add('参考菜单 ID',item.team.ids.join('、'))
+    if(item.kind==='source'&&item.team.variants?.length)add('参考表参数',item.team.variants.join('，'))
+    if(item.team.terms.length)add('业务别名',item.team.terms.join('、'))
+  }
   if(item.kind==='source'&&/\.csp$/i.test(item.file))add('页面标题',item.title)
   add('本组路径',item.repo|| (item.kind==='source'?item.path:''))
   add('页面标题',data.linkedNote?.title)
@@ -112,7 +144,7 @@ function paneTitle(title:string,back:()=>void){
   return head
 }
 
-export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,review?:Target,useReview=false){
+export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,review?:Target,useReview=false,local?:LocalTarget){
   let overview:DirectoryOverview={sites:[],annotated:0}
   let site:Site|undefined, filter:Filter='all', serial=0,detailSeq=0,busy=false
   let changed=false
@@ -158,6 +190,8 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
   function metricsFor(page:DirectoryPage){
     const current=overview.sites.find(s=>s.site&&site&&sameSite(s.site,site))
     const pairs:[string,number][]=[['本组文件',overview.source?.stats.rows||0],['已索引页面',page.indexedPages||0]]
+    const team=overview.source?.stats
+    if(!current&&team?.teamVersion)pairs.push(['本组入口',team.entries||0],['参考菜单行',team.menuRows||0])
     if(current)pairs.push(['菜单记录',current.stats.rows],['直连菜单',page.matched],['可核对入口',page.selectable],
       ['独立页面',page.distinct],['菜单外页面',page.indirect||0],['同名报表',page.reportsMatched])
     metrics.replaceChildren()
@@ -167,6 +201,7 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
       metrics.append(box)
     }
     const info=fold('索引详情')
+    if(team?.teamVersion)info.append(hint('159 本组源码地图 · 参考菜单 ID 可在源码地图中维护。选择医院后按本院路径、参数和权限核对。'))
     for(const meta of [current,overview.source]){
       if(!meta)continue
       const s=meta.stats
@@ -191,8 +226,14 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
     site=overview.sites[index]?.site
     const items=[['recommended','按需求推荐'],['all','全部'],['menus','医院菜单'],['linked','已关联菜单'],['review','需复核'],['reports','报表'],['disabled','有停用标记'],
       ['source','本组源码'],['pages','页面文字'],['indirect','菜单外页面'],['notes','有个人标注']]
-    filterMenu.replaceChildren(...items.filter(([key])=>site||['source','pages','notes','recommended'].includes(key)).map(([key,name])=>option(key,name)))
-    if(reset||!site&&!['pages','notes','recommended'].includes(filter))filter=query.value.trim()?'recommended':site?'all':'source'
+    const localFilters=['source','pages','notes','recommended']
+    if(!site&&overview.source?.stats.teamVersion){
+      items.splice(1,0,['team','本组菜单'])
+      localFilters.push('team','reports')
+    }
+    filterMenu.replaceChildren(...items.filter(([key])=>site||localFilters.includes(key)).map(([key,name])=>option(key,name)))
+    if(reset||!items.some(([k])=>k===filter)||!site&&!localFilters.includes(filter))
+      filter=query.value.trim()?'recommended':site?'all':overview.source?.stats.teamVersion?'team':'source'
     filterMenu.value=filter
     if(!overview.source&&!overview.sites.length){
       const intro=el('div','dx-intro')
@@ -248,11 +289,13 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
       const nodes:HTMLButtonElement[]=[]
       for(const row of data.rows){
         const title=el('div','dx-row-name')
-        title.append(el('strong','',row.name),badge(row))
+        const titleText=row.kind==='source'&&row.team?.caption||row.name
+        title.append(el('strong','',titleText),badge(row))
         const node=button('',()=>{columns.classList.add('dx-reading');void show(row.id)},'dx-row')
-        node.setAttribute('aria-label',row.name+' '+(row.originalId||row.path))
+        node.setAttribute('aria-label',titleText+' '+(row.originalId||row.path))
         node.append(title,el('code','dx-path',row.report||row.file||row.code||'—'))
         if(row.kind==='menu')node.append(hint(row.path))
+        else if(row.team)node.append(hint(row.team.area+(row.team.ids.length?' · '+row.team.ids.join('、'):row.report?' · 待核对':/\.csp$/i.test(row.file)?' · 子页':'')))
         else if(row.title&&/\.csp$/i.test(row.file))node.append(hint(row.title))
         if(row.reason||row.tags.length)node.append(hint([row.reason,row.tags.join(' · ')].filter(Boolean).join(' · ')))
         if(row.evidence?.length)node.append(el('div','dx-proof',row.evidence[0]))
@@ -281,15 +324,36 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
     title.append(el('h2','',row.name),badge(row))
     detail.replaceChildren(button('返回检索结果',()=>columns.classList.remove('dx-reading'),'quiet dx-back','back'),
       title,reasons(row),evidence(row),related(data))
-    if(data.shortlist?.length){
+    const sameHospital=!site||site.hospital===local?.hospital&&(!review||sameSite(site,review.site))
+    const path=row.wire||row.file
+    const eligible=row.state==='ready'&&row.linked<=1&&/\.(?:csp|js|css|cls)$/i.test(path)&&
+      (!overview.source?.stats.teamVersion||row.linked===1&&(!site||row.usable||!/\.csp$/i.test(path)))
+    const selection=local&&sameHospital&&eligible?localChoices(data,local,async (files,hospital)=>{
+      if(!active()||!title.isConnected)return
+      let saved=false
+      await exclusive(async()=>{
+        message(status('正在保存本单待补文件名…'))
+        await local.save(files,hospital)
+        saved=true
+      })
+      if(saved&&active()){
+        back()
+        local.focus()
+      }
+    }):undefined
+    if(selection){
+      detail.append(selection.panel)
+    }else if(eligible&&(!review||local&&!sameHospital)){
+      detail.append(hint(local?'请选择本单的医院和版本，或切换到「仅本组源码」后带回。':
+        initial?'请先返回需求，确认归属医院、项目名称及建档状态后再带回源码。':
+        '请先打开一条需求，再从「用本单检索源码目录」带回文件名并粘贴代码。'))
+    }
+    if(!selection&&data.shortlist?.length){
       const focus=el('div','dx-focus')
       focus.append(el('strong','','优先核对'))
       for(const file of data.shortlist)focus.append(el('code','dx-path',file))
       detail.append(focus)
     }
-    detail.append(trails(data,name=>{
-      filter='source';filterMenu.value=filter;query.value=name;void search(0)
-    }))
     if(review&&row.usable){
       const canBring=boundSite()?site&&sameSite(site,review.site)&&(row.kind==='menu'||row.independent):!site&&row.kind==='source'
       const tools=el('div','dx-actions')
@@ -297,6 +361,21 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
         hint('只带回候选，核对后再勾选关联文件。'))
       else tools.append(hint('仅可带回本单范围的入口 · '+siteLabel(review.site)+(boundSite()?' · 请选择本院菜单。':' · 请切换到仅本组源码。')))
       detail.append(tools)
+    }
+    detail.append(trails(data,name=>{
+      filter='source';filterMenu.value=filter;query.value=name;void search(0)
+    },undefined,selection?.missing))
+    if(!selection&&(data.deps.length||data.unresolved)){
+      const files=fold('关联文件 · '+data.deps.length)
+      files.open=true
+      files.append(hint('来自本组静态引用，最多展示两层，不代表医院实际运行版本。'))
+      for(const dep of data.deps){
+        const line=el('div','dx-ref')
+        line.append(el('code','dx-path',dep.file),hint(dep.from+' · 第 '+dep.line+' 行'))
+        files.append(line)
+      }
+      if(data.more||data.unresolved)files.append(hint('另有未展开或尚未匹配的引用，请核实。'))
+      detail.append(files)
     }
     const description=el('textarea','ib-input')
     description.rows=3
@@ -321,18 +400,6 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
     edits.append(field('实际描述',description),field('个人标签',tags),
       hint(row.kind==='source'?'本账号下的本组资料，供不同医院查询。':'仅适用当前医院和版本，重新导入同一入口时保留。'),save)
     detail.append(edits)
-    if(data.deps.length||data.unresolved){
-      const files=fold('关联文件 · '+data.deps.length)
-      files.open=true
-      files.append(hint('来自本组静态引用，最多展示两层，不代表医院实际运行版本。'))
-      for(const dep of data.deps){
-        const line=el('div','dx-ref')
-        line.append(el('code','dx-path',dep.file),hint(dep.from+' · 第 '+dep.line+' 行'))
-        files.append(line)
-      }
-      if(data.more||data.unresolved)files.append(hint('另有未展开或尚未匹配的引用，请核实。'))
-      detail.append(files)
-    }
   }
   function menuForm(){
     ++serial;++detailSeq;message()
@@ -378,8 +445,10 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
         facts.append(unit)
       }
       const s=data.stats
+      if(s.teamVersion)box.append(hint('159 本组源码地图 · 已排除 '+count(s.filtered||0)+' 条未纳入本组的记录。'))
       box.append(facts,el('p','',count(s.rows)+' 条记录 · '+count(s.pages)+' 个 CSP 条目 · '+count(s.reports)+' 条报表线索'),
         hint(kind==='menu'?'停用标记 '+s.disabled+' 条，父级异常 '+s.unresolved+' 条。':
+          s.teamVersion?'本组入口 '+count(s.entries||0)+' 个，对应参考菜单 '+count(s.menuRows||0)+' 行。':
           '识别 UTF-16 文件 '+s.utf16+' 个，跳过 '+s.skipped+' 个，编码待核实 '+s.undecoded+' 个。'))
       if(kind==='source')box.append(hint('页面文字 '+count(s.indexedPages||0)+' 页 · 可检索内容 '+count(s.indexed||0)+' 个文件。'))
       if(scope)box.append(hint(siteLabel(scope)+' · 直接关联菜单 '+data.matched+' 条，同名同扩展名报表 '+data.reportsMatched+' 条。内部子页另按正文检索，不计入直连数。'))
@@ -419,10 +488,11 @@ export function directoryPane(target:HTMLElement,ctx:Context,initial?:CaseInfo,r
     try{
       overview=await call<DirectoryOverview>(ctx,'directoryOverview')
       if(!active())return
-      const candidates=overview.sites.filter(s=>s.site?.hospital===initial?.hospital)
-      site=review?boundSite():initial?(candidates.length===1?candidates[0].site:undefined):overview.sites[0]?.site
-      if(review&&!site)message(hint(siteLabel(review.site)+' 还没有导入菜单，当前仅查本组源码。'))
-      else if(initial&&!site)message(hint('未能唯一确定医院和版本，当前仅查本组源码。可在左侧选择本院菜单。'))
+      const candidates=overview.sites.filter(s=>s.site?.hospital===(local?.hospital||initial?.hospital))
+      site=review?boundSite():initial||local?(candidates.length===1?candidates[0].site:undefined):overview.sites[0]?.site
+      if(initial&&!local&&!review)message(hint('请先核对原需求的建档状态和项目名称。当前仅可查看目录。'))
+      else if(review&&!site)message(hint(siteLabel(review.site)+' 还没有导入菜单，当前仅查本组源码。'))
+      else if(initial&&!site)message(hint('当前仅查本组源码。可直接带回文件名，或在左侧选择本院菜单。'))
       list(true)
     }catch(e){if(active())area.replaceChildren(warning(describe(e),()=>void init()))}
   }

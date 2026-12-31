@@ -17,6 +17,7 @@ const messages = {
   UNKNOWN: '暂时无法核实院端状态。已登记的任务只能按原任务号对账。',
   CANCELLED: '已停止本次操作。已发出的请求仍需按原任务号核对。',
   BUSY: '该项目的取码操作正在进行，请查看原任务。',
+  PULL_FULL: '合并后超过 40 个文件或 16 MiB。',
   STORAGE: '无法保存受限文件，请检查目录权限和磁盘空间。',
 };
 type Code = keyof typeof messages;
@@ -36,6 +37,7 @@ export function rejectSafely(error: unknown, signal?: AbortSignal): never {
   switch ((error as NodeJS.ErrnoException)?.code) {
     case 'CANCELLED': case 'CLOSED': fail('CANCELLED');
     case 'DEVICE_OFFLINE': fail('DEVICE_OFFLINE');
+    case 'PULL_FULL': fail('PULL_FULL');
     case 'REQUEST_INVALID': fail('REQUEST_INVALID');
     case 'ACL_FAILED': case 'ENOSPC': case 'EACCES': case 'EPERM': fail('STORAGE');
     case 'ESETTINGSLOCK': fail('BUSY');
@@ -140,13 +142,19 @@ export const pairing = (p: Profile) => sha(JSON.stringify([p.routeId, p.baseUrl,
 const fields = (t: RemoteTarget) => [t.id, t.hospital, t.routeId, t.deviceId, t.namespace, t.environment, t.policy, t.label];
 
 export function targetsFor(site: GatewaySite, row: Route, profile: Profile, state: Snapshot): RemoteTarget[] {
+  // Managed imports must follow the project's route. A manual paired read
+  // chooses its own source, without changing the project or parent bindings.
+  if (state.roots.some(r => r && r.routeId !== row.routeId)) return [];
+  return routeDevices(site, row, profile, state);
+}
+
+export function routeDevices(site: GatewaySite, row: Route, profile: Profile, state: Snapshot): RemoteTarget[] {
   const campus = row.campus === '-' || row.campus == null ? '' : row.campus;
   const standard = row.standardName || row.hospital;
   if (row.error || row.disabled || row.routeId !== profile.routeId || !clean(row.hospital) ||
       !clean(standard) || nameKey(standard) !== nameKey(site.hospital) || !clean(campus, true) ||
       (campus && nameKey(campus) !== nameKey(site.campus)) || !clean(row.namespace) || !clean(row.environment) ||
-      typeof row.policySha256 !== 'string' || !policy.test(row.policySha256) || !Array.isArray(row.devices) ||
-      state.roots.some(r => r && r.routeId !== row.routeId)) return [];
+      typeof row.policySha256 !== 'string' || !policy.test(row.policySha256) || !Array.isArray(row.devices)) return [];
   // Display a stable suffix, never untrusted device names or route labels.
   if ([row.namespace, row.environment, campus].some(s => /[A-Za-z0-9+/_-]{40}|bearer\s/i.test(s))) return [];
   const devices = new Set<string>();
@@ -183,6 +191,9 @@ function receipt(profile: Profile, purpose: string, values: unknown[]) {
 export function signature(profile: Profile, site: GatewaySite, target: RemoteTarget, state: Snapshot) {
   if (!state.owner || state.roots[2]?.routeId !== target.routeId) fail();
   return receipt(profile, 'binding', [pairing(profile), siteKey(site), fields(target), state.owner, state.roots]);
+}
+export function caseSignature(profile: Profile, site: GatewaySite, target: RemoteTarget, family: string) {
+  return receipt(profile, 'paired-case', [family, pairing(profile), siteKey(site), fields(target)]);
 }
 export function proof(profile: Profile, binding: RemoteBinding, context: RemoteContext) {
   return receipt(profile, 'task', [binding.signature, context.taskId, context.routeId, context.deviceId,

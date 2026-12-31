@@ -103,3 +103,20 @@
   .dx-head button { justify-content: center; }
 }
 @media(max-height:520px) { .dx-area { min-height: 460px; } }
+
+.dx-trail-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+.dx-trail-head .dx-path { flex: 1 1 180px; min-width: 0; }
+.dx-trail-head button.link { min-height: 26px; padding-block: 3px; font-size: 12px; }
+.inbox .dx-trails .dx-origins { margin: 4px 0 0; max-height: none; overflow: visible; }
+.inbox .dx-trails .dx-origins summary { margin: 0; font-size: 12px; }
+
+.inbox .dx-local > .ib-field { margin: 0 0 10px; }
+.dx-local { background: var(--light); padding: 12px 14px; border-radius: 8px; margin: 6px 0 14px; }
+.dx-detail .dx-local .dx-actions { margin: 0 0 5px; }
+.dx-detail .dx-local-files .dx-actions { margin: 5px 0 0; gap: 4px 12px; }
+.dx-local .ib-checkbox { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; align-items: flex-start; }
+.dx-local .ib-checkbox > input { flex: none; margin-top: 2px; }
+.dx-local .ib-checkbox > .dx-tag { font-family: var(--sans,inherit); flex: none; }
+.inbox .dx-local .ib-fold { max-height: 30vh; overflow-y: auto; margin: 5px 0 0; padding: 8px 0 0; }
+.dx-local-files > .ib-hint, .dx-local .ib-fold .ib-hint { margin-left: 23px; overflow-wrap: anywhere; }
+.dx-trail-head .ib-checkbox { margin: 0; color: var(--brand); white-space: nowrap; }

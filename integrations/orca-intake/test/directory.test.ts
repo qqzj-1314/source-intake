@@ -13,6 +13,132 @@ import {locatorFixture} from './locator-fixture'
 import {setupRig} from './prepare-rig'
 import {cls,js,page} from './prepare-cases'
 import {attach,checkout,fakeSite as site,importRows,read,sampleMenus,workbook} from './directory-fixture'
+import {teamPages} from '../src/directory-map'
+import {teamMenus,teamOrigin,teamSource} from '../src/directory-team'
+import {openState} from '../src/local'
+
+test('159 旧快照只重建本账号，保留标注并阻止通过同名、停用、历史和跳转重新带入外组文件',async t=>{
+  const f=await deskFixture(t)
+  const store=directoryStore(f.home,'mapped')
+  const baseline=await read('source',await checkout(f.parent))
+  const old=baseline.rows.find(r=>r.file===page)!
+  const entry='csp/dhcem.patchecklev.hisui.csp'
+  const record={...old,name:entry.slice(4),file:entry,path:'src/frontend/emnur/'+entry,
+    refs:[{file:js,line:1}],title:'预检分级'}
+  const other={...record,id:'s-foreign',path:'src/frontend/other/'+entry}
+  const raw={...baseline,rows:baseline.rows.map(r=>r===old?record:r)}
+  assert.throws(()=>teamSource({...raw,rows:[...raw.rows,other]}),/未找到/)
+  await store.apply({batch:raw,stamp:await store.stamp()})
+  await store.note(undefined,record.id,await store.stamp(),{description:'留存',tags:['原标签']})
+  const stamp=await store.stamp()
+  const db=await openState(f.home)
+  try{
+    db.prepare("UPDATE directory_scope SET summary=json_set(summary,'$.origin',?) WHERE account=?").run(teamOrigin,'mapped')
+  }finally{db.close()}
+  const summary=await store.overview()
+  assert.equal(summary.source?.stats.rows,1)
+  assert.equal(summary.annotated,1)
+  const index=await store.index()
+  assert.notEqual(index.stamp,stamp)
+  assert.equal(index.search('55325','team').rows[0].wire,entry)
+  assert.equal(index.search('原标签','notes').rows[0].description,'留存')
+  assert.equal(index.detail(record.id).clues?.length,0)
+  assert.equal(index.search('Queue.js','source').count,0)
+  assert.equal((await store.stamp()),index.stamp)
+  const menus=normalizeMenus({sheet:'Sheet1',rows:[
+    {ID:'55325',row:2,Caption:'预检分级',LinkUrl:'Other.csp'},
+    {ID:'7',row:3,Caption:'预检分级-停用',LinkUrl:record.name},
+    {ID:'8',row:4,Caption:'其他专科',LinkUrl:record.name},
+    {ID:'9',row:5,Caption:'预检分级',LinkUrl:'csp/'+record.name,ValueExpression:'&Model=1'},
+  ]})
+  const draft={batch:menus,site,stamp:await store.stamp(site)}
+  assert.equal((await store.preview(draft,'v')).stats.rows,1)
+  await store.apply(draft)
+  await store.remember(site,'another','batch','7',js,'预检分级')
+  const local=await store.index(site)
+  assert.equal(local.search('','menus').count,1)
+  assert.equal(local.search('','menus').rows[0].params,'Model=1')
+  assert.deepEqual(local.suggest(site,'预检分级').history,[])
+  const blocked=teamMenus({...menus,rows:menus.rows.slice(0,3)},[...teamSource(raw).rows])
+  assert.equal(blocked.rows.length,0)
+  const locked=directoryIndex([],teamSource(raw).rows,'v',[],blocked.stats.reserved)
+  assert.equal(locked.detail(record.id).item.usable,false)
+  assert.equal(locked.suggest(site,'预检分级').items.length,0)
+  const subpage={...record,id:'s-sub',file:'csp/dhcem.patchecklevinfo.csp',name:'dhcem.patchecklevinfo.csp',
+    path:'src/frontend/emnur/csp/dhcem.patchecklevinfo.csp'}
+  const checked=teamSource({...raw,rows:[...raw.rows,subpage]}).rows
+  const disabled=teamMenus(normalizeMenus({sheet:'Sheet1',rows:[
+    {ID:'10',row:2,Caption:'患者分诊信息-停用',LinkUrl:subpage.name}
+  ]}),checked)
+  assert.equal(disabled.rows.length,0)
+  assert.equal(directoryIndex([],checked,'v',[],disabled.stats.reserved).detail(subpage.id).item.usable,false)
+  await assert.rejects(store.apply({...draft,batch:blocked,stamp:await store.stamp(site)}),/没有匹配/)
+  assert.equal((await store.index(site)).stamp,local.stamp)
+})
+
+// Optional acceptance check using the plugin's normal read-only file pickers.
+test('159 实表核对每个配置入口、参考编号、模板和典型需求首选文件',
+  {skip:!process.env.INTAKE_TEST_159||!process.env.INTAKE_TEST_MENU},async t=>{
+    const repo=teamSource(await read('source',process.env.INTAKE_TEST_159!))
+    const raw=await read('menu',process.env.INTAKE_TEST_MENU!)
+    const menus=teamMenus(raw,repo.rows)
+    // Read the entire 159 grid through the same paged store as the panel, in a disposable account.
+    const fixture=await deskFixture(t)
+    const store=directoryStore(fixture.home,'accept-map')
+    const portable=await store.mapList(0,'')
+    assert.ok(portable.reference)
+    const inventory=[...portable.rows]
+    while(inventory.length<portable.total){
+      const chunk=await store.mapList(inventory.length,portable.stamp)
+      assert.ok(chunk.rows.length)
+      inventory.push(...chunk.rows)
+    }
+    await store.apply({batch:repo,stamp:await store.stamp()})
+    const first=await store.mapList(0,'')
+    assert.equal(first.total,repo.rows.length)
+    const listed=[...first.rows]
+    while(listed.length<first.total){
+      const chunk=await store.mapList(listed.length,first.stamp)
+      assert.ok(chunk.rows.length)
+      listed.push(...chunk.rows)
+    }
+    assert.deepEqual(listed.map(r=>r.id).sort(),repo.rows.map(r=>r.id).sort())
+    const comparable=(items:typeof listed)=>items.map(({path,file,area,caption,terms,ids,variants})=>
+      ({path,file,area,caption,terms,ids,variants})).sort((a,b)=>a.path.localeCompare(b.path))
+    assert.deepEqual(comparable(inventory),comparable(listed))
+    const edits=listed.map(({id,area,caption,ids,terms,variants,description,tags})=>({id,area,caption,ids,terms,variants,description,tags}))
+    assert.deepEqual(await store.mapSave(first.stamp,edits),{stamp:first.stamp,changed:0})
+    t.diagnostic(JSON.stringify([repo.stats,{...menus.stats,reserved:undefined}]))
+    const catalog=directoryIndex([],repo.rows,'v')
+    const hospital=directoryIndex(menus.rows,repo.rows,'v',[],menus.stats.reserved)
+    assert.deepEqual([...teamPages.keys()].filter(path=>!repo.rows.some(r=>r.path===path)),[])
+    const chart=repo.rows.flatMap(r=>(r.team?.ids||[]).map(id=>[String(id),r.report||r.name] as const))
+    const checked=new Map(menus.rows.map(r=>[r.originalId,r.report||r.file]))
+    assert.equal(new Set(chart.map(([id])=>id)).size,chart.length)
+    assert.deepEqual(chart.filter(([id,name])=>checked.get(id)!==name),[])
+    assert.equal(menus.rows.length,chart.length)
+    for(const r of repo.rows)for(const detail of r.team?.variants||[]){
+      const [id,params]=detail.split(' · ')
+      const item=menus.rows.find(m=>m.originalId===id)!
+      assert.equal(params==='动态参数'?item.state:item.params,params==='动态参数'?'dynamic':params,id)
+    }
+    assert.equal(hospital.numbers.matched,repo.stats.menuRows)
+    assert.equal(catalog.search('','team').count,repo.stats.entries)
+    assert.equal(catalog.search('CsType=Nur','team').count,3)
+    for(const [term,file] of [
+      ['护士分级为Ⅰ级的患者在分诊时自动拉进抢救室，预检分级护士 急诊科 预检分诊','dhcem.patchecklev.hisui.csp'],
+      ['采血室排队管理，登记号入队','dhcem.bloodline.csp'],['TI评分必填','dhcemc.scoretabmain.csp'],
+      ['会诊病区','dhcem.consultwrite.csp'],['会诊归档','dhcem.printconinterface.csp'],
+      ['MDT会诊申请','dhcmdt.main.csp'],['卒中工作站增加采血标本接收人','doc.emdoc.emcstrokeemwithinhosp.csp'],
+      ['创伤预检分诊','doc.emdoc.emcpatchecklev.csp'],['门诊处方前置审核','dhcpresc.main.csp']
+    ])assert.equal(catalog.search(term,'recommended').rows[0]?.wire,'csp/'+file,term)
+    const top=hospital.suggest(site,'护士分级为Ⅰ级的患者在分诊时自动拉进抢救室').items[0]
+    assert.equal(top.wire,'csp/dhcem.patchecklev.hisui.csp')
+    const detail=hospital.detail(top.id)
+    assert.ok(detail.deps.some(d=>d.file.endsWith('/patchecklev.hisui.js')))
+    assert.ok(detail.deps.some(d=>d.file==='web.DHCEMPatCheckLev.cls'))
+    assert.equal(menus.rows.some(r=>r.state==='disabled'||/陪送|住院担保申请|预交金评估/.test(r.name)),false)
+  })
 
 test('Excel 按表头识别数值和参数，路径循环、缺父、停用与动态内容只作为提示',async t=>{
   const f=await deskFixture(t)
@@ -77,6 +203,7 @@ test('大于一万个同院菜单，返回体分页、最长菜单及明确的�
   const page=index.search('','all',10300)
   assert.equal(page.count,10302)
   assert.equal(page.rows.length,2)
+  assert.deepEqual(index.search('','all',10299,3).rows.slice(1),page.rows)
   const whole=index.search('门诊普通会诊增加筛选')
   assert.equal(whole.rows[0].name,rows[1].Caption)
   const scoped=normalizeMenus({sheet:'X',rows:[
@@ -105,6 +232,11 @@ test('导入与标注检查账号、医院、版本和快照，更新保留同�
   await assert.rejects(f.call('directorySearch',{site,epoch:'expired'}),/账号|变化/)
   const query={term:'列表显示检查提示',site}
   const result=await f.call('directorySearch',query)
+  const aborted=AbortSignal.abort()
+  for(const action of ['directorySearch','directorySuggest','directoryDetail']){
+    await assert.rejects(f.session.actions[action]({...query,epoch:f.epoch,id:result.rows[0].id,stamp:result.stamp},aborted),
+      {name:'AbortError'})
+  }
   const edit={id:result.rows[0].id,stamp:result.stamp,site,tags:['绿色检查'],description:'个人别称'}
   const next=await f.call('directoryPick',{kind:'menu',site})
   await f.call('directoryInspect',next)

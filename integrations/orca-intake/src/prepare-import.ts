@@ -1,7 +1,7 @@
 import type {PrepRun} from './prepare-core'
 import {hasReceipt,invalidated,openable} from './prepare-core'
 import type {Job} from './prepare-store'
-import {inspectFiles,lineage,invalidResult} from './prepare-files'
+import {inspectFiles,lineage,invalidResult,sameName} from './prepare-files'
 import type {Applied,StageFile} from './prepare-types'
 
 function validateItems(job:Job,root:string,operation:string,items:StageFile[]){
@@ -16,6 +16,10 @@ async function acceptReceipt(run:PrepRun,job:Job,receipt:Applied){
     job.message=receipt.issue||'本次导入未能完整核验。已有文件未作覆盖，请先比对版本。'
     await run.save('blocked',job)
     return
+  }
+  if(job.kind==='local'&&run.data.material===job.material&&run.data.candidates){
+    run.data.candidates=run.data.candidates.filter(file=>!receipt.items.some(i=>
+      (i.state==='written'||i.state==='identical')&&sameName(i.file,file)))
   }
   job.state='imported'
   job.message='已保存原件与工作副本，待打开工作区。'

@@ -65,9 +65,20 @@ def _norm_package(pkg):
     return pkg
 
 
+def paired_source_policy():
+    """Distinct, signed profile for the foreground app. Only exact Atelier documents."""
+    return {"version": 2, "mode": "paired-exact", "classes": [], "packages": [],
+            "webDirs": [], "maxFiles": 40, "maxBytes": MAX_BYTES_LIMIT}
+
+
 def validate_policy(policy):
     if not isinstance(policy, dict):
         _bad("策略必须是 JSON 对象")
+    if policy.get("version") == 2:
+        expected = paired_source_policy()
+        if policy != expected or any(type(policy[k]) is not type(v) for k, v in expected.items()):
+            _bad("不支持此版本的源码范围")
+        return expected
     allowed_keys = {"version", "classes", "packages", "webDirs", "maxFiles", "maxBytes"}
     if set(policy) - allowed_keys:
         _bad("策略包含未知字段: " + ", ".join(sorted(set(policy) - allowed_keys)))
@@ -106,6 +117,8 @@ def policy_sha256(policy):
 def _check_name(p, name):
     if not isinstance(name, str) or not name or len(name) > MAX_NAME_LEN or _CONTROL.search(name):
         _bad("文件名或类名为空或超长")
+    if p["version"] == 2 and name.startswith("//"):
+        _bad("请使用文档相对路径")
     clean = name.lstrip("/")
     if (not clean or "\\" in clean or ":" in clean or "%" in clean or "?" in clean or "#" in clean or ".." in clean):
         _bad("路径包含绕过风险字符: " + name[:120])
@@ -119,6 +132,8 @@ def _check_name(p, name):
         if len(parts) != 1:
             _bad("类名不能带目录路径: " + name[:120])
         _norm_class_name(clean)
+        if p["version"] == 2:
+            return name
         cls_key = clean.casefold()
         if cls_key in {c.casefold() for c in p["classes"]}:
             return name
@@ -131,6 +146,8 @@ def _check_name(p, name):
         _bad("仅允许 .cls/.csp/.js/.css，拒绝数据、凭据、脚本或命令文件: " + name[:120])
     if "/" not in clean:
         _bad("Web 文件必须位于获批 Web 目录内: " + clean[:120])
+    if p["version"] == 2:
+        return name
     dir_norm = "/" + clean.rsplit("/", 1)[0].casefold() + "/"
     if not any(dir_norm.startswith(wdir) for wdir in p["webDirs"]):
         _bad("Web 路径不在获批目录白名单内（默认拒绝）: " + name[:120])
@@ -145,6 +162,8 @@ def check_request_patterns(policy, patterns):
     p = validate_policy(policy)
     if not isinstance(patterns, list) or not patterns or len(patterns) > MAX_PATTERNS:
         _bad(f"源码清单须为 1 至 {MAX_PATTERNS} 行")
+    if p["version"] == 2 and len(patterns) > p["maxFiles"]:
+        _bad("请分批提交精确源码清单")
     seen = set()
     out = []
     for raw in patterns:
@@ -153,6 +172,8 @@ def check_request_patterns(policy, patterns):
         if any(ch in raw for ch in ("\\", ":", "%", "?", "#")) or ".." in raw or "*" in raw[:-1]:
             _bad("清单包含路径绕过或通配符位置错误: " + raw[:120])
         if raw.endswith("*"):
+            if p["version"] == 2:
+                _bad("Orca 自动取码仅接受精确文件名")
             body = raw.lstrip("/")[:-1]
             if not body or "/" not in body or raw.count("*") != 1:
                 _bad("星号仅允许放在获批 Web 目录内的文件名前缀末尾: " + raw[:120])

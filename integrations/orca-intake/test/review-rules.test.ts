@@ -26,11 +26,12 @@ test('A11 按需求目标提出待核规格，保留排除项、保留行为，�
   assert.equal(draft.scope, '列表显示状态');
   assert.equal(draft.excluded, '不改导出');
   assert.equal(draft.preserve, '保留原有操作');
-  assert.equal(draft.clauses.length, 1);
-  assert.match(draft.clauses[0].acceptance, /目标页面/);
+  assert.deepEqual(draft.clauses, []);
+  assert.equal(draft.handling?.route, 'pending');
   blocked(ctx, draft);
-  Object.assign(draft.clauses[0], { ...fixture('development').draft.clauses[0],
-    requirement: '列表显示状态并禁止操作', acceptance: '选择一条记录，业务按钮无法点击。' });
+  draft.scope = '列表显示状态并禁止操作';
+  Object.assign(draft.handling!, { route: 'development', verified: true, siteVersion: true,
+    permission: true, setting: true, basis: '本院版本实测无法通过开关限制操作。' });
   const result = blocked(ctx, draft);
   assert.ok(result.changes.some(m => m.includes('禁止操作')));
   draft.confirmedBy = '业务负责人';
@@ -53,13 +54,43 @@ test('A11 BOS 标题分段只提取明确需求目标，跳过提出人、环境
       '【排除项】' + colon + '跨院查询',
     ].join('\n');
     const draft = propose(ctx);
-    assert.deepEqual(draft.clauses.map(c => c.requirement), ['新增按号查询']);
+    assert.equal(draft.scope, '新增按号查询');
+    assert.deepEqual(draft.clauses, []);
     assert.doesNotMatch(draft.scope, /人员|模拟环境|等待/);
     assert.match(draft.excluded, /不改打印/);
     assert.match(draft.excluded, /跨院查询/);
     assert.match(draft.preserve, /原有导出权限/);
     assert.match(ctx.info.summary, /示范人员/);
   }
+});
+
+test('A11 原单字段和明确的标准保留为业务范围，整单不允许注入验收项或省略医院核查', () => {
+  const {ctx, draft: old} = fixture('development');
+  ctx.info.summary = '【需求目标】统计会诊人姓名，总例次\n同意例次\n不同意例次。\n【验收标准】按完成时间统计。';
+  const d = propose(ctx);
+  assert.deepEqual(d.clauses, []);
+  const info = {...ctx.info, summary:'【需求描述】新增会诊统计表【验收标准】结果可导出'};
+  assert.equal(propose({...ctx,info}).scope, '新增会诊统计表。结果可导出');
+  assert.match(d.scope, /会诊人姓名，总例次[；\n]同意例次[；\n]不同意例次。按完成时间统计/);
+  assert.ok(!Object.hasOwn(d.handling!, 'acceptance') && !Object.hasOwn(d.handling!, 'owner'));
+  assert.throws(() => validateDraft({...d, clauses: old.clauses}));
+  assert.throws(() => validateDraft({...d, handling: {...d.handling, acceptance:'合格'}}));
+  assert.throws(() => validateDraft({...d, handling: undefined}));
+  const h = d.handling!;
+  Object.assign(h, {route:'development', basis:'本院测试环境实测报表无此栏', siteVersion:true, permission:true, setting:true, verified:true});
+  assert.deepEqual(assess(ctx, d).development, ['本次范围']);
+  blocked(ctx, {...d,scope:'统计会诊；请拆分并核实原单剩余要求'});
+  for (const key of ['verified','siteVersion','setting','permission','basis'] as const)
+    blocked(ctx, {...d, handling:{...h, [key]:key==='basis' ? '' : false}});
+  ctx.previous = saved(ctx, d);
+  ctx.site = {...ctx.site, version:'2'};
+  const next = propose(ctx);
+  assert.equal(next.handling?.verified, false);
+  assert.equal(next.handling?.basis, '');
+  next.handling = {...h};
+  next.confirmedBy = '甲';
+  next.reason = '核对了新版本';
+  assert.ok(blocked(ctx,next).issues.some(i=>i.includes('重新记录')));
 });
 
 test('A12 五份独立标注规格逐一重放，只允许明确的开发缺口', () => {
@@ -92,7 +123,7 @@ test('A12 待确认项、协同项均阻断整单准备，不能把半份证据�
   blocked(ctx, draft);
 });
 
-test('A12 每项都要求可验收条件和责任人，配置方案缺少操作或回退时不可放行', () => {
+test('A12 旧版分项规格继续检查原来的验收条件、责任人、配置操作及回退', () => {
   const {ctx, draft} = fixture('configuration');
   for (const key of ['owner', 'requirement', 'acceptance', 'next', 'rollback'] as const) {
     const changed = structuredClone(draft);

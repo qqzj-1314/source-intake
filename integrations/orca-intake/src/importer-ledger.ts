@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { openState } from './local.ts';
+import { decodeFullSource } from './locator-source.ts';
 import { batchBase, batchId, directory, inspect, required, sha, slot, snapshot, stageDir, target } from './importer-files.ts';
 import type { Applied, Prepared } from './prepare-types';
 import type { EnginePlan, EngineRequest } from './engine';
@@ -13,6 +14,9 @@ export type RecordState = {
   rootId: string;
   phase: 'preview' | 'applying' | 'applied' | 'reverting' | 'reverted';
   proof?: Evidence;
+  // An explicit, in-place repair of a pre-0.5.2 hospital copy. Keep the
+  // original import plan, manifest and identity proof intact for old receipts.
+  utf8Upgrade?: Record<number, { stamp: string; sha256: string; bytes: number }>;
   undo?: string;
 };
 const damaged = () => Error('导入凭据或文件发生变化，无法确认本批归属，请先人工核对。');
@@ -126,22 +130,32 @@ export async function verifyEvidence(r: RecordState, returnedId?: string) {
   const stamps: string[] = [];
   for (const [i, item] of p.items.entries()) {
     const actual = m.items[i], expected = plan.items[i];
+    const work = item.working ?? item;
     const created = item.state === 'ready';
     const expectedSnapshot = snapshot(i);
     if (actual.index !== i || actual.role !== 'source' || actual.source?.path !== expected.source_path ||
         actual.destination !== item.target || actual.original_sha256 !== item.sha256 ||
-        actual.imported_sha256 !== item.sha256 || actual.target_sha256_before !== expected.target_sha256 ||
+        actual.imported_sha256 !== work.sha256 || actual.target_sha256_before !== expected.target_sha256 ||
         actual.status !== (created ? 'written' : 'skipped-same') || actual.source.snapshot !== expectedSnapshot ||
-        actual.size !== item.bytes || actual.backup || actual.encoding !== expected.encoding ||
+        actual.size !== work.bytes || actual.backup || actual.encoding !== expected.encoding ||
         actual.bom !== expected.bom || actual.line_endings !== expected.line_endings) throw damaged();
     const original = await required(path.join(folder, expectedSnapshot), item.bytes);
     if (original.sha256 !== item.sha256) throw damaged();
     const destination = target(root, item);
     const moved = created && !!r.undo;
     if (moved && await inspect(destination, true)) throw damaged();
-    const current = await required(moved ? undoPath(r, i) : destination, item.bytes);
-    if (current.sha256 !== item.sha256 || (proof && proof.stamps[i] !== current.stamp)) throw damaged();
-    stamps.push(current.stamp);
+    const upgrade = r.utf8Upgrade?.[i];
+    if (upgrade) {
+      if (!proof || !created || item.working || !item.origin.startsWith('院端 · ') || item.encoding !== 'GB18030' ||
+          upgrade.stamp.split('/').slice(0, 3).join('/') !== proof.stamps[i].split('/').slice(0, 3).join('/')) throw damaged();
+      const source = decodeFullSource(item.file, original.data);
+      if (source.encoding !== item.encoding || sha(source.text) !== upgrade.sha256 ||
+          Buffer.byteLength(source.text) !== upgrade.bytes) throw damaged();
+    }
+    const copy = upgrade ?? work;
+    const current = await required(moved ? undoPath(r, i) : destination, copy.bytes);
+    if (current.sha256 !== copy.sha256 || (proof && (upgrade?.stamp ?? proof.stamps[i]) !== current.stamp)) throw damaged();
+    stamps.push(upgrade ? proof!.stamps[i] : current.stamp);
   }
   return { batchId: id, manifestHash: hash, stamps };
 }

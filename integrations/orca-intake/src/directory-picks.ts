@@ -12,7 +12,7 @@ export function directoryPicks(data:DirectoryPicks,epoch:string,draft:LocateQuer
   root.append(el('summary','',(data.hasMenus?'本院菜单匹配与源码检索':'本组目录匹配')+' · '+data.items.length+' 个候选'),
     hint((data.hasMenus?siteLabel(data.site):'本院版本未导入菜单，仅显示本组源码')+' · 选择前核实适用范围和入口路径。'))
   if(data.needsIndex)root.append(hint('旧目录尚未建立页面文字索引。可以在源码目录中重新索引原项目。'))
-  if(data.query)root.append(fold('查看实际检索词',hint('仅用于本地检索，开发范围以确认过的条款为准。'),el('p','dx-query-preview',data.query)))
+  if(data.query)root.append(fold('查看实际检索词',hint('仅用于本地检索，不会自动拉取文件。'),el('p','dx-query-preview',data.query)))
   if(data.history?.length){
     const group=fold('本院同版本的已确认改动 · '+data.history.length)
     group.append(hint('来自此前保存的源码差异。请选择本次适用的入口和引用。'))
@@ -30,10 +30,11 @@ export function directoryPicks(data:DirectoryPicks,epoch:string,draft:LocateQuer
     const row=el('div','dx-hit')
     const line=el('div','dx-row-name')
     const selected=chosen?.id===item.id&&data.stamp===chosen.stamp
-    line.append(el('strong','dx-name',item.name),badge(item))
+    line.append(el('strong','dx-name',item.kind==='source'&&item.team?.caption||item.name),badge(item))
     const panel=el('div')
     row.append(line,el('code','dx-path',item.wire||item.report||item.file||'未登记独立文件'))
     if(item.kind==='menu')row.append(hint(item.path))
+    else if(item.team)row.append(hint(item.team.area))
     else if(item.title&&/\.csp$/i.test(item.file))row.append(hint(item.title))
     row.append(reasons(item),evidence(item))
     const more=button(selected?'核对已选引用':item.usable?'核对入口与引用':'查看依据',async()=>{

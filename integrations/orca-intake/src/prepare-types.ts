@@ -1,7 +1,9 @@
 import type {EngineRequest,EnginePlan,DiffLine} from './engine'
 import type {CaseHandle} from './review-types'
-export type RawSource={file:string;data:Uint8Array;sha256:string;origin:string}
-export type StageFile={file:string;origin:string;sha256:string;bytes:number;encoding:string;target?:string;state:'ready'|'identical'|'conflict'|'unknown'|'written'|'reverted';issue?:string}
+// Leave space for the case handle, path and Orca request envelope.
+export const PASTE_JSON_BYTES = 960_000
+export type RawSource={file:string;data:Uint8Array;sha256:string;origin:string;hospital?:true}
+export type StageFile={file:string;origin:string;sha256:string;bytes:number;encoding:string;hospital?:true;working?:{encoding:'UTF-8';sha256:string;bytes:number};target?:string;state:'ready'|'identical'|'conflict'|'unknown'|'written'|'reverted';issue?:string}
 export type Prepared={root:string;operation:string;items:StageFile[];request?:EngineRequest;plan?:EnginePlan;digest:string}
 export type Applied={root:string;operation:string;items:StageFile[];batchId?:string;status:'applied'|'blocked'|'reverted'|'partial';issue?:string}
 export type GatewaySite={hospital:string;campus:string;version:string;baseDir:string;root:string}
@@ -26,16 +28,20 @@ export interface Importer {
   current(receipt:Applied,file:string):Promise<Uint8Array>
 }
 export type TrackState='draft'|'submitting'|'waiting'|'staged'|'blocked'|'applying'|'imported'|'opening'|'opened'|'reverting'|'reverted'|'uncertain'|'quarantined'|'offline'
+export type ProjectSummary={batch:string;entry:string;script?:string;method?:string}
 export type BatchView={
+  project?:ProjectSummary
   id:string;planId?:string;kind:'local'|'hospital';at:string;state:TrackState;message:string;requested:string[]
   items:StageFile[];missing:string[];discovered:string[];unresolved:string[];parent?:string
   task?:string;ack?:RemoteStatus;entry?:string;batchId?:string;canOpen:boolean;canRevert:boolean;canPoll:boolean
   canApply:boolean;canRetry:boolean;ready:boolean;stale?:boolean;device?:string
 }
 export type DisplayTarget=Pick<RemoteTarget,'id'|'label'|'namespace'|'environment'|'online'>
+export type PullTarget={id:string;label:string;online:boolean;matches:boolean}
 export type PreparationView={
+  pullTargets?:PullTarget[];pullPending?:{files:string[];label:string;task:string}
   handle:CaseHandle;targets:DisplayTarget[];targetId?:string;targetLabel?:string;message?:string;root?:string
-  revision:number;local:StageFile[];batches:BatchView[];conflicts:string[];selected?:string;ready:boolean
+  revision:number;local:StageFile[];candidates?:string[];batches:BatchView[];conflicts:string[];selected?:string;ready:boolean
 }
 export type ReadView={file:string;sha256:string;origin:string;encoding:string;start:number;lines:string[];total:number;diff?:DiffLine[];issue?:string
   changeHash?:string;practice?:{recorded:boolean;scope:string;review:string}}

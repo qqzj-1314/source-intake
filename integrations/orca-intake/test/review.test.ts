@@ -30,6 +30,8 @@ test('A11/A12 预览阶段可以核对，不创建目录。用户确认后，建
   assert.equal((await requireReview(f.session,{...h,reviewDigest:cur.digest})).c.record?.id,h.archiveId)
   const r=await f.call('reviewReport',{...h,revision:1})
   assert.ok(r.content.includes('需开发')&&r.content.includes(cur.digest))
+  assert.match(r.content,/允许定位源码的范围[\s\S]*列表显示检查提示/)
+  assert.doesNotMatch(r.content,/验收项|验收方法|责任人|AC0\d/)
   await assert.rejects(f.get({...h,hospital:'另一院'}),/医院/)
   await assert.rejects(f.get({...h,version:0}),/版本/)
 })
@@ -46,7 +48,8 @@ test('A13 同院院区、产品版本、知识修订隔离。无关资料更新�
   await assert.rejects(add({...entry,hospital:'邻院'}),/当前医院/)
   const west=await f.call('reviewGet',{...f.handle,campus:'西院区',versionName:version})
   assert.equal(west.entries.length,0)
-  for(const line of draft.clauses){line.reference={key:entry.key,revision:1};line.basis=''}
+  draft.handling!.reference={key:entry.key,revision:1}
+  draft.handling!.basis=''
   const saved=await f.store(start,draft)
   assert.equal(saved.assessment.conclusion,'development',JSON.stringify(saved.assessment.issues))
   const other=await add({...entry,key:'CFG2'})

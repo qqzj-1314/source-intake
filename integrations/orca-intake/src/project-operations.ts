@@ -38,7 +38,9 @@ export function changeProject<T>(home:string,scope:string,record:ArchiveRecord,a
   const {caseKey} = caseIdentity(record.info,record)
   const store = preparationStore(home,digest(JSON.stringify([scope,caseKey])))
   return store.exclusive(async()=>{
-    const {jobs} = await store.read()
+    const {jobs,pull,material} = await store.read()
+    if(pull && material===record.fingerprint && pull.context.expiresAt*1000>Date.now())
+      throw Error('请先在「医院拉取」中继续收取本单原任务，再处理项目目录。')
     if(jobs.some(j=>j.ack==='unknown'||['submitting','waiting','uncertain','applying','opening','reverting'].includes(j.state)))
       throw Error('本单仍有取码、导入、撤销或回执待核实。请先核实批次状态，再处理项目目录。')
     return action()

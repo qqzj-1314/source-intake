@@ -77,7 +77,7 @@ async function route(client: Client, routeId: string, signal?: AbortSignal) {
 
 // The Worker owns the durable operation lock and task record. The gateway
 // also blocks overlapping calls in one process, without retaining plaintext.
-export function createGateway(options: GatewayOptions = {}): Gateway {
+function transport(options: GatewayOptions) {
   const configDir = options.configDir ?? defaultRemoteV2Dir();
   const active = new Set<string>();
   const connect = (profileSnapshot: Profile[], managed?: Managed) =>
@@ -93,6 +93,12 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
     finally { if (lock) active.delete(lock); }
   }
 
+  return {connect, run, configDir};
+}
+
+export function createGateway(options: GatewayOptions = {}): Gateway {
+  const channel = transport(options);
+  const {connect, run, configDir} = channel;
   async function selected(routeId: string) {
     return (await profiles(configDir)).find(p => p.routeId === routeId) ?? fail();
   }
@@ -178,13 +184,31 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
       });
     },
 
+    ...transfers(channel, bound),
+  };
+}
+
+export type VerifyBinding = (binding: RemoteBinding, guard: Guard, signal?: AbortSignal) => Promise<{
+  profile: Profile;
+  verify(row?: Route, online?: boolean): Promise<void>;
+  readCaseBinding?: Managed['readCaseBinding'];
+}>;
+
+// Both flows use exactly the same encrypted task checks and persist-before-ACK
+// protocol. The reviewed flow binds the project, a paired pull binds the case.
+export function pairedTransfers(options: GatewayOptions, bound: VerifyBinding, waitMs = 20_000) {
+  return transfers(transport(options), bound, waitMs);
+}
+function transfers({connect, run}: ReturnType<typeof transport>, bound: VerifyBinding, waitMs = 0): Pick<Gateway,'submit'|'poll'> {
+  return {
     submit(input, files, record, guard, signal) {
       return run(signal, input.root, async () => {
         const binding = structuredClone(input);
         const names = exactFiles(files);
-        const {profile, verify} = await bound(binding, guard, signal);
+        const {profile, verify, readCaseBinding} = await bound(binding, guard, signal);
         let registered: RemoteContext | undefined;
         const managed: Managed = {
+          readCaseBinding,
           async beforeSubmit(context, row) {
             await verify(row, true);
             assertContext(context, binding);
@@ -214,12 +238,13 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
       return run<RemoteStatus>(signal, input.root, async () => {
         const binding = structuredClone(input), context = structuredClone(saved);
         assertContext(context, binding);
-        const {profile, verify} = await bound(binding, guard, signal);
+        const {profile, verify, readCaseBinding} = await bound(binding, guard, signal);
         if (context.proof !== proof(profile, binding, context)) fail('INVALID_RESULT');
         exactFiles(context.patterns);
         const query = {routeId: context.routeId, taskId: context.taskId, signal};
         let persisted = false;
         const managed: Managed = {
+          readCaseBinding,
           async beforeSubmit() { fail(); },
           async loadContext({routeId, taskId}) {
             if (persisted || ackOnly || routeId !== context.routeId || taskId !== context.taskId) fail('INVALID_RESULT');
@@ -259,7 +284,7 @@ export function createGateway(options: GatewayOptions = {}): Gateway {
             await verify();
             return status.status === 'confirmed' ? 'confirmed' : status.status === 'expired' ? 'expired' : 'unknown';
           }
-          const result = await client.waitTask({...query, waitMs: 0});
+          const result = await client.waitTask({...query, waitMs});
           if (persisted) return result.confirmed ? 'confirmed' : 'unknown';
           if (!result.done) return 'waiting';
           if (result.status === 'expired') return 'expired';

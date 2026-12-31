@@ -39371,7 +39371,7 @@ function sanitizeValue(value, state, depth = 0) {
   }
   return Object.fromEntries(entries);
 }
-var INBOX_KEYS = ["需求号", "标题", "接受人", "接收人", "操作时间", "创建时间", "医院", "医院名称", "发起组"];
+var INBOX_KEYS = ["需求号", "标题", "状态", "接受人", "接收人", "操作时间", "创建时间", "医院", "医院名称", "发起组"];
 function parseResponse(response, limit, inbox = false) {
   if (response?.isError) fail("REJECTED");
   if (!Array.isArray(response?.content) || response.content.length !== 1 || response.content[0]?.type !== "text" || typeof response.content[0].text !== "string" || response.content[0].text.length > 2e6) {

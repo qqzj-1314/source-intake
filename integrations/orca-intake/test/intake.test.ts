@@ -117,7 +117,7 @@ test('A07 空结果与超时分开，显示同一范围的旧时间，回显不�
   await assert.rejects(f.invoke('search',{date:'2026-02-29'}))
   await assert.rejects(f.invoke('search',{query:'2'}))
 })
-test('A08/A09 反复点击与重启只留一单，下载失败再补，私有资料不入工作区',async t=>{
+test('A08/A09 反复点击与重启只留一单，下载失败再补，原文和附件进入工作区',async t=>{
   const f=await fixture(t)
   await f.setup()
   const view=await f.invoke('detail',{number:'107'})
@@ -135,7 +135,7 @@ test('A08/A09 反复点击与重启只留一单，下载失败再补，私有资
   assert.equal(ok.info.attachments[0].state,'stored')
   assert.equal(ok.version,2)
   assert.equal((await f.invoke('recent')).rows.length,1)
-  assert.ok(!(await readFile(join(ok.root,'需求说明.md'),'utf8')).includes('私有原始标识'))
+  assert.ok((await readFile(join(ok.root,'需求说明.md'),'utf8')).includes('<p>私有原始标识</p>'))
   await f.setup('其他')
   assert.equal((await f.invoke('recent')).rows.length,0)
   await assert.rejects(f.invoke('openCase',{archiveId:a.archiveId}),/当前账号/)

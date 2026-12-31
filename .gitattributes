@@ -6,3 +6,6 @@
 *.yaml text eol=lf
 *.ps1 text eol=lf
 bin/*.mjs linguist-generated=true
+orca/** text eol=lf linguist-generated=true
+integrations/orca-intake/src/*.css text eol=lf
+integrations/orca-intake/checks/*.ts text eol=lf

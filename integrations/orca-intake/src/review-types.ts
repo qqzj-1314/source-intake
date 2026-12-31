@@ -8,15 +8,22 @@ export type KnowledgeEntry=EvidenceKey & Site & {
   source:string;checkedAt:string;validUntil:string;content:string;retired:boolean
 }
 export type EvidenceEvent={key:string;revision:number;action:'import'|'retire'|'restore';at:string;actor:string;from?:number}
-export type Clause={
-  id:string;requirement:string;acceptance:string;route:Disposition
+export type Handling={
+  route:Disposition
   basis:string;reference?:EvidenceKey;verified:boolean
   siteVersion:boolean;permission:boolean;setting:boolean
-  owner:string;next:string;rollback:string
+  next:string;rollback:string
+}
+export function pendingHandling():Handling {
+  return {route:'pending',basis:'',verified:false,siteVersion:false,permission:false,setting:false,next:'',rollback:''}
+}
+// Old versions keep their individual decisions and the exact approved subset.
+export type Clause=Handling & {
+  id:string;requirement:string;acceptance:string;owner:string
 }
 export type SpecDraft=Site & {
   scope:string;excluded:string;preserve:string;confirmedBy:string;reason:string
-  clauses:Clause[];attachments:string[]
+  handling?:Handling;clauses:Clause[];attachments:string[]
 }
 export type DecisionLine={id:string;result:Disposition;issues:string[];sources:string[]}
 export type Assessment={

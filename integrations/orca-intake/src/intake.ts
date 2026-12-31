@@ -3,11 +3,13 @@ import { createArchive } from './archive'
 import { workspace, stale } from './archive-disk'
 import { projectName } from './project-name'
 import { changeProject, confirmations } from './project-operations'
-import { integer } from './case-context'
+import { caseIdentity, integer } from './case-context'
+import { preparationStore } from './prepare-store'
+import { projectRoundPath, publishSources } from './project-materials'
 import { flatten } from './archive-input'
 import { createBos } from './bos'
 import { byStatus } from './inbox-status'
-import { field, digest, epochError, profiles, type Identity } from './profile'
+import { field, digest, profiles, type Identity } from './profile'
 import { openState, privateHome } from './local'
 import { selectFiles } from './picker'
 import { openWorkspaceFile, type WorkspaceHost } from './workspace'
@@ -17,22 +19,21 @@ import type { OrcaWorkerApi } from 'orca/worker'
 
 export type Params = Record<string,unknown>
 type Ticket = {info:CaseInfo;epoch:string;until:number;existing?:ArchiveRecord}
-export const inputObject=(input:unknown):Params=>{
-  if(input===null||typeof input!=='object'||Array.isArray(input))throw Error('请求内容无效。')
-  return input as Params
-}
+export {inputObject} from './input-fields.ts'
 export function publicInfo({raw,linked,...safe}:CaseInfo):CaseInfo {
   return {...safe,linked:linked.map(publicInfo)}
 }
 export function archiveRow(r:ArchiveRecord):CaseRow {
   return {key:'archive-'+r.id,archiveId:r.id,root:r.root,archivedAt:r.updatedAt,version:r.version,info:publicInfo(r.info),...workspace(r)}
 }
-function boundedRows(rows:CaseRow[]){
+const pageLimit = 100
+function boundedRows<T>(rows:T[], convert:(item:T)=>CaseRow, offset=0){
   const out:CaseRow[]=[]
   let size=0
-  for(const row of rows){
+  for(let i=offset;i<rows.length && out.length<pageLimit;i++){
+    const row=convert(rows[i])
     size+=Buffer.byteLength(JSON.stringify(row))
-    if(out.length>=100||size>768_000)break
+    if(size>768_000)break
     out.push(row)
   }
   return out
@@ -50,7 +51,7 @@ function listPage(saved:InboxSnapshot,filter:string,next?:unknown):Listings {
     if(!Number.isSafeInteger(offset)||offset<1||offset>=matches.length||cursor!==prefix+offset)
       throw Error('列表已更新，请重新查询。')
   }
-  const rows=boundedRows(matches.slice(offset))
+  const rows=boundedRows(matches,row=>row,offset)
   if(!rows.length&&offset<matches.length)throw Error('单条列表资料过大，请按单号直接查询。')
   const end=offset+rows.length
   return {...rest,rows,total:matches.length,statuses,snapshot:token,...(end<matches.length?{next:prefix+end}:{})}
@@ -102,7 +103,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
   async function createPreview(info:CaseInfo,identity:Identity,warning?:string){
     const {settings,profile}=identity
     const store=createArchive(home,profile)
-    const existing=(await store.list('all')).find(r=>r.info.number===info.number && r.info.source===info.source)
+    const existing=(await store.matching(info.source,[info.number])).get(info.number)
     const suggested=existing?.info.hospital || (info.group?await store.suggest(info.group):'')
     const key=randomUUID()
     await auth.requireCurrent(settings.epoch)
@@ -111,7 +112,6 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     tickets.set(key,{info:structuredClone(info),epoch:settings.epoch,existing,until:Date.now()+30*60_000})
     const issues:string[]=warning?[warning]:[]
     if(info.hospital && suggested && info.hospital!==suggested)issues.push('来源医院与已登记的归属不一致，请先核对。')
-    if(flatten(info).some(f=>f.critical&&f.state!=='verified'))issues.push('存在未核实的关键附件，可先建档，不能据此直接取码。')
     return {key,...(existing?workspace(existing):{}),info:publicInfo(info),suggested,issues,archiveId:existing?.id,root:existing?.root,version:existing?.version,archivedAt:existing?.updatedAt}
   }
   function ticket(key:unknown,id:Identity){
@@ -139,8 +139,9 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
   }
   async function recent(p:Params):Promise<Listings>{
     const {identity,archive}=await state(p.epoch)
-    const all=(await archive.list(p.pending===true?'pending':'active')).map(archiveRow)
-    const rows=boundedRows(all)
+    // The extra row detects truncation without inspecting more project directories.
+    const all=await archive.list(p.pending===true?'pending':'active',pageLimit+1)
+    const rows=boundedRows(all,archiveRow)
     await auth.requireCurrent(p.epoch)
     return {rows,at:new Date().toISOString(),account:identity.settings.account,...(rows.length<all.length?{error:'当前显示最近 '+rows.length+' 条，更多档案可按单号查找。'}:{})}
   }
@@ -161,7 +162,7 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     }
     try{
       const items=await lookup(identity,'list',()=>getBos(identity).list(acceptor,{query,date:date||undefined,date2:date2||undefined},signal))
-      const active=new Map((await archive.list('all')).filter(x=>x.info.source==='BOS').map(x=>[x.info.number,x]))
+      const active=await archive.matching('BOS',items.map(item=>item.number))
       const all=items.map(info=>{
         const existing=active.get(info.number)
         return {info:publicInfo(info),workspace:existing?workspace(existing).workspace:undefined,key:'list-'+info.number,archiveId:existing?.id,root:existing?.root,version:existing?.version}
@@ -279,6 +280,23 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
     cache.clear()
     return archiveRow(saved)
   }
+  async function projectNotes(p:Params,save=false){
+    const {identity,archive}=await state(p.epoch)
+    const id=field(p.archiveId,'档案',128,true)
+    const version=integer(p.version,'版本',1)
+    if(!save){
+      const {record}=await archive.inspect(id,version)
+      if(record.retiredAt)throw stale()
+      const owner=digest(JSON.stringify([identity.profile.scope,caseIdentity(record.info,record).caseKey]))
+      const data=await preparationStore(home,owner).read()
+      if(data.jobs.length)publishSources(record,data.jobs)
+    }
+    await auth.requireCurrent(p.epoch)
+    const result=await archive.projectNotes(id,version,save?{notes:p.notes,stamp:p.stamp}:undefined)
+    await auth.requireCurrent(p.epoch)
+    if(result.notes.length>60000)throw Error('补充说明超过 60000 字，请直接在项目中编辑补充说明.md。')
+    return result
+  }
   const actions:Record<string,(p:Params,signal?:AbortSignal)=>Promise<unknown>>={
     settings:async()=>(await auth.current()).settings,
     saveSettings:p=>write(async()=>{
@@ -291,6 +309,16 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
       return result
     }),
     recent,search,detail,legacy,manual,file:(p,s)=>write(()=>file(p,s)),
+    projectNotes:p=>write(()=>projectNotes(p)),
+    saveProjectNotes:p=>write(()=>projectNotes(p,true)),
+    openProjectRound:async p=>{
+      const {record,location}=await inspected(p)
+      if(location.workspace||record.retiredAt)throw stale()
+      const file=projectRoundPath(record,integer(p.round,'修改次数',1))
+      await auth.requireCurrent(p.epoch)
+      await openWorkspaceFile(record.root,file,{host:host as unknown as WorkspaceHost,register:true})
+      return {path:file}
+    },
     discardPreview,discardArchive:(p,s)=>write(()=>change(p,'discard',s)),
     refile:(p,s)=>write(()=>change(p,'refile',s)),
     workspaceStatus:async p=>(await inspected(p)).location,
@@ -298,10 +326,11 @@ export function intake(host:OrcaWorkerApi, deps:{home?:string;env?:NodeJS.Proces
       const {archive}=await state(p.epoch)
       const saved=await archive.get(field(p.archiveId,'档案',128,true))
       await auth.requireCurrent(p.epoch)
+      await archive.projectNotes(saved.id,saved.version)
       await openWorkspaceFile(saved.root,'需求说明.md',{host:host as unknown as WorkspaceHost,register:true})
       return {path:saved.root}
     }
   }
-  return {home,state,write,ticket,actions,host,pick:deps.pick||selectFiles,close:async()=>{await client?.close()}}
+  return {home,state,write,ticket,collectFiles,actions,host,pick:deps.pick||selectFiles,close:async()=>{await client?.close()}}
 }
 export type Intake=ReturnType<typeof intake>

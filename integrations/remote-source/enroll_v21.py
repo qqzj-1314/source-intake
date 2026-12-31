@@ -158,7 +158,7 @@ def submit_enrollment(state_dir, base_url, issuer_pk, identity, atelier_cfg, pas
     if not at_url or not at_user:
         raise ValueError("请填写 Atelier Web 地址与账号")
     norm_policy = scope_v2.validate_policy(policy)
-    if not (norm_policy["classes"] or norm_policy["packages"] or norm_policy["webDirs"]):
+    if norm_policy["version"] == 1 and not (norm_policy["classes"] or norm_policy["packages"] or norm_policy["webDirs"]):
         raise ValueError("本地白名单为空（默认拒绝所有文件）：请至少配置一项精确类、类包或 Web 目录并确认范围")
     digest = scope_v2.policy_sha256(norm_policy)
 

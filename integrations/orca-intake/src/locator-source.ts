@@ -39,18 +39,22 @@ function encodedGB(text: string) {
   return Buffer.from(createMultibyteEncoder('gb18030')(text));
 }
 
-export function decodeSource(file: string, bytes: Uint8Array): LocatorSource {
+// Import checks must cover the complete text, including any tail omitted from the locator.
+export function decodeFullSource(file: string, bytes: Uint8Array): LocatorSource & {encoding:string} {
   const name = sourceName(file);
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BATCH) {
     throw Error('文件不能为空或超过 16 MiB。');
   }
   const details = { file: name, sha256: hashed(bytes), bytes: bytes.byteLength };
-  const opaque = () => ({ ...details, text: '', unknownEncoding: true });
+  const opaque = () => ({ ...details, text: '', unknownEncoding: true, encoding: '未知' });
+  let encoding: string;
   let text: string;
   try {
     const bom = bytes[0] * 256 + bytes[1];
     const codec = bom === 0xfffe ? 'utf-16le' : bom === 0xfeff ? 'utf-16be' : 'utf-8';
     text = new TextDecoder(codec, { fatal: true }).decode(bytes);
+    encoding = codec === 'utf-16le' ? 'UTF-16 LE' : codec === 'utf-16be' ? 'UTF-16 BE'
+      : bom === 0xefbb && bytes[2] === 0xbf ? 'UTF-8 BOM' : 'UTF-8';
   } catch {
     // A malformed UTF-8 BOM must not become a plausible legacy encoding.
     if ((bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) ||
@@ -58,9 +62,20 @@ export function decodeSource(file: string, bytes: Uint8Array): LocatorSource {
     try {
       text = createMultibyteDecoder('gb18030')(bytes);
       if (!encodedGB(text).equals(bytes)) return opaque();
+      encoding = 'GB18030';
     } catch { return opaque(); }
   }
   if (CONTROL.test(text) || text.includes('\ufffd')) return opaque();
+  return { ...details, text, encoding };
+}
+
+export function decodeSource(file: string, bytes: Uint8Array): LocatorSource {
+  const { encoding: _encoding, ...preview } = sourcePreview(file, bytes);
+  return preview;
+}
+
+export function sourcePreview(file: string, bytes: Uint8Array): LocatorSource & {encoding:string} {
+  const { text, ...details } = decodeFullSource(file, bytes);
   if (text.length <= MAX_TEXT) return { ...details, text };
   const end = /[\ud800-\udbff]/.test(text[MAX_TEXT - 1]) ? MAX_TEXT - 1 : MAX_TEXT;
   return { ...details, text: text.slice(0, end), truncated: true };

@@ -6,8 +6,11 @@ import { join } from 'node:path'
 import { JSDOM } from 'jsdom'
 import { deskFixture } from './desk-fixture'
 import { locatorFixture } from './locator-fixture'
+import { fixture as relayFixture, item as wireSource } from './gateway-fixtures'
+import { createPullReader, pairedPolicy } from '../src/pull-reader'
 import { setupRig } from './prepare-rig'
-import { js } from './prepare-cases'
+import { js, page, cls } from './prepare-cases'
+import { attach, fakeSite, importRows } from './directory-fixture'
 import type { BatchView, PreparationView, StageFile } from '../src/prepare-types'
 import type { CaseHandle } from '../src/review-types'
 
@@ -60,6 +63,13 @@ async function mount(t: TestContext, f: Fixture, previewFromList = true) {
     field(label).click()
     await idle()
   }
+  async function expandFiles() {
+    doc.querySelector<HTMLElement>('.pr-tools:not([open]) > summary')?.click()
+    const files = get('.pr-batch [data-prepare-section="files"]')
+    const opened = new Promise<void>(resolve => files.addEventListener('toggle', () => resolve(), { once: true }))
+    get('summary', files).click()
+    await opened
+  }
   async function preview() {
     await click('BOS 需求')
     get('.case-row').click()
@@ -73,7 +83,7 @@ async function mount(t: TestContext, f: Fixture, previewFromList = true) {
   }
   const count = (name: string) => calls.filter(c => c.name === name).length
   const latest = (name: string) => calls.findLast(c => c.name === name)!.input
-  return { doc, calls, get, field, fill, click, idle, toggle, count, latest }
+  return { doc, calls, get, field, fill, click, idle, toggle, count, latest, expandFiles }
 }
 
 
@@ -125,6 +135,7 @@ test('A21 确认范围和已记住设备只需一次开始，按返回的档案�
     return archive(input)
   })
   const ui = await mount(t, f)
+  await ui.click('源码定位')
   assert.ok(ui.calls.filter(c => c.name.startsWith('prepare')).every(c => c.name === 'prepareGet'))
   const start = ui.field('建档并取 1 个文件')
   assert.match(ui.get('.pr-remote').textContent!, /合成只读设备/)
@@ -141,7 +152,8 @@ test('A21 确认范围和已记住设备只需一次开始，按返回的档案�
   assert.equal(ui.count('file'), 0)
   assert.equal(ui.count('recent'), 2)
   assert.match(ui.get('.ib-location').textContent!, /已建档/)
-  assert.match(ui.get('.pr-batch').textContent!, /已打开/)
+  assert.equal(ui.get('.pr-summary dd').textContent, 'Entry.js')
+  assert.doesNotMatch(ui.get('.pr-batch').textContent!, /已打开/)
   assert.equal(ui.latest('prepareGet').archiveId, state.handle.archiveId)
   assert.equal(ui.doc.querySelector('.pr-main'), null)
   assert.equal(ui.doc.querySelector('.case-row.active, .case-row[aria-current=true]')?.textContent?.includes(f.info.title)
@@ -164,6 +176,7 @@ test('A22 选择设备必须显式列出并确认，编辑清单立即撤销操�
     return state
   })
   const ui = await mount(t, f)
+  await ui.click('源码定位')
   assert.equal(ui.count('prepareTargets'), 0)
   assert.equal(ui.doc.querySelector('.pr-main'), null)
   await ui.click('查看配对设备')
@@ -217,6 +230,7 @@ test('A23 发送后断线只可显式重读本机记录，收到等待任务前�
     throw Error('模拟断线')
   })
   const ui = await mount(t, f, false)
+  await ui.click('源码定位')
   await ui.click('取 1 个文件')
   assert.equal(ui.count('prepareStart'), 1)
   assert.equal(ui.doc.querySelector('.pr-main'), null)
@@ -226,7 +240,7 @@ test('A23 发送后断线只可显式重读本机记录，收到等待任务前�
   assert.equal(ui.count('prepareResume'), 0)
 })
 
-test('A24 缺件和新增引用只补本人勾选项，保留原批和待核实提示', async t => {
+test('A24 摘要不列引用，展开文件与操作仍可只补本人勾选项', async t => {
   const { f, plan } = await authorised(t)
   await f.archive()
   const first = batch({ planId: plan.id, ack: 'confirmed', ready: false,
@@ -240,7 +254,11 @@ test('A24 缺件和新增引用只补本人勾选项，保留原批和待核实�
     return state
   })
   const ui = await mount(t, f, false)
-  assert.match(ui.get('.pr-batch').textContent!, /调用参数待核实/)
+  await ui.click('源码定位')
+  assert.doesNotMatch(ui.get('.pr-batch').textContent!, /调用参数待核实|发现新引用|待核对引用/)
+  assert.equal((ui.get('.pr-tools') as HTMLDetailsElement).open, false)
+  ui.get('.pr-tools > summary').click()
+  ui.get('.pr-tools details > summary').click()
   assert.equal(ui.field('确认补取所选文件').disabled, true)
   assert.equal(ui.count('prepareSupplement'), 0)
   await ui.click('补取 Missing.csp')
@@ -305,7 +323,8 @@ test('A25 无核对也能跨目录补入，取消和收起不丢选择，先只�
   assert.equal(ui.latest('prepareImport').entry, 'Third.css')
   assert.equal(ui.latest('prepareImport').revision, 2)
   assert.equal(ui.count('prepareTargets') + ui.count('prepareStart') + ui.count('reviewSave'), 0)
-  assert.match(ui.get('.pr-batch').textContent!, /已打开.*仍需核实/s)
+  assert.equal(ui.get('.pr-summary dd').textContent, 'Third.css')
+  assert.doesNotMatch(ui.get('.pr-batch').textContent!, /已打开|仍需核实/)
   assert.equal(ui.latest('prepareGet').archiveId, state.handle.archiveId)
 })
 
@@ -339,11 +358,14 @@ test('A26 编码未知或同名冲突阻止导入，逐个移除携带对应摘�
   assert.equal(ui.count('prepareImport'), 0)
 })
 
-test('已归档的单据固定显示源码入口和说明，多个引用折叠，切换状态时按钮同步更新', async t => {
+test('旧档仅列项目主入口、主 JS 和主方法，移除引用与缺件长文，保留打开入口', async t => {
   const f = await deskFixture(t)
   f.info.group = f.info.hospital
   await f.archive()
-  const current = batch({ kind:'local', ready:false, unresolved:['第 1 行引用','第 7 行引用'] })
+  const current = batch({ kind:'local', ready:false, entry:page, items:[example(page,'a','written')],
+    message:'本地副本已打开。仍有缺件或待确认引用，请核对清单。',
+    project:{batch:'job-1',entry:page,script:js,method:'web.Queue.List'},
+    missing:['Absent.js'], discovered:['web.Helper.cls'], unresolved:Array(80).fill('第 7 行引用') })
   const {state,on} = simulated(f,{batches:[current]})
   on('prepareOpen', () => {
     state.batches = [batch({kind:'local', canOpen:false, canRevert:false, state:'blocked', ready:false})]
@@ -351,14 +373,15 @@ test('已归档的单据固定显示源码入口和说明，多个引用折叠�
   })
   const ui = await mount(t, f, false)
   assert.equal(ui.get('.origin').textContent!.split(f.info.hospital).length,2)
-  assert.equal(ui.get('.pr-entry').textContent,'Entry.js')
-  assert.equal((ui.get('.pr-issues') as HTMLDetailsElement).open,false)
-  assert.match(ui.get('.pr-issues summary').textContent!,/2 项/)
-  assert.match(ui.get('.pr-issues').textContent!,/第 7 行引用/)
+  assert.deepEqual([...ui.get('.pr-summary').children].map(n => n.textContent),
+    ['项目主入口',page,'主 JS',js,'主方法','web.Queue.List'])
+  assert.doesNotMatch(ui.get('.pr-batch').textContent!, /已打开|缺件|引用|web.Helper|Absent|仍需核实/)
+  assert.equal(ui.doc.querySelector('.pr-batch .pr-attention, .pr-batch .pr-message'),null)
+  assert.equal((ui.get('.pr-tools') as HTMLDetailsElement).open,false)
   assert.equal(ui.get('footer .primary').textContent,'打开入口')
   assert.equal(ui.get('footer .secondary').textContent,'打开需求说明')
   await ui.click('打开入口')
-  assert.equal(ui.latest('prepareOpen').file,'Entry.js')
+  assert.equal(ui.latest('prepareOpen').file,page)
   assert.equal(ui.latest('prepareOpen').batch,current.id)
   assert.equal(ui.count('prepareImport')+ui.count('prepareStart'),0)
   assert.equal(ui.doc.querySelector('footer [aria-label="打开入口"]'),null)
@@ -388,12 +411,21 @@ test('A27 已导入未打开只续办本批，按原始摘要对比后经明确�
   await ui.click('继续打开入口')
   assert.equal(ui.latest('prepareResume').batch, original.id)
   assert.equal(ui.count('prepareImport') + ui.count('prepareStart'), 0)
+  assert.equal(ui.doc.querySelector('.pr-file'), null)
+  await ui.expandFiles()
+  assert.equal(ui.doc.querySelectorAll('.pr-file').length, 1)
+  assert.equal(ui.count('prepareRead'), 0)
   await ui.click('查看差异 Entry.js')
   assert.equal(ui.latest('prepareRead').mode, 'diff')
   assert.equal(ui.latest('prepareRead').batch, original.id)
   assert.equal(ui.latest('prepareRead').sha256, original.items[0].sha256)
   assert.equal(ui.get('.pr-code .remove code').textContent, '旧版')
   assert.equal(ui.get('.pr-code .add code').textContent, '新版')
+  const viewer = ui.get('.pr-code')
+  ui.get('.pr-batch [data-prepare-section="files"] > summary').click()
+  await ui.expandFiles()
+  assert.equal(ui.get('.pr-code'), viewer)
+  assert.equal(ui.count('prepareRead'), 1)
   assert.equal(ui.field('确认撤回本批').disabled, true)
   assert.equal(ui.count('prepareRevert'), 0)
   ui.toggle('确认仅撤回本批未修改的文件，保留后续修改')
@@ -411,6 +443,7 @@ test('A24 离线保留档案，继续取码需当前已确认范围，改动后�
     canRetry: true, ready: false, message: '设备离线，已保留档案。' })
   simulated(f, { batches: [job], targetId: 'mine' })
   const ui = await mount(t, f, false)
+  await ui.click('源码定位')
   assert.match(ui.get('.pr-batch').textContent!, /设备离线/)
   assert.equal(ui.count('prepareResume'), 0)
   const stale = ui.field('继续取 1 个文件')
@@ -446,6 +479,7 @@ test('A25/A27 打包界面经真实 Worker 选源、建档、核对副本并撤�
   assert.equal(job.ready, false)
   assert.equal(job.items[0].encoding, 'UTF-8 BOM')
   assert.match(ui.get('.pr-batch').textContent!, /尚未打开/)
+  await ui.expandFiles()
   await ui.click('查看差异 Entry.js')
   assert.match(ui.get('.pr-reader').textContent!, /字节相同/)
   assert.equal(ui.latest('prepareRead').batch, job.id)
@@ -464,6 +498,7 @@ test('A21 模拟设备经打包界面一次开始，真实 Worker 与 Python 引
   const rig = await setupRig(t)
   const permission = await rig.authorize()
   const ui = await mount(t, rig.f)
+  await ui.click('源码定位')
   assert.equal(rig.state.puts.length, 0)
   assert.equal(ui.count('prepareTargets'), 0)
   const start = ui.field('建档并取 1 个文件')
@@ -474,8 +509,347 @@ test('A21 模拟设备经打包界面一次开始，真实 Worker 与 Python 引
   assert.deepEqual(rig.state.opens, ['frontend/' + js])
   assert.equal(ui.count('prepareStart'), 1)
   assert.equal(ui.latest('prepareStart').planId, permission.plan.id)
-  assert.match(ui.get('.pr-batch').textContent!, /已打开/)
+  assert.deepEqual([...ui.doc.querySelectorAll('.pr-summary dd')].map(n => n.textContent), [js,js,'—'])
   assert.equal(ui.doc.querySelector('.pr-main'), null)
   assert.ok(ui.latest('prepareGet').archiveId)
   assert.equal(ui.count('prepareImport') + ui.count('prepareSupplement'), 0)
+})
+
+test('普通需求只查本组源码，勾选推荐和缺失类后带回，逐个粘贴、预览并离线导入', async t => {
+  const f = await deskFixture(t)
+  await attach(f)
+  const folder = join(f.parent, 'example/src/frontend/one')
+  await writeFile(join(folder, js), [
+    'serverCall("web.Queue","List")', 'serverCall("web.Queue","Save")',
+    'serverCall("web.Hidden","First")', 'serverCall("web.Hidden","Second")',
+  ].join('\n'))
+  await importRows(f.call, 'source')
+  const ui = await mount(t, f)
+  await ui.click('用本单检索源码目录')
+  assert.equal(ui.field('医院与版本').value, '')
+  assert.equal(ui.doc.querySelector('[aria-label="回到本单核对"]'), null)
+  assert.equal(ui.get('.dx-detail h2').textContent, 'Queue.csp')
+  assert.equal(ui.get('.dx-local').querySelectorAll('input:checked').length, 1)
+  await ui.click('只选入口和推荐')
+  assert.equal(ui.get('.dx-local').querySelectorAll('input:checked').length, 3)
+  assert.equal(ui.doc.querySelectorAll('[aria-label="加入待补 web.Hidden.cls"]').length, 1)
+  assert.equal(ui.field('加入待补 web.Hidden.cls').checked, false)
+  await ui.click('加入待补 web.Hidden.cls')
+  await ui.click('带回本单粘贴')
+  assert.equal(ui.doc.querySelector('.dx'), null)
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, js, cls, 'web.Hidden.cls'])
+  assert.equal(ui.field('源码文件名').value, page)
+  assert.equal(ui.doc.activeElement, ui.field('源码内容'))
+  assert.equal(ui.count('preparePaste'), 0)
+  assert.equal(ui.count('prepareImport'), 0)
+  const first = '  <title>会诊统计</title>\n<script src="Queue.js"></script>\n'
+  ui.fill('源码内容', first)
+  ui.fill('待补文件', js)
+  const second = '// 中文\nconst total = 1;\nserverCall("web.Queue","List")\n'
+  ui.fill('源码内容', second)
+  ui.fill('待补文件', page)
+  assert.equal(ui.field('源码内容').value, first)
+  await ui.click('加入源码清单')
+  assert.equal(ui.latest('preparePaste').text, first)
+  assert.equal(ui.field('源码文件名').value, js)
+  assert.equal(ui.field('源码内容').value, second)
+  await ui.click('建档并导入')
+  assert.equal(ui.count('prepareImport'), 0)
+  assert.match(ui.get('.pr-alerts').textContent!, /未加入清单/)
+  assert.equal(ui.field('源码内容').value, second)
+  await ui.click('加入源码清单')
+  assert.equal(ui.field('源码文件名').value, cls)
+  const bad = 'Class web.Other\n{}'
+  ui.fill('源码内容', bad)
+  await ui.click('加入源码清单')
+  assert.match(ui.get('.pr-alerts').textContent!, /声明不一致/)
+  assert.equal(ui.field('源码内容').value, bad)
+  ui.fill('源码内容', 'Class web.Queue Extends %RegisteredObject\n{\n}\n')
+  await ui.click('加入源码清单')
+  assert.equal(ui.field('源码文件名').value, 'web.Hidden.cls')
+  await ui.click('移出待补')
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, js, cls])
+  assert.equal(ui.get('.pr-files').querySelectorAll('.pr-file').length, 3)
+  await ui.click('只读查看 ' + page)
+  assert.match(ui.get('.pr-reader').textContent!, /手工粘贴.*会诊统计/s)
+  assert.equal(ui.doc.querySelector('.pr-reader script'), null)
+  assert.equal(existsSync(f.baseDir), false)
+  await ui.click('建档并导入')
+  assert.ok(ui.get('.ib-location'))
+  const view = await f.call<PreparationView>('prepareGet', ui.latest('prepareGet'))
+  assert.deepEqual(view.candidates, [])
+  assert.deepEqual(view.batches[0].requested, [page, js, cls])
+  assert.deepEqual(view.batches[0].project, {batch:view.batches[0].id,entry:page,script:js,method:'web.Queue.List'})
+  assert.deepEqual([...ui.doc.querySelectorAll('.pr-summary dd')].map(n => n.textContent), [page,js,'web.Queue.List'])
+  assert.equal(readFileSync(join(view.root!, 'frontend', page), 'utf8'), first)
+  assert.equal(readFileSync(join(view.root!, 'frontend', js), 'utf8'), second)
+  assert.equal(ui.count('prepareStart') + ui.count('prepareTargets') + ui.count('reviewSave') + ui.count('locateFreeze'), 0)
+})
+
+test('无目录也可直接粘贴完整类，空白和过大内容不发送，打开目录和选文件不丢草稿', async t => {
+  const f = await deskFixture(t)
+  const ui = await mount(t, f)
+  await ui.click('粘贴代码')
+  ui.fill('源码内容', '    ')
+  await ui.click('加入源码清单')
+  assert.match(ui.get('.pr-paste').textContent!, /先粘贴/)
+  ui.fill('源码内容', '测'.repeat(320000))
+  await ui.click('加入源码清单')
+  assert.match(ui.get('.pr-paste').textContent!, /过大/)
+  assert.equal(ui.count('preparePaste'), 0)
+  const code = 'Class web.Pasted Extends %RegisteredObject\n{\n}\n'
+  ui.fill('源码内容', code)
+  await ui.click('用本单检索源码目录')
+  await ui.click('返回需求')
+  await ui.click('选择本地文件')
+  await ui.click('关闭补入')
+  await ui.click('粘贴代码')
+  assert.equal(ui.field('源码内容').value, code)
+  await ui.click('加入源码清单')
+  assert.equal(ui.field('源码内容').value, '')
+  assert.equal(ui.count('preparePaste'), 1)
+  await ui.click('只读查看 web.Pasted.cls')
+  assert.match(ui.get('.pr-reader').textContent!, /Class web.Pasted/)
+  assert.equal(ui.count('prepareStart') + ui.count('prepareImport'), 0)
+})
+
+test('已核对首轮清单可直接粘贴，无需设备', async t => {
+  const { f, plan } = await authorised(t)
+  const ui = await mount(t, f)
+  await ui.click('源码定位')
+  await ui.click('按清单粘贴代码')
+  assert.deepEqual(ui.latest('prepareCandidates').files, plan.files)
+  assert.equal(ui.field('源码文件名').value, plan.files[0])
+  assert.equal(ui.count('prepareTargets') + ui.count('prepareStart'), 0)
+})
+
+test('其他医院不能带回，本单重开可继续待补，已入清单不重复提示', async t => {
+  const f = await deskFixture(t)
+  await attach(f)
+  await importRows(f.call, 'source')
+  await importRows(f.call, 'menu', { ...fakeSite, hospital: '其他测试医院' })
+  const ui = await mount(t, f)
+  await ui.click('用本单检索源码目录')
+  ui.fill('医院与版本', '0')
+  await ui.idle()
+  assert.equal(ui.doc.querySelector('[aria-label="带回本单粘贴"]'), null)
+  ui.fill('医院与版本', '')
+  await ui.idle()
+  await ui.click('只选入口和推荐')
+  await ui.click('带回本单粘贴')
+  ui.fill('源码内容', '<title>页面</title>')
+  await ui.click('加入源码清单')
+  await ui.click('用本单检索源码目录')
+  await ui.click('带回本单粘贴')
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, js, cls])
+  const again = await mount(t, f)
+  assert.match(again.get('.pr-top').textContent!, /待补 2 个.*已选 1 个/)
+  await again.click('粘贴代码')
+  assert.equal(again.field('源码文件名').value, js)
+  const old = ui.field('加入源码清单')
+  await ui.click('返回列表')
+  old.click()
+  await ui.idle()
+  assert.equal(ui.count('preparePaste'), 1)
+})
+
+test('BOS 只有发起组时可在目录确认本单医院，保留选中的入口和脚本', async t => {
+  const f = await deskFixture(t)
+  f.info.hospital = ''
+  await attach(f)
+  await importRows(f.call, 'source')
+  const ui = await mount(t, f)
+  await ui.click('用本单检索源码目录')
+  await ui.click('只选入口和直接引用')
+  await ui.click('带回本单粘贴')
+  assert.equal(ui.count('prepareCandidates'), 0)
+  assert.equal(ui.doc.activeElement, ui.field('本单归属医院'))
+  ui.fill('本单归属医院', '测试医院')
+  await ui.click('带回本单粘贴')
+  assert.equal(ui.doc.querySelector('.dx'), null)
+  assert.equal(ui.field('归属医院').value, '测试医院')
+  assert.deepEqual(ui.latest('prepareCandidates').files, [page, js])
+  assert.equal(ui.latest('prepareCandidates').hospital, '测试医院')
+  assert.equal(ui.field('源码文件名').value, page)
+  assert.equal(ui.count('file') + ui.count('prepareTargets') + ui.count('prepareStart'), 0)
+})
+
+test('最近处理的已建档单据从三个待补文件拉取，原路径只读预览后才按本单导入', async t => {
+  const rig = await setupRig(t)
+  const relay = await relayFixture(t)
+  Object.assign(relay.a.route, { standardName: rig.menu.hospital, campus: rig.menu.campus, policySha256: pairedPolicy })
+  const names = [page, js, cls]
+  const requested = ['imedical/web/' + page, 'imedical/web/' + js, cls]
+  relay.faults.onPut = async task => {
+    assert.deepEqual(task.request.patterns, requested)
+    relay.seal(task.status.taskId, { files: requested.map((name,i) => wireSource(name, Buffer.from(rig.source.get(names[i])!))) })
+  }
+  rig.deps.pullReader = createPullReader({ configDir: relay.configDir, fetchImpl: relay.fetchImpl, waitMs: 0 })
+  const h = await rig.f.archive()
+  const draft = await rig.prep(h, 'prepareCandidates', { files: names, revision: 0 })
+  const ui = await mount(t, rig.f, false)
+  assert.equal(ui.count('preparePullTargets'), 0)
+  await ui.click('粘贴代码')
+  assert.equal(ui.field('源码文件名').value, page)
+  await ui.click('医院拉取')
+  const option = ui.get('select[aria-label="已绑定医院"] option:not([disabled]):not([value=""])') as HTMLOptionElement
+  ui.fill('已绑定医院', option.value)
+  ui.toggle('拉取全部待补（3 个）')
+  await ui.click('拉取源码')
+  assert.deepEqual(relay.events, ['PUT', 'GET result', 'ACK'])
+  assert.equal(rig.state.opens.length, 0)
+  assert.equal(ui.count('prepareImport'), 0)
+  const path = join(draft.root!, 'frontend', page)
+  assert.equal(existsSync(path), false)
+  await ui.click('只读查看 ' + page)
+  assert.match(ui.get('.pr-reader').textContent!, /列表显示检查提示/)
+  await ui.click('导入本地文件')
+  assert.deepEqual(rig.state.opens, ['frontend/' + page])
+  assert.equal(readFileSync(path,'utf8'), rig.source.get(page))
+  assert.deepEqual((await rig.prep(h)).candidates, [])
+  assert.equal(ui.count('prepareStart') + ui.count('file'), 0)
+})
+
+test('已建档需求可以跨院拉取，保留原医院归属和项目绑定', async t => {
+  const rig = await setupRig(t)
+  const relay = await relayFixture(t)
+  const owner = '示例甲医院', source = '示例乙医院'
+  Object.assign(rig.f.info, { hospital: owner, number: '2102' })
+  Object.assign(relay.b.route, { standardName: source, policySha256: pairedPolicy })
+  rig.deps.pullReader = createPullReader({ configDir: relay.configDir, fetchImpl: relay.fetchImpl, waitMs: 0 })
+  const handle = await rig.f.archive(await rig.f.select())
+  const draft = await rig.prep(handle, 'prepareCandidates', { files: [page], revision: 0 })
+  await relay.bindRow(draft.root!, relay.a.routeId)
+  const before = await relay.bindings()
+  relay.faults.onPut = async task => {
+    assert.equal(task.pair, relay.b)
+    assert.deepEqual(task.request.patterns, ['imedical/web/' + page])
+    assert.ok(!JSON.stringify(task.request).includes(owner))
+    relay.seal(task.status.taskId, { files: [wireSource(task.request.patterns[0], Buffer.from('<title>模拟页面</title>'))] })
+  }
+  const ui = await mount(t, rig.f, false)
+  await ui.click('医院拉取')
+  assert.equal(ui.field('已绑定医院').value, '')
+  assert.equal(ui.field('拉取源码').disabled, true)
+  const option = ui.get('select[aria-label="已绑定医院"] option:not([disabled]):not([value=""])') as HTMLOptionElement
+  assert.ok(option.textContent!.includes(source))
+  ui.fill('已绑定医院', option.value)
+  assert.match(ui.get('.pr-pull').textContent!, /需求归属「示例甲医院」.*源码取自「示例乙医院/)
+  assert.equal(ui.field('拉取源码').disabled, false)
+  await ui.click('拉取源码')
+  assert.deepEqual(relay.events, ['PUT','GET result','ACK'])
+  await ui.click('只读查看 ' + page)
+  assert.ok(ui.get('.pr-reader').textContent!.includes(source))
+  await ui.click('导入本地文件')
+  const saved = await rig.prep(handle)
+  assert.equal(saved.handle.hospital, owner)
+  assert.equal(saved.root, draft.root)
+  assert.ok(saved.root!.includes(owner))
+  assert.equal(saved.batches[0].state, 'opened')
+  assert.ok(saved.batches[0].items[0].origin.includes(source))
+  assert.equal(readFileSync(join(saved.root!,'frontend',page),'utf8'), '<title>模拟页面</title>')
+  assert.deepEqual(await relay.bindings(), before)
+  assert.equal(ui.count('prepareBind') + ui.count('prepareStart'), 0)
+})
+
+const pullDevices = [
+  { id: 'another', label: '其他医院', matches: false, online: true },
+  { id: 'down', label: '测试医院 · 离线设备', matches: true, online: false },
+  { id: 'mine', label: '测试医院 · 测试 · NS · 设备 A', matches: true, online: true },
+]
+
+test('医院拉取按需刷新并核对目标，沿用待补文件并预览实际路径，拉取全部只进清单，保留手工草稿', async t => {
+  const f = await deskFixture(t)
+  const names = ['csp/Queue.csp', 'Queue.js', 'web.Queue.cls']
+  const { state, on } = simulated(f, { candidates: names, revision: 7 })
+  on('preparePullTargets', () => ({ ...state, pullTargets: pullDevices }))
+  on('preparePull', () => {
+    state.local = names.map((name, i) => example(name, String(i + 1)))
+    state.revision++
+    return { ...state, message: '已加入 3 个文件。' }
+  })
+  const ui = await mount(t, f)
+  await ui.click('粘贴代码')
+  ui.fill('待补文件', names[1])
+  ui.fill('源码内容', 'const draft = 42')
+  assert.equal(ui.count('preparePullTargets'), 0)
+  await ui.click('医院拉取')
+  assert.equal(ui.count('preparePullTargets'), 1)
+  assert.equal(ui.field('拉取待补文件').value, names[1])
+  assert.equal(ui.field('已绑定医院').value, '')
+  assert.equal(ui.field('拉取源码').disabled, true)
+  for (const id of ['another', 'down']) {
+    assert.equal(ui.field('已绑定医院').querySelector<HTMLOptionElement>('option[value="' + id + '"]')?.disabled, id === 'down')
+    ui.fill('已绑定医院', id)
+    assert.equal(ui.field('拉取源码').disabled, id === 'down')
+  }
+  ui.fill('已绑定医院', 'mine')
+  assert.equal(ui.field('拉取源码').disabled, false)
+  assert.deepEqual([...ui.doc.querySelectorAll('.pr-pull-paths code')].map(n => n.textContent), ['imedical/web/scripts/dhcnewpro/dhcemc/Queue.js'])
+  ui.toggle('拉取全部待补（3 个）')
+  ui.fill('Web 前缀', 'other/web')
+  await ui.click('刷新医院')
+  assert.equal(ui.count('preparePullTargets'), 2)
+  assert.equal(ui.field('已绑定医院').value, 'mine')
+  assert.deepEqual([...ui.doc.querySelectorAll('.pr-pull-paths code')].map(n => n.textContent),
+    ['other/web/csp/Queue.csp', 'other/web/scripts/dhcnewpro/dhcemc/Queue.js', 'web.Queue.cls'])
+  const start = ui.field('拉取源码')
+  start.click()
+  start.click()
+  await ui.idle()
+  assert.equal(ui.count('preparePull'), 1)
+  assert.deepEqual(ui.latest('preparePull'), { ...state.handle, targetId: 'mine', prefix: 'other/web', files: names, revision: 7 })
+  assert.match(ui.get('.pr').textContent!, /已加入 3 个文件/)
+  assert.equal(ui.doc.querySelectorAll('.pr-files .pr-file').length, 3)
+  assert.ok(ui.field('只读查看 ' + names[0]))
+  assert.equal(ui.count('prepareImport') + ui.count('prepareStart') + ui.count('prepareTargets') + ui.count('file'), 0)
+  await ui.click('建档并导入')
+  assert.equal(ui.count('prepareImport'), 0)
+  assert.equal(ui.field('源码内容').value, 'const draft = 42')
+})
+
+test('自填名称可从粘贴带入，前缀与范围在发起前校验，断线只重查本单和原任务', async t => {
+  const f = await deskFixture(t)
+  const { state, on } = simulated(f)
+  on('preparePullTargets', () => ({ ...state, pullTargets: pullDevices }))
+  on('preparePull', () => {
+    state.pullPending = { label: pullDevices[2].label, files: ['web.Example.cls'], task: 'original' }
+    state.revision++
+    throw Error('模拟网络断线')
+  })
+  on('preparePullResume', () => {
+    state.local = [example('web.Example.cls', 'e')]
+    delete state.pullPending
+    state.revision++
+    return state
+  })
+  const ui = await mount(t, f)
+  await ui.click('粘贴代码')
+  ui.fill('源码文件名', 'Custom.csp')
+  await ui.click('医院拉取')
+  assert.equal(ui.field('拉取文件名').value, 'Custom.csp')
+  ui.fill('已绑定医院', 'mine')
+  assert.equal(ui.get('.pr-pull-paths code').textContent, 'imedical/web/csp/Custom.csp')
+  ui.fill('Web 前缀', '../invalid')
+  assert.equal(ui.field('拉取源码').disabled, true)
+  ui.fill('Web 前缀', 'imedical/web')
+  ui.fill('拉取文件名', '../bad.js')
+  assert.equal(ui.field('拉取源码').disabled, true)
+  ui.fill('拉取文件名', 'web.Example.cls')
+  assert.equal(ui.get('.pr-pull-paths code').textContent, 'web.Example.cls')
+  await ui.click('拉取源码')
+  assert.deepEqual(ui.latest('preparePull').files, ['web.Example.cls'])
+  assert.equal(ui.doc.querySelector('[aria-label="拉取源码"]'), null)
+  await ui.click('重新核实本单')
+  assert.equal(ui.count('preparePull'), 1)
+  assert.equal(ui.doc.querySelector('[aria-label="拉取源码"]'), null)
+  assert.equal(ui.count('preparePullResume'), 0)
+  assert.match(ui.get('.pr-pull').textContent!, /web.Example.cls/)
+  const reopened = await mount(t, f)
+  assert.equal(reopened.count('preparePullTargets') + reopened.count('preparePullResume'), 0)
+  await reopened.click('继续收取')
+  assert.deepEqual(reopened.latest('preparePullResume'), { ...state.handle, revision: 1, task: 'original' })
+  assert.equal(reopened.count('preparePull'), 0)
+  assert.ok(reopened.field('只读查看 web.Example.cls'))
+  assert.equal(reopened.doc.querySelector('[aria-label="继续收取"]'), null)
 })

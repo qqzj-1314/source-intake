@@ -1,6 +1,6 @@
 import {inputObject,type Intake,type Params} from './intake'
-import {requireReview} from './review'
-import {singleLine,integer} from './case-context'
+import {sourceContext} from './locator-context'
+import {resolveCase,singleLine,integer} from './case-context'
 import {digest,field} from './profile'
 import {openState} from './local'
 import {readSamples} from './locator-source'
@@ -10,12 +10,16 @@ import {directoryQuery} from './directory-query'
 import {locatorStore} from './locator-store'
 import type {LocatorView,LocateQuery,Menu,Plan,SourceExcerpt} from './locator-types'
 
-type Verified=Awaited<ReturnType<typeof requireReview>>
-function versionMismatch(){return Error('资料、规格或文件范围已变，请重新计算清单。')}
+function versionMismatch(){return Error('资料、源码来源或文件范围已变，请重新计算清单。')}
+async function verifiedSource(session:Intake,p:Params){
+  const c=await resolveCase(session,p)
+  const {context,query}=await sourceContext(session,c)
+  if(context.digest!==p.reviewDigest)throw Error('取码材料或原开发核对记录已变化，请重新打开源码定位。')
+  return {c,context,query,reviewDigest:context.digest}
+}
+type Verified=Awaited<ReturnType<typeof verifiedSource>>
 function queryFor(v:Verified):LocateQuery{
-  const ids=new Set(v.view.assessment.development)
-  const query=v.view.draft.clauses.filter(x=>ids.has(x.id)).map(x=>x.requirement).join('；').slice(0,3600)
-  return parseLocateQuery({query})
+  return parseLocateQuery({query:v.query})
 }
 function names(input:unknown,label:string){
   if(!Array.isArray(input)||input.length>40||input.some(x=>typeof x!=='string'||!safeFile(x)))
@@ -47,15 +51,12 @@ export function parseLocateQuery(value:unknown):LocateQuery{
     ...(directory?{directory}:{})}
 }
 
-function siteOf(v:Verified){
-  const {hospital,campus,version}=v.view.draft
-  return {hospital,campus,version}
-}
+function siteOf(v:Verified){return v.context.site}
 function library(session:Intake,v:Verified){
-  return locatorStore(session.home,v.c.identity.profile.scope,siteOf(v))
+  return locatorStore(session.home,v.c.identity.profile.scope,siteOf(v),v.c.caseKey)
 }
 async function refresh(session:Intake,v:Verified){
-  return requireReview(session,{...v.c.handle,reviewDigest:v.reviewDigest})
+  return verifiedSource(session,{...v.c.handle,reviewDigest:v.reviewDigest})
 }
 // An explicit recalculation with a different scope withdraws the old selection.
 // Merely looking at an archive never revokes or creates an authorization.
@@ -71,7 +72,7 @@ function trimHistory(rows:Plan[]){
   let size=0
   return rows.filter((v,i)=>i<12&&(size+=Buffer.byteLength(JSON.stringify(v)))<=210_000)
 }
-async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'freeze'):Promise<LocatorView>{
+async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'freeze'|'verify'):Promise<LocatorView>{
   const store=library(session,v)
   const catalog=await store.catalog()
   if(mode==='analyze'&&p.catalogDigest!==catalog.digest)throw versionMismatch()
@@ -79,11 +80,11 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
   const latest=history[0]
   const revision=latest?.revision??0
   const sameReview=latest?.reviewDigest===v.reviewDigest
-  const query=mode==='get'?(sameReview?latest.query:queryFor(v)):parseLocateQuery(p.query)
+  const query=mode==='get'||mode==='verify'?(sameReview?latest.query:queryFor(v)):parseLocateQuery(p.query)
   const site=siteOf(v)
   const directoryTerm=query.query===queryFor(v).query?directoryQuery(v.c.info,query.query):query.query
   const {result,directory}=await useDirectory(session.home,v.c.identity.profile.scope,
-    {site,menus:catalog.menus,sources:catalog.sources,query,directoryTerm,caseId:v.c.practiceId})
+    {site,menus:catalog.menus,sources:catalog.sources,query,directoryTerm,caseId:v.c.practiceId},mode!=='verify')
   if(Buffer.byteLength(JSON.stringify(result))>141_000)throw Error('命中内容太多，请补充入口或缩小本地样本范围。')
   const analysis=digest(JSON.stringify([v.c.identity.profile.scope,v.c.caseKey,v.reviewDigest,catalog.digest,query,result]))
   const matches=sameReview&&latest.catalog===catalog.digest&&JSON.stringify(query)===JSON.stringify(latest.query)&&
@@ -103,7 +104,7 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
       const reason=note||result.candidates.find(m=>m.file===result.entry)?.reason||'用户确认了精确入口及本轮范围'
       const plan:Plan={id:digest(JSON.stringify([analysis,revision+1,reason])),revision:revision+1,at:new Date().toISOString(),
         catalog:catalog.digest,site,reviewDigest:v.reviewDigest,files,entry:result.entry,previous:latest?.id,
-        query,result,reason,development:v.view.assessment.development}
+        query,result,reason,development:v.context.development,...(!v.context.development.length?{sourceOnly:true}:{})}
       await refresh(session,v)
       await store.save(v.c.caseKey,plan,revision)
       return analyze(session,v,{},'get')
@@ -115,15 +116,15 @@ async function analyze(session:Intake,v:Verified,p:Params,mode:'get'|'analyze'|'
 }
 
 export async function requirePlan(session:Intake,p:Params){
-  const v=await requireReview(session,p)
-  const view=await analyze(session,v,{},'get')
+  const v=await verifiedSource(session,p)
+  const view=await analyze(session,v,{},'verify')
   if(!view.frozen||!p.planId||p.planId!==view.frozen.id)throw versionMismatch()
   return {...v,plan:view.frozen}
 }
 
 export function locatorActions(session:Intake):Intake['actions'] {
   async function verified<T>(p:Params,fn:(v:Verified)=>Promise<T>){
-    const v=await requireReview(session,p)
+    const v=await verifiedSource(session,p)
     const result=await fn(v)
     await session.state(p.epoch)
     return result
@@ -134,6 +135,12 @@ export function locatorActions(session:Intake):Intake['actions'] {
     return catalog
   }
   return {
+    locateContext:async p=>{
+      const c=await resolveCase(session,p)
+      const {context}=await sourceContext(session,c)
+      await session.state(p.epoch)
+      return context
+    },
     locateGet:p=>verified(p,v=>analyze(session,v,p,'get')),
     locateAnalyze:p=>session.write(()=>verified(p,v=>analyze(session,v,p,'analyze'))),
     locateFreeze:p=>session.write(()=>verified(p,v=>analyze(session,v,p,'freeze'))),
@@ -163,7 +170,7 @@ export function locatorActions(session:Intake):Intake['actions'] {
     locateSearch:p=>verified(p,async v=>{
       const data=await catalogFor(v,p)
       const term=singleLine(p.term,'搜索词',200,true)
-      return searchSources(data.sources,term).slice(0,200)
+      return searchSources(data.sources,term)
     }),
     locateRead:p=>verified(p,async v=>{
       const data=await catalogFor(v,p)

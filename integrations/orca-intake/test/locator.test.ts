@@ -103,7 +103,7 @@ test('A20 已保存规格换版、清空开发证据或账号切换，已确认�
   await requirePlan(f.session,old)
   const previous=await f.get()
   const source=structuredClone(previous.draft)
-  source.clauses[0].verified=false
+  source.handling!.verified=false
   const next=await f.store(previous,source)
   assert.equal(next.assessment.conclusion,'pending')
   await assert.rejects(requirePlan(f.session,old),/开发核对/)
@@ -124,4 +124,33 @@ test('A16/A20 默认业务词已精确命中时，可直接用原分析确认，
   assert.equal(after.frozen?.id,direct.frozen?.id)
   assert.equal(after.history.length,1)
   await requirePlan(f.session,{...h,planId:after.frozen?.id})
+})
+
+test('无规格时按当前材料确认文件，院区版本仅按需指定，切换后不能复用旧清单',async t=>{
+  const {deskFixture}=await import('./desk-fixture')
+  const f=await deskFixture(t)
+  const context=await f.call('locateContext',f.handle)
+  assert.deepEqual(context.site,{hospital:f.hospital,campus:'',version:''})
+  assert.deepEqual(context.development,[])
+  const h={...f.handle,reviewDigest:context.digest}
+  await assert.rejects(f.call('prepareTargets',h),/确认本单取码清单/)
+  const first=await f.call('locateGet',h)
+  const a=await f.call('locateAnalyze',{...h,catalogDigest:first.catalog.digest,query:{...first.query,entry:'csp/Test.csp'}})
+  const v=await f.call('locateFreeze',{...h,revision:a.revision,analysis:a.analysis,query:a.query,confirmed:true})
+  assert.equal(v.frozen.sourceOnly,true)
+  assert.deepEqual(v.frozen.development,[])
+  const request={...h,planId:v.frozen.id}
+  await requirePlan(f.session,request)
+  f.info.summary='材料发生变化'
+  const changed=await f.select()
+  await assert.rejects(requirePlan(f.session,{...request,key:changed.key}),/变化/)
+  await f.call('prepareSourceSite',{...h,campus:'东院区',sourceVersion:'V1'})
+  const selected=await f.call('locateContext',f.handle)
+  assert.deepEqual(selected.site,{hospital:f.hospital,campus:'东院区',version:'V1'})
+  await assert.rejects(requirePlan(f.session,request),/变化/)
+  await assert.rejects(f.call('prepareSourceSite',{...h,campus:'西院区'}),/更新/)
+  await f.call('prepareSourceSite',{...h,reviewDigest:selected.digest,campus:'',sourceVersion:''})
+  assert.notEqual((await f.call('locateContext',f.handle)).digest,h.reviewDigest)
+  await assert.rejects(requirePlan(f.session,request),/变化/)
+  assert.equal((await f.get()).revision,0)
 })

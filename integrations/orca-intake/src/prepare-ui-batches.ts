@@ -38,8 +38,9 @@ function supplement(batch: BatchView, submit: Submit) {
     if (files.size) submit('prepareSupplement', { batch: batch.id, files: [...files], confirmed: true })
   }, 'secondary')
   confirm.disabled = true
-  add('原清单未返回', [...new Set(batch.missing)])
-  add('从实际文件发现的新引用', [...new Set(batch.discovered)].filter(name => !batch.missing.includes(name)))
+  const missing = new Set(batch.missing)
+  add('原清单未返回', [...missing])
+  add('从实际文件发现的新引用', [...new Set(batch.discovered)].filter(name => !missing.has(name)))
   block.append(hint('在原设备上另建一批，只取勾选的文件。'), confirm)
   return block
 }
@@ -58,6 +59,7 @@ function undo(batch: BatchView, submit: Submit) {
 
 function provenance(batch: BatchView) {
   const body = fold('批次来源与文件清单')
+  body.append(hint(name(batch) + ' · ' + stamp(batch.at)))
   body.append(hint('批次 ' + batch.id))
   if (batch.parent) body.append(hint('原批次 ' + batch.parent))
   if (batch.batchId) body.append(hint('导入记录 ' + batch.batchId))
@@ -73,30 +75,35 @@ function name(batch: BatchView) {
 }
 
 type ShowEntry = (button: HTMLButtonElement) => void
+
+function overview(batch: BatchView) {
+  const summary = el('dl', 'pr-summary')
+  const entry = batch.project?.entry ?? batch.entry
+  const script = batch.project?.script ?? (entry && /\.js$/i.test(entry) ? entry : undefined)
+  function row(label: string, value?: string) {
+    const cell = el('dd')
+    cell.append(el('code', '', value || '—'))
+    summary.append(el('dt', '', label), cell)
+  }
+  row('项目主入口', entry)
+  row('主 JS', script)
+  row('主方法', batch.project?.method)
+  return summary
+}
+
 export function batchPanel(view: PreparationView, batch: BatchView, submit: Submit, allowSupplement: () => boolean, showEntry?: ShowEntry) {
   const root = el('section', 'pr-batch')
   root.dataset.batchId = batch.id
-  const title = el('div', 'ib-line')
-  const incomplete = batch.missing.length || batch.discovered.length || batch.unresolved.length
-  const label = states[batch.state]
-  title.append(el('strong', '', label), hint(name(batch) + ' · ' + stamp(batch.at)))
-  root.append(title)
-  if (batch.message) root.append(el('div', 'pr-message', batch.message))
-  if (batch.stale) root.append(hint('本批对应的规格、目标或清单已变化，请核对当前版本。'))
-  if (batch.ack && batch.ack !== 'confirmed') root.append(hint(receipts[batch.ack]))
-  if (batch.missing.length) root.append(el('div', 'pr-attention', '缺件 · ' + batch.missing.join('、')))
-  if (batch.discovered.length) root.append(el('div', 'pr-attention', '发现新引用 · ' + batch.discovered.join('、')))
-  if (batch.entry && batch.items.length) root.append(el('code', 'pr-entry', batch.entry))
-  const unresolved = batch.unresolved.map(issue => el('div', 'pr-attention', issue))
-  if (unresolved.length > 1) {
-    const detail = fold('待核对引用 · ' + unresolved.length + ' 项', ...unresolved)
-    detail.classList.add('pr-issues')
-    root.append(detail)
-  } else root.append(...unresolved)
-  if (batch.state === 'opened' || batch.state === 'imported') {
-    if (batch.kind === 'local') root.append(hint('仅含本人选择的文件，仍需核实依赖和来源。'))
-    else if (!incomplete && !batch.ready) root.append(hint('已取文件仍需核实，暂不能确认源码完整。'))
+  const opened = batch.state === 'opened'
+  if (!opened) {
+    const title = el('div', 'ib-line')
+    title.append(el('strong', '', states[batch.state]), hint(name(batch) + ' · ' + stamp(batch.at)))
+    root.append(title)
+    if (batch.message) root.append(el('div', 'pr-message', batch.message))
   }
+  if (batch.stale) root.append(hint('本批对应的材料、目标或清单已变化，请核对当前版本。'))
+  if (batch.ack && batch.ack !== 'confirmed') root.append(hint(receipts[batch.ack]))
+  if ((opened || batch.state === 'imported') && batch.items.length) root.append(overview(batch))
   const actions = el('div', 'ib-line pr-actions')
   const resume = () => submit('prepareResume', { batch: batch.id })
   const unsent = batch.kind === 'hospital' && (batch.state === 'offline' || batch.state === 'draft')
@@ -107,37 +114,49 @@ export function batchPanel(view: PreparationView, batch: BatchView, submit: Subm
       actions.append(button('继续取 ' + batch.requested.length + ' 个文件', () => {
         if (allowSupplement()) resume()
       }, 'secondary', 'arrow'))
-    } else root.append(hint('请先核实本批对应的开发范围、清单和设备。'))
+    } else root.append(hint('请在「源码定位」核实本批对应的取码清单和设备。'))
   } else if (batch.canRetry) actions.append(button(batch.state === 'imported' || batch.state === 'opening'
     ? '继续打开入口' : '核实并继续本批', resume, 'secondary', 'refresh'))
-  if (batch.canOpen && batch.entry && !batch.canRetry && batch.items.some(file =>
-      file.file === batch.entry && (file.state === 'written' || file.state === 'identical'))) {
-    const entry = batch.entry
-    const open = button('打开入口', () => submit('prepareOpen', { batch: batch.id, file: entry }), 'secondary', 'open')
+  const owner = batch.project ? view.batches.find(b => b.id === batch.project?.batch) : batch
+  const entry = batch.project?.entry ?? batch.entry
+  if (batch.canOpen && owner?.canOpen && entry && !batch.canRetry && owner.items.some(file =>
+      file.file === entry && (file.state === 'written' || file.state === 'identical'))) {
+    const open = button('打开入口', () => submit('prepareOpen', { batch: owner.id, file: entry }), 'secondary', 'open')
     open.title = '在 Orca 打开 ' + entry
     if (showEntry && !batch.stale && !pendingTask(batch)) showEntry(open)
     else actions.append(open)
   }
   if (actions.childElementCount) root.append(actions)
   if (pendingTask(batch)) root.append(hint('请核实原任务，未确认前不会重新提交。'))
+  const tools = opened ? fold('文件与操作') : root
+  if (tools !== root) {
+    tools.classList.add('pr-tools')
+    root.append(tools)
+  }
   if (batch.kind === 'hospital' && (batch.missing.length || batch.discovered.length) &&
       !batch.stale && !pendingTask(batch) && batch.ack === 'confirmed' &&
       ['opened', 'imported', 'blocked'].includes(batch.state) &&
       !view.batches.some(other => other.parent === batch.id && other.state !== 'reverted')) {
-    if (allowSupplement()) root.append(supplement(batch, (action, values) => {
+    if (allowSupplement()) tools.append(supplement(batch, (action, values) => {
       if (allowSupplement()) submit(action, values)
     }))
-    else root.append(hint('核对当前开发范围和清单后再补取。'))
+    else tools.append(hint('在「源码定位」打开当前取码清单后可补取。'))
   }
   if (batch.items.length) {
-    const files = fileList(view.handle, submit, batch)
-    for (const item of batch.items) files.add(item)
-    const details = fold('查看文件 · ' + batch.items.length, files.list, files.viewer)
+    const details = fold('查看文件 · ' + batch.items.length)
     details.dataset.prepareSection = 'files'
-    root.append(details)
+    // Most visits only use the summary and entry. Keep an opened viewer intact across toggles.
+    details.addEventListener('toggle', function populate() {
+      if (!details.open || !details.isConnected) return
+      details.removeEventListener('toggle', populate)
+      const files = fileList(view.handle, submit, batch)
+      for (const item of batch.items) files.add(item)
+      details.append(files.list, files.viewer)
+    })
+    tools.append(details)
   }
-  root.append(provenance(batch))
-  if (batch.canRevert && batch.state !== 'reverted') root.append(undo(batch, submit))
+  tools.append(provenance(batch))
+  if (batch.canRevert && batch.state !== 'reverted') tools.append(undo(batch, submit))
   return root
 }
 
@@ -147,7 +166,8 @@ export function batches(view: PreparationView, submit: Submit, canSupplement: (b
   if (!current) return area
   const render = (batch: BatchView) => batchPanel(view, batch, submit, () => canSupplement(batch),
     batch === current ? showEntry : undefined)
-  area.append(render(current))
+  const panel = render(current)
+  area.append(panel)
   if (view.batches.length > 1) {
     const history = fold('其他批次 · ' + (view.batches.length - 1))
     for (const item of view.batches) {
@@ -159,7 +179,8 @@ export function batches(view: PreparationView, submit: Submit, canSupplement: (b
       })
       history.append(row)
     }
-    area.append(history)
+    const container = panel.querySelector('.pr-tools') ?? area
+    container.append(history)
   }
   return area
 }

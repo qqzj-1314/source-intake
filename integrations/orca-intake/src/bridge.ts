@@ -11,7 +11,9 @@ export async function request<T = unknown>(name: string, data?: unknown): Promis
   try {
     return await host.plugin.request(name, data, { timeoutMs: 120_000 }) as T;
   } catch (err) {
-    const message = err instanceof Error ? err.message : '';
+    // A Worker error can come from another realm and fail instanceof Error.
+    const message = err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+      ? err.message : '';
     if (/timeout|timed out/i.test(message)) throw new Error('操作未及时返回，请先核对当前状态。');
     throw new Error(message || '本地插件未能响应。请在插件设置中检查「我的需求」。');
   }

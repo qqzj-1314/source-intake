@@ -41,6 +41,69 @@ async function inbox(t:TestContext,f:Awaited<ReturnType<typeof deskFixture>>) {
   return {doc,window,button,click,until,name,type,calls}
 }
 
+test('建档后在打包页面保存补充说明，文件可直接读取，重开能看到手工调整',async t=>{
+  const f=await deskFixture(t)
+  const saved=await f.call('file',f.handle)
+  const path=join(saved.root,'补充说明.md')
+  const {doc,window,button,click,until,calls}=await inbox(t,f)
+  const note=()=>doc.querySelector<HTMLTextAreaElement>('.ib-notes textarea')
+  await until(()=>note()?.readOnly===false)
+  assert.equal(button('核对需求'),null)
+  assert.ok((await readFile(join(saved.root,'需求说明.md'),'utf8')).includes(f.info.summary))
+  assert.equal(note()!.value,'')
+  const text='现场补充\n参考列表中的导出按钮。\n'
+  note()!.value=text
+  note()!.dispatchEvent(new window.Event('input',{bubbles:true}))
+  await click('保存说明')
+  await until(()=>doc.querySelector('.ib-notes .status')?.textContent?.includes('已保存'))
+  assert.equal(await readFile(path,'utf8'),text)
+  await writeFile(path,'Orca 中手工调整')
+  await click('刷新')
+  await until(()=>note()?.value==='Orca 中手工调整')
+  assert.equal(calls.filter(x=>x==='saveProjectNotes').length,1)
+  assert.ok(!calls.includes('reviewSave')&&!calls.includes('detail')&&!calls.includes('search'))
+})
+
+test('打包页面在上次说明上继续编辑，保存与 Ctrl+S 分次留档，重启后仍可接续',async t=>{
+  const f=await deskFixture(t)
+  const saved=await f.call('file',f.handle)
+  const first=join(saved.root,'requirements','第一次修改')
+  const second=join(saved.root,'requirements','第二次修改')
+  const {doc,window,button,click,until}=await inbox(t,f)
+  const editor=()=>doc.querySelector<HTMLTextAreaElement>('.ib-notes textarea')!
+  const type=(value:string)=>{
+    editor().value=value
+    editor().dispatchEvent(new window.Event('input',{bubbles:true}))
+  }
+  const target=()=>doc.querySelector('.ib-save-to')?.textContent
+  await until(()=>target()?.includes('第一次修改'))
+  const original='沿用现有查询条件。'
+  type(original)
+  await click('保存说明')
+  await until(()=>target()?.includes('第二次修改'))
+  assert.equal(editor().value,original)
+  const before=await readFile(join(first,'README.md'))
+  const oldNotes=await readFile(join(first,'修改说明.md'),'utf8')
+  assert.ok(oldNotes.includes(original))
+  assert.equal(existsSync(second),false)
+  const next=original+'\n增加明细查询。'
+  type(next)
+  editor().dispatchEvent(new window.KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}))
+  await until(()=>target()?.includes('第三次修改'))
+  assert.ok(button('保存说明')!.disabled)
+  assert.equal(await readFile(join(saved.root,'补充说明.md'),'utf8'),next)
+  assert.ok((await readFile(join(second,'修改说明.md'),'utf8')).includes(next))
+  assert.ok(existsSync(join(second,'README.md')))
+  assert.deepEqual(await readFile(join(first,'README.md')),before)
+  assert.equal(await readFile(join(first,'修改说明.md'),'utf8'),oldNotes)
+  await f.restart()
+  const reopened=await inbox(t,f)
+  await reopened.until(()=>reopened.button('打开第二次修改'))
+  assert.ok(reopened.button('打开第一次修改'))
+  assert.equal(reopened.doc.querySelector<HTMLTextAreaElement>('.ib-notes textarea')!.value,next)
+  assert.equal(existsSync(join(saved.root,'requirements','第三次修改')),false)
+})
+
 test('列表垃圾桶独立可用，取消无写入，删除后自动选中待处理，改名重建不联网',async t=>{
   const f=await deskFixture(t)
   const saved=await f.call('file',f.handle)

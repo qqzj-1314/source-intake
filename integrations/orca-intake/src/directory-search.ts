@@ -1,11 +1,11 @@
 import {posix} from 'node:path'
 import {excluded,fold,key,safeFile} from './locator-graph.ts'
-import type {Dep,Detail,DirectoryPage,DirectoryPicks,Entry,Filter,Match,Note,Practice} from './directory-types'
+import type {Dep,Detail,DirectoryPage,DirectoryPicks,Entry,Filter,Match,Note,Practice,PriorHit} from './directory-types'
 import {contentHits,priorMatches,type TextHit} from './directory-content.ts'
 import {shortlist,similarity,trailIndex} from './directory-evidence.ts'
 import type {Site} from './review-types'
 
-export type Annotated = Entry & Partial<Note>
+export type Annotated = Entry & Partial<Note> & {localMap?:Entry['team']}
 export const staleDirectory=()=>Error('目录或标签已更新，请刷新并重新选择对应入口。')
 const component=/^(?:websys\.default(?:\.hisui)?|dhccpmrunqianreport(?:group)?)\.csp$/i
 const label=(s:string)=>key(s).slice(0,512)
@@ -74,8 +74,13 @@ function score(row:Annotated,words:string[],query:string,source?:Annotated){
 }
 
 type Rank={score:number;reason:string;evidence?:string[]}
-export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,prior:Practice[]=[]){
+type Ranked={row:Annotated;rank:Rank;order:number}
+export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,prior:Practice[]=[],reserved:string[]=[]){
   const byFile=index(repo,r=>r.file)
+  const curated=repo.some(r=>r.team)
+  const boundSite=!!menus.length||!!reserved.length
+  const held=new Set(reserved)
+  if(curated)prior=prior.filter(p=>byFile.get(fold(p.file))?.length===1)
   const byName=index(repo,r=>r.name)
   const byStem=index(repo,r=>r.report.replace(/\.(?:raq|rpx)$/i,''))
   const byCaption=index(menus.filter(m=>m.state==='ready'),r=>key(r.name))
@@ -112,7 +117,7 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
     references:pages.filter(x=>!routes.has(fold(x.file))&&trail.known.has(fold(x.file))).length,
   }
   function item(row:Annotated,rank:Rank={score:0,reason:''}):Match{
-    const {refs,hash,signals,...data}=row
+    const {refs,hash,signals,localMap,...data}=row
     const links=resolve(row)
     const target=links.length===1?links[0]:undefined
     const flags=[...row.flags]
@@ -123,30 +128,31 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
     if(target?.state==='unsupported')flags.push('本组文件不可自动定位')
     const wire=target?.file||''
     // A matching repository file is a clue, not permission to download a hospital file.
-    const bound=!!menus.length&&row.kind==='source'
-    const independent=bound&&eligible(row,target)&&/\.csp$/i.test(wire)&&!menuFiles.has(fold(posix.basename(wire)))
+    const bound=boundSite&&row.kind==='source'
+    const basename=fold(posix.basename(wire))
+    const independent=bound&&eligible(row,target)&&/\.csp$/i.test(wire)&&!menuFiles.has(basename)&&!held.has(basename)
     const usable=eligible(row,target)&&(!bound||independent)
     if(independent)flags.push('未直连菜单 · 须核实本院路径和权限')
     else if(bound&&eligible(row,target))flags.push(/\.csp$/i.test(wire)?'请通过已登记的医院菜单选择':'仅供核对，可按完整路径手工补入')
     if(target?.signals?.limited)flags.push('仅索引部分内容')
     const aliases=routes.get(fold(wire))?.length||0
-    return {...data,flags,wire,repo:target?.path||'',linked:links.length,usable,...rank,
+    const team=localMap||target?.team
+    return {...data,...(team?{team}:{}),flags,wire,repo:target?.path||'',linked:links.length,usable,...rank,
+      ...(rank.evidence?{evidence:[...rank.evidence]}:{}),
       ...(independent?{independent:true}:{}),...(aliases>1?{aliases}:{}),
-      description:row.description||'',tags:row.tags||[]}
+      description:row.description||'',tags:[...(row.tags||[])]}
   }
 
-  function search(term:string,filter:Filter='all',offset=0,limit=20,compact=false,ignore=''):DirectoryPage{
-    if(filter==='recommended'){
-      filter=menus.length?'all':'source'
-      compact=!!term.trim()
-    }
+  function rankRows(term:string,filter:Filter,compact:boolean,priorHits:PriorHit[]){
     const query=key(term)
     const words=term.split(/[，,。；;！!？?\r\n]+/).map(key).filter(Boolean).slice(0,100)
-    const scope=filter==='pages'||filter==='indirect'?pages:filter==='source'?repo:
+    const scope=filter==='team'?pages.filter(p=>p.team?.ids.length):
+      filter==='reports'&&!menus.length?repo:filter==='pages'||filter==='indirect'?pages:filter==='source'?repo:
       filter==='notes'||(filter==='all'&&(query||!menus.length))?[...menus,...repo]:menus
-    const results:{row:Annotated;rank:Rank;order:number}[]=[]
-    const hits=query.length>=2?contentHits(repo,term):new Map<string,TextHit>()
-    const history=new Map(priorMatches(prior,term,ignore).map(r=>[fold(r.file),r]))
+    const results:Ranked[]=[]
+    const literal=curated&&/^[\p{L}\p{N}_.$@+/-]+\.(?:csp|js|css|cls|raq|rpx)$/iu.test(term.trim())
+    const hits=query.length>=2&&!literal&&filter!=='team'?contentHits(repo,term):new Map<string,TextHit>()
+    const history=new Map(priorHits.map(r=>[fold(r.file),r]))
     const pagesOnly=filter==='pages'||filter==='indirect'
     const max=new Map<string,number>()
     for(const h of hits.values()){
@@ -191,6 +197,8 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       return result
     }
     for(const row of scope){
+      if(literal&&![row.file,row.name,row.report,row.path,...resolve(row).map(r=>r.file)]
+        .some(v=>fold(v).includes(fold(term.trim()))))continue
       if(filter==='indirect'&&routes.has(fold(row.file)))continue
       if(filter==='linked'&&(!row.file||row.report||resolve(row).length!==1))continue
       if(filter==='reports'&&row.state!=='report'&&!row.report)continue
@@ -198,11 +206,29 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       if(filter==='notes'&&!row.tags?.length&&!row.description)continue
       if(filter==='review'&&row.state!=='broken'&&row.state!=='dynamic'&&
           !(row.state==='ready'&&(resolve(row).length!==1||(byCaption.get(key(row.name))?.length||0)>1)))continue
+      if(compact&&boundSite&&row.kind==='source'&&
+        (held.has(fold(posix.basename(row.file)))||routes.has(fold(row.file))||resolve(row).length!==1||!row.file))continue
       const linked=query&&row.kind==='menu'&&!row.report?resolve(row):[]
       const src=row.kind==='source'?row:linked.length===1?linked[0]:undefined
       const rank:Rank=score(row,words,query,src===row?undefined:src)
+      const page=src?.team||src?.localMap
+      if(query&&page){
+        const fields=[page.caption,...page.terms]
+        if(key(page.caption)&&excluded(query,key(page.caption)))continue
+        const hit=fields.filter(text=>key(text).length>=2&&query.includes(key(text))&&!excluded(query,key(text)))
+          .sort((a,b)=>b.length-a.length)[0]
+        const exactId=!boundSite&&page.ids.some(id=>query===String(id))
+        const broad=key(page.area).includes(query)||fields.some(text=>key(text).includes(query))||
+          !boundSite&&page.variants?.some(text=>key(text).includes(query))
+        const value=exactId?2100:hit&&key(hit)===query?2060:hit?
+          (key(hit).length<3?870:1660+Math.min(180,key(hit).length*20)):broad?800:0
+        if(value>rank.score)Object.assign(rank,{score:value,reason:exactId?'本组菜单编号':hit?'本组业务词 · '+hit:'本组模块 · '+page.area})
+      }
       if(query&&src&&src.state==='ready'&&byFile.get(fold(src.file))?.length===1){
-        if([row.name,row.file,src.file,src.name,src.title].some(t=>t&&key(t)&&excluded(query,key(t))))continue
+        if([row.name,row.file,src.file,src.name,src.title].some(t=>{
+          const word=t&&key(t)
+          return word&&excluded(query,word)
+        }))continue
         const text=lexical(src)
         if(text.evidence?.length)rank.evidence=text.evidence
         if(rank.score>=1640||rank.score>=1000&&(/标签|描述|文件名|文件路径/.test(rank.reason)||label(row.name).length>=3&&rank.reason.startsWith('菜单名'))){
@@ -210,10 +236,10 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
           rank.score+=Math.min(50,Math.round(text.score/30))
         }else if(text.score>rank.score)Object.assign(rank,text)
       }
-      if(compact&&menus.length&&row.kind==='source'&&
-        (routes.has(fold(row.file))||resolve(row).length!==1||!row.file))continue
       if(query&&!rank.score)continue
       let order=rank.score
+      if(curated&&compact&&row.kind==='source'&&!row.team&&rank.score<1640)order-=220
+      if(curated&&page?.ids.length&&rank.score<2000)order+=30
       if(compact&&menus.length&&row.kind==='source'&&!/\.csp$/i.test(row.file)&&rank.reason==='源码内容')order-=145
       if(row.state==='disabled')order-=filter==='disabled'?0:1600
       else if(row.state==='group')order-=500
@@ -229,7 +255,8 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       }
       results.push({row,rank,order})
     }
-    results.sort((a,b)=>b.order-a.order||(a.row.row||0)-(b.row.row||0)||a.row.path.localeCompare(b.row.path,'zh-CN'))
+    results.sort((a,b)=>b.order-a.order||(a.row.row||0)-(b.row.row||0)||
+      (filter==='team'?a.row.team!.area.localeCompare(b.row.team!.area,'zh-CN'):0)||a.row.path.localeCompare(b.row.path,'zh-CN'))
     if(compact){
       // A literal destination shared by several strong pages is useful evidence
       // for a child form. It stays an independent, reviewable candidate.
@@ -278,17 +305,41 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       // Collapse repeats of a route only in suggestions. The full catalog
       // keeps every row including its parameters, group and disabled status.
       const seen=new Set<string>()
-      const unique=results.filter(({row})=>{
+      const focused=curated&&results.some(r=>r.rank.score>=1640&&r.rank.reason.startsWith('本组'))
+      return results.filter(({row,rank})=>{
+        if(focused&&rank.score<1100)return false
         const candidates=resolve(row)
         const id=candidates.length===1&&eligible(row,candidates[0])?fold(candidates[0].file):row.id
         if(seen.has(id))return false
         seen.add(id)
         return true
       })
-      return {...numbers,stamp,offset,count:unique.length,rows:unique.slice(offset,offset+limit).map(v=>item(v.row,v.rank))}
     }
-    const rows=results.slice(offset,offset+limit).map(({row,rank})=>item(row,rank))
-    return {...numbers,stamp,offset,count:results.length,rows}
+    return results
+  }
+
+  // Only retain the last ranking in this verified snapshot. Paging changes
+  // neither BM25 weights nor order, but filters and the ignored case do.
+  let last:{term:string;filter:Filter;compact:boolean;ignore:string;results:Ranked[];history:PriorHit[]}|undefined
+  function ranking(term:string,filter:Filter,compact:boolean,ignore:string){
+    if(filter==='recommended'){
+      filter=menus.length?'all':curated&&!term.trim()?'team':'source'
+      compact=!!term.trim()
+    }
+    if(last&&last.term===term&&last.filter===filter&&last.compact===compact&&last.ignore===ignore)return last
+    last=undefined
+    const history=priorMatches(prior,term,ignore)
+    const results=rankRows(term,filter,compact,history)
+    const value={term,filter,compact,ignore,results,history}
+    if(results.length<=10_000)last=value
+    return value
+  }
+  function pageRows(results:Ranked[],offset:number,limit:number){
+    return results.slice(offset,offset+limit).map(({row,rank})=>item(row,rank))
+  }
+  function search(term:string,filter:Filter='all',offset=0,limit=20,compact=false,ignore=''):DirectoryPage{
+    const {results}=ranking(term,filter,compact,ignore)
+    return {...numbers,stamp,offset,count:results.length,rows:pageRows(results,offset,limit)}
   }
 
   function detail(id:string):Detail{
@@ -327,14 +378,14 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
     const aliases=(routes.get(fold(match.wire))||[]).slice(0,20)
       .map(({name,path,row,permission,params,state})=>({name,path,row,permission,params,state}))
     const brief=shortlist(match.wire,deps)
-    const clues=first?trail.clues(first,deps,brief):[]
+    const clues=first?trail.clues(first,deps,brief).filter(c=>!curated||c.kind!=='missing'):[]
     return {item:match,deps,more,unresolved,alternatives,stamp,...(linkedNote?{linkedNote}:{}),
       shortlist:brief,clues:clues.slice(0,60),clueCount:clues.length,menus:aliases}
   }
   function suggest(site:Site,term:string,preferred='',ignore=''):DirectoryPicks{
-    const hasMenus=!!menus.length
-    const page=search(term,hasMenus?'all':'source',0,8,true,ignore)
-    const items=page.rows
+    const hasMenus=boundSite
+    const {results,history}=ranking(term,hasMenus?'all':'source',true,ignore)
+    const items=pageRows(results,0,8)
     if(preferred){
       const selected=detail(preferred).item
       if(!selected.usable||selected.kind!==(hasMenus?'menu':'source')&&!selected.independent)throw staleDirectory()
@@ -342,8 +393,8 @@ export function directoryIndex(menus:Annotated[],repo:Annotated[],stamp:string,p
       if(i>=0)items.splice(i,1)
       items.unshift({...selected,reason:'从完整目录选入，待核对'})
     }
-    return {site,hasMenus,items,stamp,total:page.count,query:term,
-      history:priorMatches(prior,term,ignore),needsIndex:!!pages.length&&!numbers.indexedPages}
+    return {site,hasMenus,items,stamp,total:results.length,query:term,
+      history:history.map(hit=>({...hit})),needsIndex:!!pages.length&&!numbers.indexedPages}
   }
-  return {numbers,search,detail,suggest}
+  return {stamp,hasMenus:boundSite,hasSources:!!repo.length,numbers,search,detail,suggest}
 }

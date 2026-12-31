@@ -64,6 +64,7 @@ async function mount(t: TestContext, f: Fixture) {
     await idle()
   }
   await preview()
+  await click('源码定位')
   function toggle(text: string) {
     const node = [...doc.querySelectorAll('.lc label.ib-checkbox')].find(node => node.textContent === text)
     assert.ok(node, text)
@@ -238,14 +239,18 @@ test('从业务字段找到独立子页，核实前缀后才能带入，缺失�
   assert.equal(ui.count('prepareStart'),0)
 })
 
-test('A16 页面只读取已保存且有开发范围的需求，不自动选源、确认或建档', async t => {
+test('A16 无开发结论或已有旧结论均可定位，不自动选源、确认或建档', async t => {
   const initial = await deskFixture(t)
   const pending = await mount(t, initial)
-  assert.equal(pending.doc.querySelector('.lc'), null)
-  assert.equal(pending.count('locateGet'), 0)
+  assert.ok(pending.doc.querySelector('.lc'))
+  assert.equal(pending.count('locateGet'), 1)
+  assert.equal(pending.count('reviewGet') + pending.count('reviewSave') + pending.count('locateFreeze'), 0)
+  assert.equal(pending.field('业务入口名称').value, initial.info.title)
+  assert.equal(pending.field('源码院区').value, '')
+  assert.equal(pending.field('源码版本').value, '')
   const { f, h } = await locatorFixture(t)
   const ui = await mount(t, f)
-  assert.deepEqual(ui.calls.filter(c => c.name.startsWith('locate')).map(c => c.name), ['locateGet'])
+  assert.deepEqual(ui.calls.filter(c => c.name.startsWith('locate')).map(c => c.name), ['locateContext','locateGet'])
   assert.equal(ui.latest('locateGet').reviewDigest, h.reviewDigest)
   assert.equal(ui.get('.lc-state').textContent, '待定位')
   assert.equal(ui.doc.querySelector('.lc-after,.lc-actions'), null)
@@ -399,7 +404,7 @@ test('A19 报表外壳和动态引用单独提示，按未齐范围确认，禁�
   assert.deepEqual((await get()).frozen?.files, ['Report.js'])
 })
 
-test('A20 冷启动只冻结首轮明确入口，取消选源保留输入，改范围或规格立即撤下后续入口', async t => {
+test('A20 冷启动只冻结首轮明确入口，取消选源保留输入，改文件范围或源码版本立即撤下后续入口', async t => {
   const { f, get } = await locatorFixture(t)
   const ui = await mount(t, f)
   ui.fill('精确入口', 'List.js')
@@ -427,9 +432,11 @@ test('A20 冷启动只冻结首轮明确入口，取消选源保留输入，改�
   ui.toggle('只确认本轮精确入口，依赖需继续核实')
   await ui.click('确认首轮入口')
   assert.match(ui.get('.lc-summary').textContent!, /v2/)
-  await ui.click('核对需求')
-  ui.fill('本院版本', 'V2')
-  assert.equal(ui.doc.querySelector('.lc'), null)
+  ui.fill('源码版本', 'V2')
+  await ui.click('应用来源')
+  assert.equal(ui.field('源码版本').value, 'V2')
+  assert.equal(ui.doc.querySelector('.lc-after'), null)
+  assert.equal(ui.count('reviewSave'),0)
   assert.equal(existsSync(f.baseDir), false)
 })
 

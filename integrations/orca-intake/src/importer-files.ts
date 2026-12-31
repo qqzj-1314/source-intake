@@ -3,7 +3,7 @@ import { constants, type BigIntStats } from 'node:fs';
 import { lstat, open, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ensureDirectory } from './local.ts';
-import { decodeSource, sourceName } from './locator-source.ts';
+import { decodeFullSource, sourceName } from './locator-source.ts';
 import type { RawSource, StageFile } from './prepare-types';
 
 export const MAX_BATCH = 16 * 1024 * 1024;
@@ -110,20 +110,31 @@ function webTarget(file: string) {
   return 'frontend/scripts/dhcnewpro/dhcemc/' + (/\.css$/i.test(file) ? 'css/' : '') + file;
 }
 
+export function declaredClass(text: string) {
+  const declaration = /^[ \t]*Class[ \t]+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*)(?=[\s[{]|$)/gmi;
+  const header = text.slice(0, 50_000);
+  const declared = declaration.exec(header)?.[1];
+  return declared && !declaration.test(header) ? declared : undefined;
+}
+
 function describe(input: RawSource): StageFile {
   const { file, data, sha256, origin } = input;
-  const sample = decodeSource(file, data);
+  const sample = decodeFullSource(file, data);
   const item: StageFile = { file, origin, sha256, bytes: data.byteLength, state: 'ready', encoding: 'unknown' };
   const cls = /\.cls$/i.test(file);
   if (!cls) item.target = sourceName(webTarget(file));
   if (sample.unknownEncoding) return { ...item, state: 'unknown', issue: '编码未知或含二进制内容，仅可核对原件。' };
+  if (input.hospital && (sample.encoding === 'GB18030' || sample.encoding.startsWith('UTF-16'))) {
+    const bytes = Buffer.byteLength(sample.text);
+    if (!bytes || bytes > MAX_BATCH) return { ...item, state: 'unknown', issue: '转码后文件为空或超过 16 MiB。' };
+    item.encoding = sample.encoding;
+    item.working = { encoding: 'UTF-8', bytes, sha256: sha(sample.text) };
+  }
   if (cls) {
     const name = path.posix.basename(file).slice(0, -4);
-    const declaration = /^[ \t]*Class[ \t]+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*)(?=[\s[{]|$)/gmi;
-    const header = sample.text.slice(0, 50_000);
-    const declared = declaration.exec(header)?.[1];
+    const declared = declaredClass(sample.text);
     const shortAllowed = path.isAbsolute(origin) && !name.includes('.');
-    if (!declared || declaration.test(header) || (shortAllowed ? declared.split('.').at(-1) : declared) !== name) {
+    if (!declared || (shortAllowed ? declared.split('.').at(-1) : declared) !== name) {
       return { ...item, state: 'conflict', issue: '无法唯一核实类声明与来源文件名，请核对完整包名和类名。' };
     }
     const parts = declared.split('.');
@@ -154,7 +165,7 @@ export function snapshots(files: RawSource[]) {
     }
     const copy = Buffer.from(data);
     if (sha(copy) !== sha256) throw Error('原始源码摘要不符，请重新选择或取码。');
-    return { item: describe({ file, origin, sha256, data: copy }), data: copy };
+    return { item: describe({ file, origin, sha256, data: copy, hospital: input.hospital }), data: copy };
   });
 }
 

@@ -7,6 +7,7 @@ export type DetailActions = {
   report: (task: () => Promise<void>) => Promise<void>
   archived: (row: CaseRow) => void
   archiveFirst?: boolean
+  getSelectedAttachments?: () => string[]
   onEntry?: (button?: HTMLButtonElement) => void
 }
 export type DetailExtension = (target: HTMLElement, row: CaseRow, epoch: string, actions: DetailActions) => void
@@ -20,9 +21,11 @@ export type Context = {
 }
 
 const glyphs = {
+  table: 'M3 4h18v16H3zM3 9h18M3 14.5h18M10 9v11',
   plus: 'M4 12h16M12 4v16',
   back: 'M20 12H4m7-7-7 7 7 7',
   arrow: 'm9 5 7 7-7 7',
+  send: 'M21 3 3 10l7 4 4 7 7-18ZM10 14 21 3',
   open: 'M5 19 19 5M6 5h13v13',
   search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM15.5 15.5 21 21',
   refresh: 'M20 4v6h-6m-10 10v-6h6M4 9a8.5 8.5 0 0 1 15-2l1 3M4 14l1 3a8.5 8.5 0 0 0 15-2',
@@ -35,7 +38,6 @@ const glyphs = {
   flask: 'M9 3h6m-5 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15h10',
   folder: 'M3 6h7l2 3h9v10H3zM3 11h18',
   file: 'M13 3H5v18h14V9l-6-6Zm0 0v6h6M9 13h6m-6 4h4',
-  calendar: 'M3 5h18v15H3zM8 3v4m8-4v4M3 10h18',
 } as const
 
 // Keep all remote and local data out of HTML, style and URL contexts.
@@ -121,11 +123,12 @@ export function warning(message: string, retry?: Action, label = '重试') {
 export function describe(error: unknown) {
   return error instanceof Error ? error.message : '操作未完成，请重试。'
 }
+const shortDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short', hour12: false })
 export function stamp(iso?: string) {
   if (!iso) return ''
   const parsed = new Date(iso)
   if (isNaN(parsed.getTime())) return iso
-  return parsed.toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short', hour12: false })
+  return shortDate.format(parsed)
 }
 export function call<T>(ctx: Context, name: string, data: object = {}) {
   return request<T>(name, { ...data, epoch: ctx.settings.epoch })

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>我的需求 0.4.3 · 使用与验收</title>
+<title>我的需求 0.7.3 · 使用与验收</title>
 <style>
 :root{color-scheme:light dark;--ink:#142637;--muted:#586778;--accent:#1059b1;--line:#dce3ec;--light:#f5f8fc;--ok:#206344;--page:#fff;--tag:#e4f4eb;--warn:#91450e}*{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif}main{max-width:940px;margin:auto;padding:32px clamp(18px,5vw,60px) 70px}header,nav,.line{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px;font-size:14px;color:var(--muted)}.brand{font-weight:700;display:flex;align-items:center;gap:9px;color:var(--ink);font-size:18px}.brand svg{color:var(--accent)}.tag{font-weight:600;background:var(--tag);color:var(--ok);border-radius:6px;padding:3px 10px;font-size:13px}nav{font-size:14px;margin:18px 0 30px}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:4px}h1,h2,h3{line-height:1.4;letter-spacing:-.02em}h1{font-size:clamp(28px,5vw,38px);margin:32px 0 12px}h2{font-size:23px;margin:40px 0 16px;border-top:1px solid var(--line);padding-top:24px}h3{font-size:17px;margin:0 0 6px}p{margin:8px 0 14px}p.intro{font-size:17px;color:var(--muted)}.box{padding:16px 20px;background:var(--light);border-radius:9px;margin-top:16px}.box p:last-child{margin-bottom:0}.warn{color:var(--warn)}.flow{padding:0;list-style:none;counter-reset:step}.flow li{position:relative;counter-increment:step;padding:0 0 14px 46px;min-height:60px}.flow li:before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;color:var(--accent);background:var(--light);width:30px;height:30px;border-radius:50%;font-weight:700}.flow p{margin:2px 0 8px;color:var(--muted)}details{border-bottom:1px solid var(--line)}summary{font-weight:600;cursor:pointer;padding:14px 0}details p{margin:0 0 16px;color:var(--muted)}summary:hover,summary:focus-visible{color:var(--accent)}code{display:inline-block;max-width:100%;background:var(--light);padding:2px 5px;border-radius:5px;font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}ul{padding-left:21px}footer{margin-top:38px;font-size:13px;color:var(--muted)}b{font-weight:650}
@@ -9,52 +9,85 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 @media print{body{font-size:11pt}main{padding:0}header{font-size:10pt}nav{display:none}h2,h3,summary{break-after:avoid}details,.flow li{break-inside:avoid}details>*{display:block!important}}
 </style></head>
 <body><main>
-<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.4.3 · 项目管理与源码目录</span></header>
-<nav aria-label="指南目录"><a href="#start">第一次打开</a><a href="#status">状态筛选</a><a href="#directory">源码目录</a><a href="#local">本机补入</a><a href="#scope">核对范围</a><a href="#help">遇到问题</a><a href="#install">安装与停用</a></nav>
-<h1 id="start">从一条需求打开工作副本</h1>
+<header><span class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>我的需求</span><span class="tag">Orca 插件 0.7.3 · 内置源码地图</span></header>
+<nav aria-label="指南目录"><a href="#start">第一次打开</a><a href="#handoff">项目资料</a><a href="#status">状态筛选</a><a href="#pull">医院拉取</a><a href="#local">本地补入</a><a href="#map">源码地图</a><a href="#directory">源码目录</a><a href="#scope">按清单取码</a><a href="#help">遇到问题</a><a href="#install">安装与停用</a></nav>
+<h1 id="start">查需求、建项目、拉源码、补说明</h1>
 <p class="intro">在 Orca 右侧选择「我的需求」，点击「打开我的需求」。也可以从命令面板运行同名命令。已建档的单据会出现在「最近处理」。</p>
+<h2 id="handoff">把项目资料准备好</h2>
+<ol class="flow">
+<li><h3>查单建档</h3><p>打开「BOS 需求」，选一条需求或按单号查询。已有医院会直接沿用，缺失时再补填。选好需要的附件，检查项目名称和路径，点「确认建档」。也可以先选源码，再点「建档并导入」。两种方式都会尝试下载选中的附件。</p></li>
+<li><h3>检查原文与附件</h3><p>从「最近处理」打开已建档的需求，插件会从本机档案补齐项目资料。<code>需求说明.md</code> 列出原文、关联单、附件状态和相对路径，保留原先手写的内容。已存的附件原件放在 <code>附件/</code>。如果原文有更新、漏选附件或下载失败，点「重新查看 BOS 原文与附件」，选好需要的附件后点「更新档案」。</p></li>
+<li><h3>准备源码</h3><p>按需选择「医院拉取」「本地补入」或「粘贴代码」。核对文件来源和路径，预览后再导入。导入后可在 <code>源码清单.md</code> 查看工作副本路径、入口和来源。要从本院设备按清单取码，先建档，再<a href="#scope">确认文件清单</a>。</p></li>
+<li><h3>保存本轮，发送给 Bot</h3><p>在已建档详情的「补充说明」中选填沟通结果、操作路径或参考功能，最多 60,000 个字符。点「保存说明」或按 Ctrl+S，输入框下方会提示保存到哪一次修改。点「发送给研发主管」会授权主管安排分析、Codex 开发、独立验收和返工。如只需分析或验收，先点右侧箭头选对应 Bot，再点发送。</p>
+<p>首次发送时，插件会短暂建立发件终端，创建并打开该单的专属 Orca 会话。请在会话内查看进度、澄清需求或退回返工。不同单和不同 Bot 分开，同单下一轮沿用原会话。同一轮重复点击只打开原会话，回执不明先核实。聊天隔离不改变 Bot 本身的记忆和文件权限。</p>
+<p>主管会按要求整理本轮目录的「本轮总结.md」和项目 requirements 下的「开发经验.md」。只读角色在会话里总结。可先用「本地练习」的 DEMO-01 测试，开发只针对独立的合成练习副本。</p></li>
+</ol>
+<section><h2>查看每次修改</h2>
+<p>在「最近处理」打开单据，展开说明下方的「修改记录」，点「打开第一次修改」等按钮。每次都在项目的 <code>requirements/</code> 下单独保存 <code>README.md</code>、<code>requirement.json</code>、<code>修改说明.md</code> 和 <code>attachments/</code>。各次共用原项目源码。手添附件和工作交接留在原目录。</p>
+<p>旧项目在首次打开或更新时，把还在的说明和已下载附件保存为第一次修改。重复打开、保存相同内容或只更新 BOS 状态不会另建目录。更新档案时，原文或附件等材料变化也会另建一轮，沿用当前说明。每次都会保存已下载附件的副本，请留意磁盘空间。</p></section>
+<p class="warn">项目目录内含需求原文、附件和源码。交给 Bot、提交 Git 或分享目录前，检查材料内容和接收范围，避免误传敏感资料。</p>
 <section>
 <h2>管理本机项目</h2>
 <p><b>建档前</b>，确认「项目名称」下方的完整路径。默认使用医院和需求标题，重名时可修改项目名称。已有目录不会改名或覆盖。</p>
 <p><b>删除本地项目</b>时，点「最近处理」对应行右侧的垃圾桶，核对医院、单号和路径后再确认。整个文件夹（包括源码和修改）将移入建档根目录下的 <code>.工作台回收站</code>。需求移到本机「待处理」，BOS 状态不变。可在「待处理」展开查看回收站位置。</p>
-<p><b>重新建档</b>时，打开「待处理」选中该单，确认项目名称。已在文件管理器删掉的项目可在「最近处理」刷新后直接重建，或用垃圾桶只重置状态。保留需求、已存附件和历史记录，新项目需要重新核对和选码，旧目录中的修改不会自动恢复。</p>
+<p><b>重新建档</b>时，打开「待处理」选中该单，确认项目名称。已在文件管理器删掉的项目可在「最近处理」刷新后直接重建，或用垃圾桶只重置状态。保留需求、已存附件和历史记录，新项目需重新选择源码，旧目录中的修改不会自动恢复。</p>
 <p>无法核实目录归属、建档根目录更换或批次仍待核实时，删除会停止。请先核对原路径、「需求说明.md」的首行或相关批次。</p>
 </section>
 <div class="box"><h3>先看一条已经导入的需求</h3>
 <p>选中档案后，点<b>打开入口</b>查看工作副本，点<b>打开需求说明</b>阅读建档时的需求。展开「查看文件」，可以只读查看原版、核对编码与摘要，或比较本地修改。展开「批次来源与文件清单」可查每批记录。</p>
-<p class="warn">首次使用可先建本地目录。远程取码需要单独配对并在现场验证。打开副本后如果仍有待核对引用，请先看清单。</p></div>
+<p class="warn">首次使用可先建本地目录。远程取码需要单独配对并在现场验证。打开副本后，源码摘要显示项目主入口、主 JS 和主方法。展开「文件与操作」可预览、比对或撤回。</p></div>
 <h2 id="status">按状态筛选 BOS 需求</h2>
 <p>打开「BOS 需求」默认选中<b>分配 + 活动</b>。只看一种状态时，点对应的状态名称。点<b>全部</b>可查看当前查询的所有需求。BOS 未提供状态的单据归入「未知」。</p>
 <p>默认查询近 30 天创建的需求。点「扩至 90 天」可查看更早的单据，状态选择不变。点「恢复 30 天」返回，展开日期可自选范围。</p>
 <p>每个状态的数量都包含后续页。切换状态时沿用本次查询结果。要了解刚发生的变化，点刷新。已知完整数字单号时可直接查询，不受日期和状态限制。</p>
 <p>列表和详情会分别显示 BOS 状态与本机建档情况。一条需求可以同时显示「活动」和「已建档」。「最近处理」展示本机档案，不按 BOS 实时状态筛选。</p>
+<h2 id="pull">从已绑定医院拉取</h2>
+<p>在本单点「医院拉取」，可选择个人版或团队版中任意已配对的在线设备，支持跨医院和院区。请核对界面上的需求归属和源码来源。导入后需求仍归原医院，文件保留实际来源，原项目绑定不变。没有可用设备时，请检查收件工具配对和院端服务，再点「刷新医院」。</p>
+<p>选一个待补文件、勾选全部待补或自填文件名。Web 前缀可改或清空。请核对实际路径，例如 <code>imedical/web/csp/List.csp</code>。完整类名如 <code>web.List.cls</code> 不加前缀。点「拉取源码」后只加入本单清单，先预览，再确认导入。院端单文件不超过 4 MiB，单批最多 40 个文件、16 MiB。</p>
+<p>院端的 GBK / GB18030 和带 BOM 的 UTF-16 源码会保留原始字节，供 Orca 编辑的工作副本转为 UTF-8，正文与换行保持一致。已有的 UTF-8 文件保留原有 BOM 状态。本地选取的文件仍按原编码导入。</p>
+<p>中断后回到本单点「继续收取」，只查询原任务。院端报告导出失败时，检查路径或分开拉取。原有收件软件和配对继续保留。</p>
+<h2 id="local">没有配对设备时，使用本地源码</h2>
+<ol class="flow">
+<li><h3>查单</h3><p>「BOS 需求」默认按设置里的接受人查近 30 天，含开始与结束当天。输入完整数字单号可跳过日期和状态筛选。输入标题后点查询。第一次连接先在设置里填写接受人并选择凭据来源。</p></li>
+<li><h3>选择附件</h3><p>若 BOS 仅提供发起组，请补填医院。确认今后仍适用时再勾选「记住此发起组的归属」。勾选本次需要的附件，可先点「确认建档」，也可随本地文件一起建档。</p></li>
+<li><h3>本地补入</h3><p>点「本地补入」选获准使用的普通文件。可跨目录追加，取消本次选择会保留清单。相同内容会去重，同位置不同内容时请移除错误版本。多文件可选择导入后打开的入口。</p></li>
+<li><h3>建档并导入</h3><p>未建档时点「建档并导入」，已有档案点「导入本地文件」。成功后 Orca 会打开对应目录里的工作副本。只修改工作副本，保留原选文件和原版快照。</p></li>
+</ol>
+<h2 id="map">维护本组源码地图</h2>
+<p>点「我的需求」顶部「手工建档」左侧的「源码地图」。没有本地索引时会显示 832 条内置参考记录，试着搜索「采血排队」或 60335。无需 BOS 账号。展开「表结构」可查看各列含义。内置地图没有源码，不能直接取码。索引获授权的项目后，地图显示该项目的文件，同账号、同路径和同一文件的修改会保留。</p>
+<p>在表格里直接修改模块、名称、别名、实际描述和个人标签。已核对的 CSP 入口还可以改参考菜单 ID 和参考参数。修改多行后批量保存，再用新别名查询，核对文件路径和标注。</p>
+<p>重新索引时，同一路径保留已保存的修改。「恢复默认映射」会保留实际描述和个人标签。修改参考信息不改变本院菜单或取码权限。</p>
 <h2 id="directory">把本组源码和医院菜单对应起来</h2>
+<div class="box"><h3>159 本组源码地图</h3>
+<p>打开「源码目录」后，在「仅本组源码」中选「本组菜单」。输入菜单名称、参考 ID 或业务词。输入 55325 或“护士分级”，核对预检分级入口、脚本和类。按需求打开时默认使用「按需求推荐」。</p>
+<p>「本组菜单」合并同一文件的多条菜单。详情中的参考编号和参数默认来自标准表，可在「源码地图」中维护。切换到医院后，以本院版本和权限为准。「本组源码」还可以查找子页、脚本和类。「报表」会标明扩展名不同的参考模板。</p>
+<p>首次打开已有的 159源码-Git 索引时，插件校验原快照并按本组配置重建，保留相同路径的个人标注。医院菜单只保留通过核对的入口。切换版本前已选的旧清单需要重新核对。</p></div>
+<div class="box"><h3>不连接设备，直接粘贴代码</h3>
+<p>打开需求，检查项目名称，点「用本单检索源码目录」。在结果里勾选入口、脚本和类，或点「只选入口和推荐」。缺失类可在「待核实的跳转与缺件」中勾选「加入待补」。相同类合并显示，可展开查看方法和行号。</p>
+<p>点「带回本单粘贴」，选择待补文件，核对文件名，粘贴一份完整源码，点「加入源码清单」。可以连续加入多份。也可以从单据直接点「粘贴代码」，或在已确认的清单下点「按清单粘贴代码」。</p>
+<p>待补文件名和已加入的源码保存在本机。离开当前需求前，请先将草稿加入清单。粘贴按 UTF-8 保存，需保留原编码或粘贴内容过大时请用「选择本地文件」。点「只读查看」核对后，再点「建档并导入」或「导入本地文件」。只有已加入的源码会导入项目。</p></div>
 <ol class="flow">
 <li><h3>索引本组源码</h3><p>在中间工作区顶部打开「源码目录」，点「索引本组源码」，选择包含 <code>src/frontend</code>、<code>src/backend</code> 或 <code>file-center</code> 的授权项目根目录。查看变更预览，点「确认导入」。同一账号共用一套本组索引，文件更新后重新索引。</p></li>
 <li><h3>导入医院菜单</h3><p>核对医院全名、院区和版本，选择原始 <code>.xlsx</code>。表头须有 ID、Caption、SubMenuOf 和 LinkUrl。预览新增、改动、移除和异常，确认后只更新对应医院和版本。可在「索引详情」查看导入时间及异常计数。</p></li>
 <li><h3>按业务词找页面</h3><p>输入菜单名称、需求描述、文件名、参数或别名。点结果看完整路径、导出行号和本组文件。填写「实际描述」「个人标签」并保存，再用标签查询。标注本院菜单仅适用于该医院、院区和版本，标注本组文件则供同账号各院查找。</p></li>
 <li><h3>查找菜单外页面</h3><p>用「页面文字」搜索表单字段，用「菜单外页面」查本组没有直连的子页。旧索引提示暂无页面文字时重新索引同一项目。相同源码路径的个人标注会保留。详情可查命中词、脚本和类调用位置。索引仅包含词的摘要及相关元数据，过长内容可能截断。</p></li>
 <li><h3>核对线索和推荐引用</h3><p>在「源码定位」展开「查看实际检索词」和「核对入口与引用」。先看三项，必要时展开其他候选。使用推荐按钮只勾选相近的脚本和类。带入独立子页前，核实路径、版本和权限。缺失类、公共组件、动态跳转和页签配置需逐项核实。新建需求可参考现有实现。</p></li>
-<li><h3>保存自己的实际改动</h3><p>核对开发范围后，从已导入批次点「查看差异」。确认工作副本有实际改动后，可点「记入本院历史」，只保存单号、路径、时间和检索词摘要。在原差异中点「移除此条历史」可撤回。仅在账号、医院、院区和版本相同且业务用词相近时显示参考记录。多个页面共用一个脚本时，脚本的历史只推荐脚本本身。</p></li>
-<li><h3>从本单核对入口与依赖</h3><p>查看单据时可点「用本单检索源码目录」。保存有开发项的需求核对后，在「源码定位」检查候选，也可从「检索完整目录」选中其他页面，点「回到本单核对」。确认菜单参数、权限组、版本和院端路径。按实际清单填写 Web 前缀，勾选需要的直接或第二层引用，再点「带入取码清单」。</p></li>
+<li><h3>保存自己的实际改动</h3><p>从已导入批次点「查看差异」。工作副本有实际改动且显示「记入本院历史」时，可点此保存。插件只保存单号、路径、时间和检索词摘要。在原差异中点「移除此条历史」可撤回。仅在账号、医院、院区和版本相同且业务用词相近时显示参考记录。多个页面共用一个脚本时，脚本的历史只推荐脚本本身。</p></li>
+<li><h3>从本单核对入口与依赖</h3><p>查看单据时可点「用本单检索源码目录」。建档后，在「源码定位」检查候选，也可从「检索完整目录」选中其他页面，点「回到本单核对」。确认菜单参数、权限组、版本和院端路径。按实际清单填写 Web 前缀，勾选需要的直接或第二层引用，再点「带入取码清单」。</p></li>
 </ol>
 <div class="box"><h3>关联数和可核对入口为什么不一样</h3>
 <p>一个文件可被多条菜单调用。关联数按具体文件名或路径匹配统计。停用、上级缺失、未解析参数、同名文件冲突等需要进一步人工核实。报表单独核对名称与扩展名。静态引用会显示来源和行号，现场版本可能不同。</p>
 <p class="warn">目录快照仅保存在本机。取码前还要确认清单，入口与引用合计不超过 40 个。目录变更后需复核原选择。导入菜单、查询、标注或带回候选都不会向设备发送请求。</p></div>
-<h2 id="local">没有配对设备时，使用本地源码</h2>
-<ol class="flow">
-<li><h3>查单</h3><p>「BOS 需求」默认按设置里的接受人查近 30 天，含开始与结束当天。输入完整数字单号可跳过日期和状态筛选。输入标题后点查询。第一次连接先在设置里填写接受人并选择凭据来源。</p></li>
-<li><h3>核对归属</h3><p>核实医院名称。发起组只是线索，确认今后也适用时再勾选「记住此发起组的归属」。若当前只需保存需求，可先确认建档。需要归档附件的单据，请先选好附件并确认建档。</p></li>
-<li><h3>本地补入</h3><p>点「本地补入」选获准使用的普通文件。可跨目录追加，取消本次选择会保留清单。相同内容会去重，同位置不同内容时请移除错误版本。多文件可选择导入后打开的入口。</p></li>
-<li><h3>建档并导入</h3><p>未建档时点「建档并导入」，已有档案点「导入本地文件」。成功后 Orca 会打开对应目录里的工作副本。只修改工作副本，保留原选文件和原版快照。</p></li>
-</ol>
-<h2 id="scope">先区分配置问题和开发问题</h2>
-<p>打开「核对需求」，检查业务目标、不能改变的行为、版本、院区和已有配置依据。按每条需求选择处理方式，补上验收方法，再预览结论、保存核对。配置能解决的部分保留操作和回退办法。需要协同时，写清责任人和依赖。</p>
-<p>已确认要开发的部分才会显示源码定位。选择获准的入口样本或菜单，核对同名菜单参数、入口和依赖，再确认清单。没有索引时只确认已知入口。动态路径、模板和反向调用需要人工确认。</p>
-<details><summary>医院配对后，怎样验收设备只读取码</summary>
-<p>先用现有 2.1 工具完成授权和配对。核对医院、院区、版本、环境、命名空间、设备尾号及工作目录。请使用明确授权的相对路径，例如 <code>csp/med/DemoQueue.js</code>。核实后选择设备，在清单旁一次开始建档与取码。若无法确定身份或清单，停在本地补入。</p>
+<h2 id="scope">从本院设备按清单取码</h2>
+<p>先建档，再进入「源码定位」。选择本院菜单或获准的入口样本，核对同名菜单参数、入口和依赖。没有索引时只填写已知入口。动态路径、模板和反向调用需要人工核实。</p>
+<p>通过现有 2.1 工具授权和配对。确认清单中的相对路径，例如 <code>csp/med/DemoQueue.js</code>。核对医院、环境、命名空间、设备和工作目录，选择设备并开始取码。无法确认来源或路径时，可改用获准的本地文件。</p>
+<details><summary>如何验收设备取码</summary>
 <p>对照设备上的原件核验入口、摘要和字节数，检查实际打开的工作副本。只取已确认的文件。补取需要再确认，原批与后续批分别留存。此项须单独实测，模拟通过不代表现场通过。</p></details>
 <h2 id="help">遇到问题</h2>
+<details><summary>更新需求后怎样查找旧内容</summary>
+<p>从「修改记录」打开原轮次。继续编辑以项目根目录的 <code>补充说明.md</code> 为准，在外部改动该文件后，重新读取会保存变化。手动编辑历史目录不会回写当前说明。若直接修改了 <code>需求说明.md</code> 自动生成的段落，更新后可按文件中的链接找到手改备份。附件目录可能同时保留多个版本，当前需求使用的附件以本版说明中的链接为准。</p></details>
+<details><summary>补充说明在其他地方被修改</summary>
+<p>点「重新读取」，比对上方未保存的草稿与下方文件内容。点「采用文件内容」会放弃草稿。如果要保留草稿，请先复制需要的外部修改，点「继续编辑草稿」，合并后再保存。</p></details>
 <details open><summary>BOS 需求数量和预期不同</summary>
 <p>先切到「全部」，再核对接受人、标题和「创建时间」范围。长列表可以加载更多，打开详情后才读取原文和附件信息。查询失败时可重试，标有「上次」的是相同条件的旧结果。真正的空结果会明确显示 0 条。</p></details>
 <details><summary>没有 BOS 凭据，或者想先离线试用</summary>
@@ -64,10 +97,10 @@ body{margin:0;background:var(--page);color:var(--ink);font:16px/1.8 system-ui,"M
 <details><summary>关闭了 Orca，或连接中断</summary>
 <p>回到「最近处理」选原单。提交结果不明用「只查原任务」。有导入记录但还没打开时用「继续打开入口」。提示待核实时先核对原批，避免另开重复任务。没有可验证回执时，需要人工比对工作区和原件。</p></details>
 <details><summary>本机资料在哪里</summary>
-<p>工作副本保存在设置中的工作目录，默认是用户文档下的 Orca需求。档案页显示实际路径。批次原件和清单位于工作区内的 <code>.source-intake/batches</code>。插件另用 <code>%LOCALAPPDATA%\SourceIntakeOrca</code> 保存索引、准备记录、原始字节与练习数据。保留这两处资料，不要连同插件分发。</p></details>
+<p>需求说明、附件、补充说明和工作副本保存在设置中的工作目录，默认是用户文档下的 Orca需求。档案页显示实际路径。批次原件和清单位于工作区内的 <code>.source-intake/batches</code>。插件另用 <code>%LOCALAPPDATA%\SourceIntakeOrca</code> 保存索引、准备记录、原始字节与练习数据。保留这两处资料，不要连同插件分发。</p></details>
 <h2 id="install">安装与停用</h2>
-<p>在 Orca 插件管理中查看「我的需求」版本。已安装 0.4.3 时，关闭旧的「我的需求」页再重新打开即可。适用于 Windows 版 Orca 1.4.324 或以上版本，需本机 Python 3.10+ 标准安装（含 pythonw 和 tkinter）及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
-<p>在其他获准的机器上，先解压整包。在本指南所在目录打开 PowerShell，运行 <code>orca plugin install ".\我的需求" --json</code>。核对插件来源、版本和权限，按当前 Orca 提示完成审批。插件运行于本机受信任的 Worker，可读写工作区和使用自身存储、密钥库。不要把自己的配置、密钥或医院文件发给别人。</p>
+<p>在 Orca 插件管理中查看「我的需求」版本。已安装 0.7.3 时，关闭旧的「我的需求」页再重新打开即可。适用于 Windows 版 Orca 1.4.324 或以上版本，需本机 Python 3.10+ 标准安装（含 pythonw 和 tkinter）及 Orca CLI。开发编译另需 Node.js 22.19+。</p>
+<p>从 Git 克隆完整仓库后，在仓库根目录运行 <code>orca plugin install ".\orca" --json</code>。如果使用的是带有本指南的独立发布包，请在解压目录运行 <code>orca plugin install ".\我的需求" --json</code>。核对插件来源、版本和权限，按当前 Orca 提示完成审批。插件运行于本机受信任的 Worker，可读写工作区和使用自身存储、密钥库。不要把自己的配置、密钥或医院文件发给别人。</p>
 <p>需要暂停时，在 Orca 插件管理中停用「我的需求」。工作目录与本机档案须另行保留。重新启用后先核对账号、位置和原批，再继续。</p>
-<footer>我的需求 · 0.4.3 · 项目管理与源码目录<br>不会自动发送 Bot 消息、调用模型、提交代码或写回医院业务系统。</footer>
+<footer>我的需求 · 0.7.3 · 内置源码地图<br>仅在点击发送后交办。请核实 Bot 的工具权限和模型配置，勿发送未经授权的资料。</footer>
 </main></body></html>

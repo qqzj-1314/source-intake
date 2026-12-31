@@ -17,7 +17,8 @@ function sameDevice(a:RemoteTarget,b:RemoteTarget){
     a.hospital===b.hospital&&a.environment===b.environment&&a.policy===b.policy
 }
 function invalid(e:unknown){return ['INVALID_RESULT','HASH_MISMATCH','OUT_OF_REQUEST_SCOPE','RESULT_INVALID','TASK_CONFLICT','DECRYPT_FAILED'].includes(code(e))}
-function assertNoOther(run:PrepRun){
+export function assertNoOther(run:PrepRun){
+  if(run.data.pull&&!run.data.pull.saved&&run.data.material===run.c.material)throw Error('请先继续收取本单的医院源码。')
   if(run.data.jobs.some(j=>activeTask(j)||j.ack==='unknown'||['opening','applying','reverting'].includes(j.state)))
     throw Error('本单还有待核对的原任务或导入操作，请先恢复。')
 }
@@ -32,7 +33,12 @@ function scopedFiles(files:string[]){
 }
 export async function listDevices(run:PrepRun,targetId?:unknown){
   if(targetId!==undefined)assertNoOther(run)
-  const site=await run.targetSite()
+  const current=await run.source()
+  if(!current.development.length){
+    const scope=await run.session.actions.locateGet({...run.c.handle,reviewDigest:current.digest}) as {frozen?:Plan}
+    if(!scope.frozen||scope.frozen.reviewDigest!==current.digest)throw Error('请先确认本单取码清单。')
+  }
+  const site=siteOf(run.c,current)
   const devices=await run.deps.gateway.targets(site,run.signal)
   await run.refresh()
   const hash=siteHash(site)
@@ -162,7 +168,7 @@ function remoteId(run:PrepRun,plan:Plan,parent?:Job,files=plan.files){
   return digest(JSON.stringify(['hospital',run.c.caseKey,run.c.identity.profile.scope,plan.id,parent?.id,files]))
 }
 export async function startJob(run:PrepRun,p:Params){
-  const {plan,view}=await requirePlan(run.session,{...run.c.handle,reviewDigest:p.reviewDigest,planId:p.planId})
+  const {plan,context}=await requirePlan(run.session,{...run.c.handle,reviewDigest:p.reviewDigest,planId:p.planId})
   const id=remoteId(run,plan)
   if(run.data.jobs.some(j=>j.id===id)){
     run.message='本清单已有记录，已保留原任务。'
@@ -170,11 +176,11 @@ export async function startJob(run:PrepRun,p:Params){
   }
   assertNoOther(run)
   const chosen=run.data.device
-  const site=siteOf(run.c,view)
+  const site=siteOf(run.c,context)
   if(!chosen||chosen.target.id!==p.targetId||chosen.siteHash!==siteHash(site))throw changed()
   scopedFiles(plan.files)
   await run.ensureFiled()
-  if(siteHash(site)!==siteHash(siteOf(run.c,view)))throw changed()
+  if(siteHash(site)!==siteHash(siteOf(run.c,context)))throw changed()
   const job:Job={...newJob(run.c,id,'hospital',plan.entry,plan.files),target:chosen.target,
     reviewDigest:plan.reviewDigest,planId:plan.id}
   await run.guard(job)

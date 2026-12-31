@@ -7,6 +7,7 @@ import { openWorkspaceFile, workspaceFile, type WorkspaceHost } from './workspac
 import { createOnce, ensureDirectory, privateHome, verifyState } from './local';
 import { selectFiles } from './picker';
 import {createGateway} from './gateway'
+import {createPullReader} from './pull-reader'
 import {createImporter} from './importer'
 import {preparationActions} from './prepare'
 import {readLocalFiles} from './locator-source'
@@ -14,6 +15,7 @@ import {locatorActions} from './locator'
 import {directoryActions} from './directory'
 import {reviewActions} from './review'
 import { intake, inputObject } from './intake';
+import { botActions } from './bot-send';
 let session: ReturnType<typeof intake>|undefined;
 export async function deactivate(){const previous=session;session=undefined;await previous?.close()}
 
@@ -91,10 +93,11 @@ export function jsonReply(value:unknown) {
 export default function activate(orca:OrcaWorkerApi) {
   session=intake(orca);
   const operations=preparationActions(session,{
-    gateway:createGateway(),importer:createImporter(session.home,engine()),readLocal:readLocalFiles,
+    gateway:createGateway(),pullReader:createPullReader(),importer:createImporter(session.home,engine()),readLocal:readLocalFiles,
     open:async(root,file)=>{await openWorkspaceFile(root,file,{host:orca as unknown as WorkspaceHost,register:true})}
   })
-  Object.assign(session.actions,reviewActions(session),locatorActions(session),directoryActions(session),operations);
+  Object.assign(session.actions,reviewActions(session),locatorActions(session),directoryActions(session),operations,
+    botActions(session,demos[0]));
   for (const [name,action] of Object.entries(session.actions)) {
     orca.panels.handle(name, async(input,{signal})=>jsonReply(await action(inputObject(input??{}),signal)));
   }

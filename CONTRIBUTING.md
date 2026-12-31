@@ -2,7 +2,24 @@
 
 欢迎通过 Issue 描述问题，或通过 Pull Request 提交修改。请说明实际宿主、操作系统、Node/Python 版本、复现步骤和预期行为；提供合成示例，保留医院源码、患者信息、登录配置和真实需求材料在自己的环境中。
 
-## 本地验证
+## Orca 插件
+
+在 Windows 上准备 Orca 桌面版和 CLI、Node.js 22.19+、Python 3.10+（含 Tk），在仓库根目录运行以下命令。
+
+```powershell
+npm --prefix plugin ci --ignore-scripts
+npm --prefix integrations/orca-intake ci --ignore-scripts
+npm --prefix integrations/orca-intake run check
+npm --prefix integrations/orca-intake run package:git
+npm --prefix integrations/orca-intake run verify:git
+orca plugin test .\orca --json
+```
+
+修改 [插件源码](integrations/orca-intake/src) 后重建并提交 `orca/`。发布目录只包含清单许可的运行文件，不要手改压缩后的 JS。源码地图由 [页面定义](integrations/orca-intake/src/directory-map.ts) 和 [其余文件清单](integrations/orca-intake/src/reference-files.ts) 组成。更新时只提交核准的相对路径、参考 ID 与业务名称，不能提交数据库、源文件内容或账号资料。
+
+发布时将默认分支的 `orca/` 子树同步到 `orca-plugin` 分支，保持根目录存在 `orca-plugin.json`。用 `git rev-parse origin/main:orca` 和 `git rev-parse 'origin/orca-plugin^{tree}'` 核对两个目录的 Git 树相同。使用正常快进推送，保留旧版历史。
+
+## 通用客户端本地验证
 
 需要 Node.js 22.19+、Python 3.10+。开发构建需要 npm，Tk GUI 测试还需可用的 Tk/显示环境。
 

@@ -98,7 +98,7 @@ async function executable(program: 'git' | 'orca') {
   throw new Error('未找到可信的本机 ' + program + ' 程序。');
 }
 
-async function callOrca(opts: WorkspaceOptions, args: string[], phase: string): Promise<unknown> {
+export async function callOrca(opts: WorkspaceOptions, args: string[], phase: string): Promise<unknown> {
   const argv = [...args, '--environment', 'local', '--json'];
   let response: unknown;
   try {

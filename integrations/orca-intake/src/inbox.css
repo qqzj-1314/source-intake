@@ -5,7 +5,8 @@
 .inbox .ib-top h1 { margin-right: 6px; }
 .inbox .ib-top .ib-hint { text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
   max-width: 18%; border-radius: 6px; background: var(--light); padding: 2px 7px; }
-.inbox .ib-top .secondary { margin-left: auto; margin-right: 6px; }
+.inbox .ib-top .secondary { margin-right: 6px; }
+.inbox .ib-top .ib-map { margin-left: auto; margin-right: 0; color: var(--brand); }
 .inbox .ib-top .ib-tool { padding-inline: 7px; }
 .inbox > .status, .inbox > .failure { margin: auto; padding: var(--gutter); }
 .inbox .desk { grid-template-rows: minmax(0,1fr); }
@@ -76,7 +77,6 @@
 .inbox .case-row { padding-block: 10px; }
 .inbox .ib-task { position: relative; flex: none; }
 .inbox .ib-task .case-row { padding-right: 43px; }
-.inbox .ib-task .case-row > svg { display: none; }
 .inbox .ib-delete { position: absolute; top: calc(50% - 17px); right: 5px; padding: 0;
   height: 34px; width: 34px; justify-content: center; color: var(--hint); }
 .inbox .ib-delete:is(:hover,:focus-visible) { color: color-mix(in srgb, #e23026 77%, var(--ink));
@@ -140,6 +140,21 @@
   border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
 .inbox .ib-location h3 { margin: 0 0 6px; }
 .inbox .ib-location code { font-size: 12px; }
+.inbox .ib-notes { margin: 16px 0 10px; border-top: 1px solid var(--border); }
+.inbox .ib-notes .ib-line { margin-top: 8px; }
+.inbox .ib-notes .ib-line > .ib-hint { flex: 1 1 170px; }
+.inbox .ib-save-to { display: block; color: var(--ink); margin-bottom: 2px; }
+.inbox .ib-notes .ib-fold { margin: 10px 0; padding: 0; border: 0; }
+.inbox .ib-notes .ib-fold summary { color: var(--brand); margin-bottom: 4px; }
+.inbox .ib-rounds { max-height: min(260px, 36vh); overflow: auto; padding: 3px 5px;
+  background: var(--light); border-radius: 7px; }
+.inbox .ib-rounds .ib-line { margin: 0; padding: 2px; gap: 0 8px; }
+.inbox .ib-rounds .ib-line + .ib-line { border-top: 1px solid var(--border); }
+.inbox .ib-rounds .ib-line > .ib-hint { flex: 0 1 auto; padding-inline: 7px; }
+.inbox .ib-rounds button { white-space: normal; overflow-wrap: anywhere; }
+.inbox .ib-notes button:disabled { cursor: not-allowed; }
+.inbox .ib-notes [aria-live] > .status { padding: 0; color: var(--positive); }
+.inbox .ib-notes [aria-live] > .ib-hint { color: var(--risk); }
 .inbox .ib-comparison table { table-layout: fixed; width: 100%; border-collapse: collapse; margin: 14px 0;
   font-size: 12px; overflow-wrap: anywhere; }
 .inbox .ib-comparison :is(th, td) { padding: 7px; text-align: left; vertical-align: top; border: 1px solid var(--border); white-space: pre-wrap; }

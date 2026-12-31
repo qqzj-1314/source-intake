@@ -1,4 +1,7 @@
 import { projectField, restartPanel } from './inbox-project'
+import { projectNotes } from './inbox-notes'
+import { botButton } from './inbox-bot'
+import { localTargets } from './directory-local'
 import { suggestedName } from './project-name'
 import type { Attachment, CaseInfo, CaseRow, FileIntent } from './case-types'
 import { button, call, checkbox, describe, el, field, fold, hint, icon, input, onEnter, pane, stamp, status, statusBadge, warning, type Context } from './inbox-dom'
@@ -111,8 +114,8 @@ function attachmentBox(files: Attachment[], number: string, allowDownload: boole
     if (file.text) line.append(fold('查看已提取内容', el('pre', '', file.text)))
     node.append(line)
   }
-  if (files.some(f => f.critical && f.state !== 'verified'))
-    node.append(hint('关键附件尚未核实，可以先建档，确认内容后再继续。'))
+  if (files.some(f => f.state === 'failed'))
+    node.append(hint('部分附件下载失败，可重新查看 BOS 原文与附件后补下载。'))
   return node
 }
 
@@ -148,8 +151,10 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
     location.append(el('h3', '', ['已建档', row.version && 'v' + row.version, stamp(row.archivedAt)].filter(Boolean).join(' · ')))
     if (row.root) location.append(el('code', '', row.root))
     article.append(location, ext)
+    const notes = projectNotes(article, ctx, row, () => bot?.roundChanged())
+    const bot = row.archiveId && row.root ? botButton({ archiveId: row.archiveId, feedback, project: { ctx, ...notes } }) : undefined
     if (bos) {
-      article.append(button('重新核对 BOS 原文与附件', () => options.lookup(info.number), 'link', 'refresh'))
+      article.append(button('重新查看 BOS 原文与附件', () => options.lookup(info.number), 'link', 'refresh'))
     } else {
       const number = input('要关联的 BOS 单号', '', '输入单号')
       const lookup = () => {
@@ -174,6 +179,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
       }
     }), 'primary', 'open')
     footer.append(open)
+    if (bot) footer.append(bot.group)
     const onEntry = (source?: HTMLButtonElement) => {
       const label = source ? '打开需求说明' : '继续处理'
       open.querySelector('span')!.textContent = label
@@ -185,6 +191,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
         source.className = 'primary'
         footer.append(source)
       }
+      if (bot) footer.append(bot.group)
     }
     ctx.extend?.(ext, row, ctx.settings.epoch, { ...actions, onEntry })
     return
@@ -194,8 +201,10 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
   hospital.readOnly = bos && !!info.hospital
   const wrongHospital = !!(bos && row.archiveId && info.hospital && row.suggested && row.suggested !== info.hospital)
   const remember = checkbox('记住此发起组的归属')
-  article.append(field('归属医院', hospital, info.group ? '未勾选时仅本次使用' : '仅用于本单'))
-  if (info.group) article.append(remember.line)
+  if (!hospital.readOnly) {
+    article.append(field('归属医院', hospital, info.group ? '未勾选时仅本次使用' : '仅用于本单'))
+    if (info.group) article.append(remember.line)
+  }
 
   const project = row.archiveId ? undefined : projectField(ctx,row,()=>hospital.value.trim())
   if(project) {
@@ -225,7 +234,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
     }
     article.append(group)
   }
-  article.append(issue, ext)
+  article.append(issue, ext, hint('建档后可在本页补充说明，原文和已下载的附件会存入项目目录。'))
   const pendingLink = () => choices.find(c => c.archiveId === chooser.value)
   const conflict = (match: CaseRow) => !!row.archiveId && row.archiveId !== match.archiveId
   function review() {
@@ -266,6 +275,7 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
   // A hidden match must still be visible at the action. Never infer a link from
   // a shared number or name. The Worker revalidates the two archive identities.
   const save = button('确认建档', () => {
+    if (localTargets.get(ext.querySelector('.pr') || ext)?.checkDraft() === false) return
     if (!hospital.value.trim()) {
       feedback.replaceChildren(warning('请确认归属医院。'))
       return hospital.focus()
@@ -301,19 +311,41 @@ export function detailPane(target: HTMLElement, ctx: Context, row: CaseRow, opti
     const attach = () => {
       const name = hospital.value.trim()
       ext.replaceChildren()
-      if (!name) { ext.append(hint('确认归属医院后可核对需求。')); return }
+      localTargets.delete(ext)
       const archiveFirst = legacy || wrongHospital || !!pendingLink() || !!options.link
+      if (!name) {
+        ext.append(hint('填写归属医院后可导入源码。'))
+        // A BOS ticket may carry only an initiating group. Let the operator
+        // confirm the hospital while keeping the current directory selection.
+        if (!archiveFirst) localTargets.set(ext, {
+          number: info.number, hospital: '', checkDraft: () => true,
+          async save(names, confirmed) {
+            if (!ctx.current() || !ext.isConnected || !confirmed || hospital.readOnly)
+              throw Error('请重新打开单据，确认归属医院。')
+            hospital.value = confirmed
+            hospital.dispatchEvent(new Event('change'))
+            const current = localTargets.get(ext.querySelector('.pr') || ext)
+            if (!current || current.hospital !== confirmed)
+              throw Error('请返回需求核对归属医院和项目名称。')
+            await current.save(names)
+          },
+          focus() { localTargets.get(ext.querySelector('.pr') || target)?.focus() },
+        })
+        return
+      }
       const projectName=project && !pendingLink()?project.preview():undefined
       if(project&&!pendingLink()&&!projectName)return
       ctx.extend?.(ext, { ...row, projectName:projectName===suggestedName(info.title)?undefined:projectName,
-        info: { ...info, hospital: name } }, ctx.settings.epoch, { ...actions, archiveFirst })
+        info: { ...info, hospital: name } }, ctx.settings.epoch, { ...actions, archiveFirst,
+          ...(bos && !archiveFirst ? { getSelectedAttachments: () => [...selected] } : {}) })
     }
     hospital.addEventListener('input', () => {
       // Discard links to the previous hospital immediately, before the next
       // response has a chance to render. Only read after the change is committed.
-      ext.replaceChildren(hint('确认归属医院后可核对需求。'))
+      localTargets.delete(ext)
+      ext.replaceChildren(hint('填写归属医院后可导入源码。'))
     })
-    project?.control.addEventListener('input',()=>ext.replaceChildren())
+    project?.control.addEventListener('input',()=>{localTargets.delete(ext);ext.replaceChildren()})
     project?.control.addEventListener('change',attach)
     if(project)onEnter(project.control,()=>project.control.blur())
     chooser.addEventListener('change', attach)

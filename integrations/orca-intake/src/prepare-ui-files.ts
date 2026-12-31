@@ -3,8 +3,9 @@ import { button, describe, el, field, fold, hint, input, onEnter, status, warnin
 import type { CaseHandle } from './review-types'
 import type { BatchView, ReadView, StageFile } from './prepare-types'
 
-export type SourceAction = 'prepareRemove' | 'prepareOpen' | 'prepareResume' |
-  'prepareRevert' | 'prepareSupplement' | 'preparePick' | 'prepareImport'
+export type SourceAction = 'preparePaste' | 'prepareCandidates' | 'prepareRemove' | 'prepareOpen' | 'prepareResume' |
+  'prepareRevert' | 'prepareSupplement' | 'preparePick' | 'prepareImport' |
+  'preparePullTargets' | 'preparePull' | 'preparePullResume'
 export type Submit = (action: SourceAction, values: object) => void
 type Mode = 'source' | 'diff'
 const labels: Record<StageFile['state'], string> = {
@@ -44,22 +45,27 @@ export function fileList(handle: CaseHandle, submit: Submit, batch?: BatchView) 
     const row = el('div', 'pr-file')
     const head = el('div', 'ib-line')
     head.append(el('code', '', item.file), el('span', 'pr-mark pr-' + item.state, labels[item.state]))
-    const meta = fold([item.encoding || '编码未知', item.bytes.toLocaleString('zh-CN') + ' 字节', item.origin].filter(Boolean).join(' · '),
+    const encoding = item.working ? '原件 ' + item.encoding + ' → 工作副本 UTF-8' : item.encoding
+    const meta = fold([encoding || '编码未知', item.bytes.toLocaleString('zh-CN') + ' 字节', item.origin].filter(Boolean).join(' · '),
       hint('SHA-256'), el('code', '', item.sha256))
+    if (item.working) meta.append(hint('工作副本 · ' + item.working.bytes.toLocaleString('zh-CN') + ' 字节 · SHA-256'),
+      el('code', '', item.working.sha256))
+    else if (item.hospital && /^(GB18030|UTF-16)/.test(item.encoding)) meta.append(hint('将保留原件，工作副本转为 UTF-8。'))
     if (item.target) meta.append(hint('工作副本位置'), el('code', '', item.target))
     row.append(head, meta)
     if (item.issue) row.append(hint(item.issue))
     const actions = el('div', 'ib-line')
     const open = button('只读查看', () => read('source'), 'link')
     open.setAttribute('aria-label', '只读查看 ' + item.file)
-    const compare = button('查看差异', () => read('diff'), 'link')
-    compare.setAttribute('aria-label', '查看差异 ' + item.file)
+    let compare: HTMLButtonElement | undefined
     actions.append(open)
     if (!batch) {
       const remove = button('移除', () => submit('prepareRemove', { file: item.file, sha256: item.sha256 }), 'quiet')
       remove.setAttribute('aria-label', '移除 ' + item.file)
       actions.append(remove)
     } else if (item.state === 'written' || item.state === 'identical') {
+      compare = button('查看差异', () => read('diff'), 'link')
+      compare.setAttribute('aria-label', '查看差异 ' + item.file)
       actions.append(compare)
       if (batch.canOpen) {
         const launch = button('打开文件', () => submit('prepareOpen', { batch: batch.id, file: item.file }), 'link', 'open')
@@ -75,7 +81,7 @@ export function fileList(handle: CaseHandle, submit: Submit, batch?: BatchView) 
       const close = button('关闭预览', () => {
         ++requestId
         viewer.replaceChildren()
-        ;(mode === 'diff' ? compare : open).focus()
+        ;(mode === 'diff' && compare ? compare : open).focus()
       }, 'quiet', 'close')
       const bar = el('div', 'ib-line')
       bar.append(el('code', '', item.file), close)
@@ -151,7 +157,7 @@ export function localFiles(handle: CaseHandle, items: StageFile[], conflicts: st
   const panel = el('div', 'pr-local')
   const picker = button(items.length ? '追加本地文件' : '选择本地文件', () => submit('preparePick', {}), 'secondary', 'folder')
   const top = el('div', 'ib-line')
-  top.append(picker, hint('只读预览，可跨目录追加，取消选择会保留已选文件。'))
+  top.append(picker, hint('按选取的文件名和相对路径单独加入，不套用待补路径。'))
   panel.append(top)
   if (conflicts.length) {
     const note = el('div', 'pr-attention')

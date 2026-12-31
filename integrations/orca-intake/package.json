@@ -1,7 +1,7 @@
 {
   "name": "source-intake-orca",
   "private": true,
-  "version": "0.4.3",
+  "version": "0.7.3",
   "type": "module",
   "description": "我的需求 · Orca 工作区的本地接单插件",
   "engines": {
@@ -9,6 +9,8 @@
   },
   "scripts": {
     "build": "node build.mjs",
+    "package:git": "npm run build && node pack.mjs --git",
+    "verify:git": "npm run build && node pack.mjs --verify-git",
     "types": "orca plugin types dist --json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node run-tests.mjs",

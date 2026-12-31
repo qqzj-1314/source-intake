@@ -6,7 +6,7 @@ export type Profile = {
 export type BindingRow = {root: string; routeId: string; updatedAt: number};
 export type Route = {
   routeId: string; hospital: string; standardName: string; campus?: string; environment: string;
-  namespace: string; policySha256: string; disabled?: boolean; online: boolean;
+  namespace: string; policySha256: string; status?: string; disabled?: boolean; online: boolean;
   devices: {deviceId: string; online: boolean; disabled?: boolean}[];
   error?: boolean; code?: string; configured?: boolean;
 };
@@ -20,6 +20,7 @@ export type Verified = {
   files: {name: string; filename: string; size: number; sha256: string; plain: Buffer}[];
 };
 export type Managed = {
+  readCaseBinding?(): Promise<{root:string;routeId:string;signature:string}>;
   beforeSubmit(context: RemoteContext, route: Route): Promise<void>;
   loadContext(input: TaskQuery): Promise<RemoteContext | null>;
   persistVerified(result: Verified): Promise<void>;

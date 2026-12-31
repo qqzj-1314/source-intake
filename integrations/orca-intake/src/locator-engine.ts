@@ -52,11 +52,9 @@ function resolveReferences(nodes: Node[]) {
   return { paths, names, resolve };
 }
 
-function matches(menu: Menu, q: LocateQuery) {
+function matches(menu: Menu, q: LocateQuery, query: string, phrases: string[]) {
   if (q.menuId) return menu.id === q.menuId;
   if (q.entry) return same(filename(menu), q.entry);
-  const query = key(q.query);
-  const phrases = q.query.split(/[，,。；;！!？?\r\n]+/).map(key).filter(Boolean);
   if (!query) return false;
   return [menu.name, menu.path, ...menu.aliases, filename(menu)].some(value => {
     const word = key(value);
@@ -76,7 +74,9 @@ function select(input: LocateInput, nodes: Node[], result: LocateResult): Choice
   const q = input.query;
   const reject = (why: string) => { result.issues.push(why); return undefined; };
   if (q.entry && !safeFile(q.entry)) return reject('入口必须为支持的精确相对文件名。');
-  const matchesMenu = input.menus.filter(m => matches(m, q));
+  const query = key(q.query);
+  const phrases = q.query.split(/[，,。；;！!？?\r\n]+/).map(key).filter(Boolean);
+  const matchesMenu = input.menus.filter(m => matches(m, q, query, phrases));
   // An unavailable/disabled menu must not silently fall through to title or filename matching.
   if (matchesMenu.length || q.menuId || q.params) {
     const scoped = matchesMenu.filter(menu => accessible(menu, input));
@@ -111,9 +111,8 @@ function select(input: LocateInput, nodes: Node[], result: LocateResult): Choice
     const entry = files[0]?.file ?? q.entry;
     return { entry, reason: '本人指定的精确入口', line: 1 };
   }
-  const plain = fold(q.query.trim()), query = key(q.query);
+  const plain = fold(q.query.trim());
   if (!query) return reject('请输入业务名称或已知的精确入口。');
-  const phrases = q.query.split(/[，,。；;！!？?\r\n]+/).map(key).filter(Boolean);
   const scored = nodes.map(node => ({ node, ...rank(node, query, plain, phrases) }))
     .filter(c => c.score > 0).sort((a, b) => b.score - a.score || a.node.file.localeCompare(b.node.file));
   result.candidates = scored.slice(0, 12).map(c => ({

@@ -19,9 +19,15 @@ export async function ensureDirectory(root:string) {
   let current=base;
   for(const part of normalized.slice(base.length).split(path.sep)) {
     current=path.join(current,part);
-    try{await mkdir(current,{mode:0o700})}
-    catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST') throw e}
-    const info=await lstat(current);
+    let info=await lstat(current).catch((e:NodeJS.ErrnoException)=>{
+      if(e.code!=='ENOENT') throw e;
+    });
+    if(!info){
+      try{await mkdir(current,{mode:0o700})}
+      catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST') throw e}
+      // Another window may have created the path meanwhile.
+      info=await lstat(current);
+    }
     if(!info.isDirectory()||info.isSymbolicLink()) throw Error('目录被重定向，已停止写入。');
   }
   if(path.relative(normalized,await realpath(normalized))!=='') throw Error('目录实际位置不一致。');

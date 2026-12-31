@@ -1,13 +1,15 @@
 import { request } from './bridge'
-import { button, describe, el, hint, status, warning, type DetailExtension } from './inbox-dom'
-import { mountReview } from './review-ui'
+import { button, describe, el, field, fold, hint, input, status, warning, type DetailExtension } from './inbox-dom'
+import { localTargets } from './directory-local'
+import { pasteDrafts, pendingFiles, mergeFiles } from './prepare-ui-paste'
+import { pullPanel } from './prepare-ui-pull'
 import { mountLocator } from './locator-ui'
 import { batches, pendingTask } from './prepare-ui-batches'
 import { localFiles, type SourceAction, type Submit } from './prepare-ui-files'
 import { remotePanel, type RemoteAction } from './prepare-ui-remote'
 import type { Listings } from './case-types'
 import type { CaseHandle } from './review-types'
-import type { LocateHandle, LocatorView, Plan } from './locator-types'
+import type { LocateContext, LocateHandle, LocatorView, Plan } from './locator-types'
 import type { BatchView, PreparationView } from './prepare-types'
 
 type Action = RemoteAction | SourceAction
@@ -16,6 +18,9 @@ const progress: Record<Action, string> = {
   prepareStart: '正在准备档案并只读取回已确认文件…', prepareResume: '正在核实本批记录…',
   prepareOpen: '正在打开工作副本…', prepareRevert: '正在核对并撤回本批…',
   prepareSupplement: '正在补取已确认的文件…', preparePick: '请选择本机已获准使用的源码文件…',
+  preparePaste: '正在检查粘贴的源码…', prepareCandidates: '正在保存待补文件名…',
+  preparePullTargets: '正在读取已绑定医院和设备状态…', preparePull: '正在从所选医院拉取源码…',
+  preparePullResume: '正在核实原任务并收取源码…',
   prepareRemove: '正在移出已选文件…', prepareImport: '正在核实原始字节和工作副本…',
 }
 type Authority = { slot: HTMLElement; plan: Plan }
@@ -27,7 +32,7 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
     ...(row.archiveId ? { archiveId: row.archiveId, version: row.version } : {}),
   }
   if (!initial.hospital || actions.archiveFirst) {
-    mountReview(target, row, epoch, mountLocator)
+    target.replaceChildren()
     return
   }
   let handle = initial
@@ -37,16 +42,57 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
   let busy = false
   let choosing = false
   let localOpen = false
+  let pasteOpen = false
+  let pullOpen = false
+  const drafts = pasteDrafts()
+  const pull = pullPanel()
   let entry = ''
-  const review = el('div')
+  const locator = el('div', 'pr-locator')
+  locator.hidden = true
   const root = el('section', 'pr')
   const alerts = el('div', 'pr-alerts')
   const content = el('div')
   const history = el('div')
   root.append(alerts, content, history)
-  target.replaceChildren(review, root)
+  target.replaceChildren(root, locator)
   const live = () => root.isConnected
-  const authorized = () => authority?.slot.isConnected && review.contains(authority.slot) ? authority : undefined
+  const authorized = () => authority?.slot.isConnected && locator.contains(authority.slot) &&
+    !authority.slot.closest('[data-source-editing]') ? authority : undefined
+
+  function focusPaste() {
+    const source = content.querySelector('textarea')
+    source?.focus({ preventScroll: true })
+    content.querySelector('.pr-paste')?.scrollIntoView?.({ block: 'nearest' })
+  }
+  // Called inside the inbox's write guard, from either a directory result
+  // or the frozen plan. Do not infer a hospital or change device selection.
+  async function bringFiles(files: string[]) {
+    await initialRead
+    if (!live() || !view || busy || root.inert) throw Error('请先返回需求，重新核实本单后再带入。')
+    const snapshot = view
+    const next = await request<PreparationView>('prepareCandidates', {
+      ...handle, revision: snapshot.revision, files: mergeFiles(snapshot, files),
+    })
+    if (!live() || view !== snapshot) throw Error('本单已变化，请重新打开需求核对待补文件。')
+    const pending = pendingFiles(next)
+    drafts.choose(files.find(name => pending.includes(name)))
+    pullOpen = false
+    localOpen = pasteOpen = true
+    await accept(next, 'prepareCandidates')
+  }
+  function checkDraft() {
+    const name = drafts.unfinished()
+    if (name === undefined) return true
+    drafts.choose(name)
+    pullOpen = false
+    localOpen = pasteOpen = true
+    draw()
+    focusPaste()
+    alerts.replaceChildren(warning('还有粘贴的源码未加入清单。请先加入清单或清空当前草稿。'))
+    alerts.scrollIntoView?.({ block: 'nearest' })
+    return false
+  }
+  localTargets.set(root, { hospital: initial.hospital, number: row.info.number, save: bringFiles, focus: focusPaste, checkDraft })
 
   function locateBatch(id: string) {
     const element = [...history.querySelectorAll<HTMLElement>('[data-batch-id]')].find(item => item.dataset.batchId === id)
@@ -70,6 +116,21 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
       if (gate !== authorized() || view !== snapshot) return
       void perform(action, payload)
     }, locateBatch))
+    const pasteError = el('div')
+    const pastePlan = button('按清单粘贴代码', async () => {
+      if (gate !== authorized() || view !== snapshot) return
+      let saved = false
+      await actions.report(async () => {
+        try {
+          await bringFiles(gate.plan.files)
+          saved = true
+        } catch (error) {
+          pasteError.replaceChildren(warning(describe(error)))
+        }
+      })
+      if (saved) focusPaste()
+    }, 'link')
+    gate.slot.append(pastePlan, pasteError)
   }
   function canSupplement(batch: BatchView) {
     return !!view?.targetId && !!batch.planId && batch.planId === authorized()?.plan.id && !view.batches.some(pendingTask)
@@ -77,7 +138,7 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
   function submitFor(snapshot: PreparationView): Submit {
     return (action, payload) => {
       if (snapshot !== view || !live()) return
-      if (action === 'prepareRemove' || action === 'prepareImport')
+      if (['prepareRemove', 'prepareImport', 'preparePaste', 'prepareCandidates', 'preparePull', 'preparePullResume'].includes(action))
         payload = { ...payload, revision: snapshot.revision }
       void perform(action, payload)
     }
@@ -94,24 +155,54 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
     const line = el('div', 'ib-line pr-top')
     const area = el('div')
     const toggle = button('本地补入', () => {
+      pullOpen = false
       localOpen = !localOpen
       reveal()
     }, 'link', 'folder')
     const close = button('关闭补入', () => {
+      pullOpen = false
       localOpen = false
       reveal()
       toggle.focus()
     }, 'quiet', 'close')
-    const count = hint(current.local.length ? '已选 ' + current.local.length + ' 个文件' : '')
-    line.append(toggle, count, close)
+    const pending = pendingFiles(current)
+    const paste = button('粘贴代码', () => {
+      pullOpen = false
+      localOpen = pasteOpen = true
+      reveal()
+      focusPaste()
+    }, 'link pr-paste-toggle', 'plus')
+    const hospital = button('医院拉取', () => {
+      const filename = pasteOpen && drafts.filename()
+      if (filename) pull.choose(filename)
+      pasteOpen = false
+      localOpen = pullOpen = true
+      reveal()
+      if (!current.pullPending && !pull.loaded()) submitFor(current)('preparePullTargets', {})
+    }, 'link', 'pulse')
+    const count = hint([current.pullPending ? '有待收取任务' : '', pending.length ? '待补 ' + pending.length + ' 个' : '',
+      current.local.length ? '已选 ' + current.local.length + ' 个文件' : ''].filter(Boolean).join(' · '))
+    const locate = button('源码定位', () => {
+      locator.hidden = !locator.hidden
+      locate.setAttribute('aria-expanded', String(!locator.hidden))
+      if (!locator.hidden && !locator.childElementCount) void loadLocator()
+    }, 'link', 'search')
+    locate.setAttribute('aria-expanded', String(!locator.hidden))
+    line.append(toggle, paste, hospital, locate, count, close)
     const reveal = () => {
       toggle.setAttribute('aria-expanded', String(localOpen))
       area.hidden = close.hidden = !localOpen
+      paste.setAttribute('aria-expanded', String(pasteOpen && localOpen))
+      hospital.setAttribute('aria-expanded', String(pullOpen && localOpen))
       if (localOpen && !area.childElementCount) {
         area.append(localFiles(handle, current.local, current.conflicts, entry, value => { entry = value }, submitFor(current)))
-        if (!handle.archiveId && row.info.source === 'BOS' && (row.info.attachments.length || row.info.linked.length))
-          area.append(hint('本次仅建档和导入源码。需要下载已选附件时，请先用下方的确认建档。'))
       }
+      if (!pullOpen) area.querySelector('.pr-pull')?.remove()
+      if (!pasteOpen) area.querySelector('.pr-paste')?.remove()
+      if (localOpen && pullOpen && !area.querySelector('.pr-pull'))
+        area.prepend(pull.render(current, submitFor(current)))
+      if (localOpen && pasteOpen && !area.querySelector('.pr-paste'))
+        area.prepend(drafts.render(current, submitFor(current)))
     }
     area.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || event.isComposing) return
@@ -158,7 +249,12 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
       return
     }
     choosing = action === 'prepareTargets'
+    pull.receive(next)
+    if (next.pullPending && action === 'prepareGet' && !pasteOpen) localOpen = pullOpen = true
+    if ((action === 'preparePull' || action === 'preparePullResume') && !next.pullPending &&
+        next.local.length > (view?.local.length || 0) && !pendingFiles(next).length) pullOpen = false
     if (action === 'preparePick' || action === 'prepareRemove') localOpen = true
+    if (action === 'preparePaste') drafts.submitted()
     if (action === 'prepareImport' && next.selected) localOpen = false
     view = next
     alerts.replaceChildren()
@@ -179,6 +275,15 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
   }
   async function perform(action: Action, payload: object) {
     if (!live() || !view || root.inert || busy) return
+    if ((action === 'prepareImport' || action === 'prepareStart') && !checkDraft()) return
+    if (action === 'prepareStart' && actions.getSelectedAttachments?.().length) {
+      alerts.replaceChildren(warning('请先确认建档下载已选附件，再按本单清单取码。'))
+      alerts.scrollIntoView?.({ block: 'nearest' })
+      return
+    }
+    if (action === 'prepareImport' && actions.getSelectedAttachments) {
+      payload = { ...payload, selected: actions.getSelectedAttachments() }
+    }
     await actions.report(async () => {
       if (!live() || busy) return
       busy = true
@@ -192,13 +297,67 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
         await accept(result, action)
       } catch (error) {
         // Do not offer a second remote submit, import or revert after an uncertain result.
-        const preserve = action === 'preparePick' || action === 'prepareRemove' || action === 'prepareTargets'
+        const preserve = ['preparePick', 'prepareRemove', 'preparePaste', 'prepareCandidates', 'prepareTargets', 'preparePullTargets'].includes(action)
         failed(error, !preserve)
         if (preserve && remote) drawRemote()
+        if (action === 'preparePaste') alerts.scrollIntoView?.({ block: 'nearest' })
       } finally {
         busy = false
       }
     })
+    if (action === 'preparePaste' && live() && !alerts.childElementCount) focusPaste()
+  }
+
+  // Keep the locator optional. No knowledge lookup, business decision or device
+  // query is made on opening a ticket. Source settings affect this case only.
+  async function loadLocator() {
+    if (!live()) return
+    locator.replaceChildren(status('正在读取源码来源…'))
+    try {
+      const source = await request<LocateContext>('locateContext', { ...handle })
+      if (!live() || source.site.hospital !== handle.hospital) return
+      const { site } = source
+      const campus = input('源码院区', site.campus, '可选')
+      const version = input('源码版本', site.version, '可选')
+      const detail = el('div')
+      const feedback = el('div')
+      const apply = button('应用来源', () => actions.report(async () => {
+        if (!live() || !detail.isConnected || busy || root.inert || locator.inert) return
+        busy = locator.inert = root.inert = true
+        feedback.replaceChildren(status('正在更新源码来源…'))
+        try {
+          const state = await request<PreparationView>('prepareSourceSite', {
+            ...handle, reviewDigest: source.digest, campus: campus.value.trim(), sourceVersion: version.value.trim(),
+          })
+          if (!live()) return
+          detail.replaceChildren()
+          authority = undefined
+          await accept(state, 'prepareGet')
+          await loadLocator()
+        } catch (error) {
+          feedback.replaceChildren(warning(describe(error)))
+        } finally {
+          busy = locator.inert = root.inert = false
+        }
+      }), 'secondary')
+      const settings = fold(['源码来源', site.campus, site.version].filter(Boolean).join(' · '),
+        hint('同一医院有多个院区或版本时按需指定。切换来源后需要重新选择设备和文件清单。'),
+        field('院区', campus), field('版本', version), apply, feedback)
+      const changed = () => {
+        const editing = campus.value.trim() !== site.campus || version.value.trim() !== site.version
+        apply.disabled = !editing
+        if (detail.hidden === editing) return
+        detail.hidden = editing
+        detail.toggleAttribute('data-source-editing', detail.hidden)
+        if (authority) drawHistory()
+      }
+      changed()
+      campus.oninput = version.oninput = changed
+      locator.replaceChildren(settings, detail)
+      mountLocator(detail, handle, source, approved)
+    } catch (error) {
+      locator.replaceChildren(warning(describe(error), loadLocator))
+    }
   }
 
   function approved(slot: HTMLElement, origin: LocateHandle, result: LocatorView) {
@@ -218,7 +377,6 @@ export const mountPreparation: DetailExtension = (target, row, epoch, actions) =
       drawHistory()
     }
   })
-  monitor.observe(review, { childList: true, subtree: true })
-  mountReview(review, row, epoch, (slot, context, saved) => mountLocator(slot, context, saved, approved))
-  void inspect()
+  monitor.observe(locator, { childList: true, subtree: true })
+  const initialRead = inspect()
 }

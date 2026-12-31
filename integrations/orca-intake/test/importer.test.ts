@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { createEngine } from '../src/engine.ts';
 import { readLocalFiles } from '../src/locator-source.ts';
 import { createImporter } from '../src/importer.ts';
+import { advance, loadIntent, verifyEvidence } from '../src/importer-ledger.ts';
+import { required } from '../src/importer-files.ts';
 import type { RawSource } from '../src/prepare-types';
 
 const scriptName = 'skill/source-intake/scripts/source_intake.py';
@@ -103,6 +105,76 @@ test('A26-A27 真实引擎保留 UTF8 BOM、GB18030、换行与原件，整批�
   assert.deepEqual(await readFile(same), files[2].data);
   assert.equal(await readFile(manifestPath, 'utf8'), manifest);
   assert.deepEqual(await readdir(baseDir), [applied.batchId]);
+});
+
+test('院端混合编码保留原件，按 UTF-8 工作副本判同、恢复与撤销，超过预览长度也不截断', async t => {
+  const { root, home, importer } = await fixture(t);
+  const gb = Buffer.from('2f2fd6d0cec40d0a', 'hex');
+  const big = Buffer.alloc(1024 * 1024 + 1, 0x61);
+  const utf8 = Buffer.from('//中文\r\n');
+  const files = [
+    raw('csp/page.csp', gb),
+    raw('scripts/long.js', Buffer.concat([big, gb])),
+    raw('scripts/other.js', Buffer.from('\ufeff//中文\r\n', 'utf16le')),
+    raw('scripts/bom.css', '\ufeff/* 中文 */\n'),
+  ].map(src => ({ ...src, hospital: true as const }));
+  const same = path.join(root, 'frontend/csp/page.csp');
+  await mkdir(path.dirname(same), { recursive: true });
+  await writeFile(same, utf8);
+  const prepared = await importer.preview(root, op(), files);
+  assert.deepEqual(prepared.items.map(x => x.state), ['identical', 'ready', 'ready', 'ready']);
+  assert.deepEqual(prepared.items.map(x => x.encoding), ['GB18030', 'GB18030', 'UTF-16 LE', 'UTF-8 BOM']);
+  const expected = [utf8, Buffer.concat([big, utf8]), utf8, files[3].data];
+  const applied = await importer.apply(prepared, allow);
+  assert.equal(applied.status, 'applied', applied.issue);
+  const again = createImporter(home, engine);
+  assert.deepEqual(await again.reconcile(prepared), applied);
+  for (const [i, file] of files.entries()) {
+    assert.equal(applied.items[i].sha256, sha(file.data));
+    assert.deepEqual(await again.original(applied, file.file), file.data);
+    assert.deepEqual(await again.current(applied, file.file), expected[i]);
+    assert.equal(applied.items[i].working?.sha256, i === 3 ? undefined : sha(expected[i]));
+  }
+  const reverted = await again.revert(applied, allow);
+  assert.equal(reverted.status, 'reverted', reverted.issue);
+  assert.deepEqual(await again.reconcile(prepared), reverted);
+  assert.deepEqual(await readFile(same), utf8);
+  assert.deepEqual(await again.original(reverted, files[1].file), files[1].data);
+});
+
+test('转码后有编辑时拒绝撤销，新的院端导入也不会覆盖已改副本', async t => {
+  const { root, importer } = await fixture(t);
+  const src = { ...raw('csp/page.csp', Buffer.from('2f2fd6d0cec40d0a', 'hex')), hospital: true as const };
+  const applied = await importer.apply(await importer.preview(root, op(), [src]), allow);
+  const file = path.join(root, applied.items[0].target!);
+  await writeFile(file, '//本地\r\n');
+  await assert.rejects(importer.revert(applied, allow), /无法安全撤销/);
+  assert.equal((await importer.preview(root, op(), [src])).items[0].state, 'conflict');
+  assert.equal(await readFile(file, 'utf8'), '//本地\r\n');
+});
+
+test('旧批次只认可有凭据的原文件原地转码，保留旧回执并拒绝冒用修复记录', async t => {
+  const { root, home, importer } = await fixture(t);
+  const file = raw('csp/page.csp', Buffer.from('2f2fd6d0cec40d0a', 'hex'), '院端 · 测试');
+  const prepared = await importer.preview(root, op(), [file]);
+  const applied = await importer.apply(prepared, allow);
+  const old = await loadIntent(home, prepared.operation);
+  const location = path.join(root, applied.items[0].target!);
+  const record = async () => {
+    const { data, sha256, stamp } = await required(location);
+    return { ...old, utf8Upgrade: { 0: { sha256, stamp, bytes: data.length } } };
+  };
+  await writeFile(location, '//改动\r\n');
+  await assert.rejects(verifyEvidence(await record()), /核对/);
+  await writeFile(location, '//中文\r\n');
+  await assert.rejects(importer.revert(applied, allow), /无法安全撤销/);
+  const repaired = await record();
+  assert.deepEqual(await verifyEvidence(repaired), old.proof);
+  await advance(home, repaired, old);
+  const again = createImporter(home, engine);
+  assert.deepEqual(await again.reconcile(prepared), applied);
+  assert.equal((await again.revert(applied, allow)).status, 'reverted');
+  assert.deepEqual(await again.original(applied, file.file), file.data);
 });
 
 test('A26 整批阻断未知编码、错误类名、已有修改和同目标歧义，不进入 apply', async t => {

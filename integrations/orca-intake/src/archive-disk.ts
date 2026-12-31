@@ -1,5 +1,5 @@
 import path from 'node:path'
-import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync} from 'node:fs'
+import {closeSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmdirSync} from 'node:fs'
 import {directoryPart, sha} from './archive-input.ts'
 import {hospitalName, projectName, suggestedName} from './project-name.ts'
 import type {ArchiveRecord,CaseInfo,WorkspaceFields} from './case-types'
@@ -51,6 +51,22 @@ function location(record:ArchiveRecord){
 export function stamp(record:ArchiveRecord,state:string){
   return sha(JSON.stringify([record.id,record.version,record.updatedAt,record.root,record.fingerprint,state]))
 }
+// Only the first line identifies the owner. Read enough for the marker and
+// CRLF, even when the generated document includes a large attachment list.
+export function hasMarker(entry:string,id:string){
+  const marker='<!-- orca-intake:'+id+' -->'
+  const prefix=Buffer.alloc(Buffer.byteLength(marker)+2)
+  const fd=openSync(entry,'r')
+  try{
+    let size=0
+    while(size<prefix.length){
+      const n=readSync(fd,prefix,size,prefix.length-size,null)
+      if(!n)break
+      size+=n
+    }
+    return prefix.toString('utf8',0,size).split(/\r?\n/,1)[0]===marker
+  }finally{closeSync(fd)}
+}
 export function workspace(record:ArchiveRecord):WorkspaceFields{
   const leaf=path.basename(record.root)
   const name=/^.+-[0-9a-f]{12}$/.test(leaf)?suggestedName(record.info.title):leaf
@@ -64,7 +80,7 @@ export function workspace(record:ArchiveRecord):WorkspaceFields{
     const folder=lstatSync(record.root,{bigint:true})
     const file=lstatSync(entry,{bigint:true})
     if(!folder.isDirectory()||folder.isSymbolicLink()||!file.isFile()||file.isSymbolicLink()||file.nlink!==1n||
-      file.size>2097152n||readFileSync(entry,'utf8').split(/\r?\n/,1)[0]!=='<!-- orca-intake:'+record.id+' -->')throw unsafe()
+      file.size>2097152n||!hasMarker(entry,record.id))throw unsafe()
     return {...fields,workspaceStamp:stamp(record,[folder.dev,folder.ino,folder.birthtimeNs,folder.mtimeNs,
       file.dev,file.ino,file.birthtimeNs,file.mtimeNs,file.size].join(':'))}
   }catch{return {...fields,workspace:'blocked'}}
@@ -103,6 +119,6 @@ export function returnFromBin(record:ArchiveRecord,to:string){
   const entry=path.join(to,'需求说明.md')
   const file=lstatSync(entry)
   if(!file.isFile()||file.isSymbolicLink()||file.nlink!==1||file.size>2097152||
-    readFileSync(entry,'utf8').split(/\r?\n/,1)[0]!=='<!-- orca-intake:'+record.id+' -->')throw unsafe()
+    !hasMarker(entry,record.id))throw unsafe()
   renameSync(to,record.root)
 }

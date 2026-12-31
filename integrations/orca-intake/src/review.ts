@@ -3,10 +3,10 @@ import { inputObject } from './intake'
 import { field, digest } from './profile'
 import { resolveCase, integer, singleLine, type CaseContext } from './case-context'
 import { flatten } from './archive-input'
-import { assess, propose, validateDraft } from './review-rules'
+import { assess, propose, reviewTargets, validateDraft } from './review-rules'
 import { reviewStore } from './review-store'
 import { formatSpecification } from './review-report'
-import type { Assessment, ReviewContext, ReviewView, SpecDraft, SpecVersion, Site } from './review-types'
+import type { Assessment, ReviewContext, ReviewView, SpecVersion, Site } from './review-types'
 
 const changed=()=>Error('材料或核对版本已变化，请重新打开这条需求核对。')
 function localDay(){
@@ -24,7 +24,7 @@ function differences(old:SpecVersion,now:ReviewContext){
   const causes:string[]=[]
   if(old.material!==now.material)causes.push('原文、关联单或附件已有变化。')
   if(old.draft.version!==now.site.version||old.draft.campus!==now.site.campus)causes.push('院区或适用版本已变。')
-  for(const line of old.draft.clauses){
+  for(const line of reviewTargets(old.draft)){
     const ref=line.reference
     if(!ref)continue
     const current=now.entries.find(e=>e.key===ref.key)

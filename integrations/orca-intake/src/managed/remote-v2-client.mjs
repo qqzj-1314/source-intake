@@ -465,7 +465,7 @@ export function createRemoteV2Client(options = {}) {
 
   function publicRouteSummary(data) {
     return {
-      routeId: data.route.routeId, hospital: data.route.hospital, campus: data.route.campus,
+      status: data.route.status, routeId: data.route.routeId, hospital: data.route.hospital, campus: data.route.campus,
       environment: data.route.environment, namespace: data.route.namespace, label: data.route.label,
       alias: data.route.alias || '', standardName: data.route.standardName || data.route.hospital,
       ...((data.route.disabled || (typeof data.route.status === 'string' && data.route.status !== 'active'))
@@ -509,15 +509,20 @@ export function createRemoteV2Client(options = {}) {
     if (typeof projectRoot !== 'string' || !projectRoot.trim()) {
       throw new RemoteV2Error('受管提交必须提供非空 projectRoot，且该目录已精确绑定所选路由。', 'PROJECT_ROUTE_MISMATCH');
     }
-    const binding = await getProjectRouteBinding({ root: projectRoot, configDir });
-    if (!binding || binding.routeId !== routeId) {
+    // A standalone paired read is scoped to a case, even before it has a
+    // project. Only the Worker can provide this signed, read-only binding.
+    const binding = managed.readCaseBinding
+      ? await managed.readCaseBinding()
+      : await getProjectRouteBinding({ root: projectRoot, configDir });
+    if (!binding || binding.routeId !== routeId || canonicalBindingRoot(binding.root) !== canonicalBindingRoot(projectRoot)
+        || (managed.readCaseBinding && !HEX64_RE.test(binding.signature))) {
       throw new RemoteV2Error('当前项目目录未精确绑定所选路由（未绑定、错路由或绑定已变更），已拒绝受管操作。', 'PROJECT_ROUTE_MISMATCH');
     }
     return binding;
   }
 
   function sameBindingRecord(a, b) {
-    return Boolean(a && b) && a.routeId === b.routeId && a.root === b.root && a.updatedAt === b.updatedAt;
+    return Boolean(a && b) && a.routeId === b.routeId && a.root === b.root && a.updatedAt === b.updatedAt && a.signature === b.signature;
   }
 
   function assertManagedRouteDevice(info, routeId, deviceId, { requireOnline = false } = {}) {
@@ -805,7 +810,7 @@ export function createRemoteV2Client(options = {}) {
       let targetValid = !closed && !signal?.aborted;
       if (targetValid) {
         try {
-          const binding = await getProjectRouteBinding({ root: context.projectRoot, configDir });
+          const binding = await requireManagedBinding(context.projectRoot, taskInfo.routeId);
           targetValid = Boolean(!closed && !signal?.aborted && binding && binding.routeId === taskInfo.routeId
             && canonicalBindingRoot(binding.root) === canonicalBindingRoot(context.projectRoot));
         } catch { targetValid = false; }

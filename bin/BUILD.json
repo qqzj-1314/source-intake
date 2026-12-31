@@ -9,7 +9,7 @@
   "entries": {
     "server": {
       "path": "bin/universal-server.mjs",
-      "sha256": "9a90a264c0862f565fd82203c07d60974d67bdfdd5e9961264818d103762dc21"
+      "sha256": "634e24e53deb7517665da4de898a5800e7010c5a8085808ce3ec8215c0f0673c"
     },
     "doctor": {
       "path": "bin/doctor.mjs",
@@ -17,7 +17,7 @@
     }
   },
   "sources": {
-    "plugin/bos-client.mjs": "85ec767e41ca37e4fbeb8be5d0283ee892162d848d680b3ba534fbdc599791ea",
+    "plugin/bos-client.mjs": "aeab43bc70fb347afbf115ffb165237caea2d38ed3f11578f0ce22b9e4946bf4",
     "plugin/bos-materials.mjs": "0942f5e7e3b59ba17440fea5d17b60ce0e2600153bb1561e4b5299f9ceb308b7",
     "plugin/contracts.mjs": "62a1a64975b83615f09f62389dd07c0df8c0d0250da042ca4f2347e843e5d202",
     "plugin/engine.mjs": "3d60216ec17e327fc14825ef3db17dfb48c3f1821398d64b70ff2d4aabb9cd15",

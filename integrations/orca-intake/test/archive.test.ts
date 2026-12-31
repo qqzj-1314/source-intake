@@ -9,6 +9,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Attachment, CaseInfo, Profile } from '../src/case-types';
 import { createArchive } from '../src/archive.ts';
+import { hasMarker } from '../src/archive-disk.ts';
 import { openState } from '../src/local.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -46,6 +47,33 @@ test('A07 archive queries never make project directories', async t => {
   assert.equal(existsSync(baseDir), false);
 });
 
+test('按来源与账号定位，列表限制只影响最近记录，命中档案仍校验内容', async t => {
+  const { archive, newStore, home } = await fixture(t);
+  const bos = await archive.file(row());
+  const manual = await archive.file(row('100001', { source: 'manual', title: '同号手工单' }));
+  assert.deepEqual(await archive.list('active', 1), [manual]);
+  assert.deepEqual(await archive.matching('BOS', ['100001', '100001', 'other']), new Map([['100001', bos]]));
+  assert.deepEqual(await archive.matching('manual', ['100001']), new Map([['100001', manual]]));
+  assert.equal((await newStore({scope:'BOS-1/account-B'}).matching('BOS', ['100001'])).size, 0);
+  const db = await openState(home);
+  try {
+    db.prepare("UPDATE intake_archives SET info_hash='corrupt' WHERE id=?").run(manual.id);
+  } finally { db.close(); }
+  assert.equal((await archive.matching('BOS', ['100001'])).get('100001')?.id, bos.id);
+  await assert.rejects(archive.matching('manual', ['100001']), /校验失败/);
+});
+
+test('项目归属只认完整首行，支持原始标记、LF 与 CRLF', async t => {
+  const {home} = await fixture(t);
+  await mkdir(home);
+  const file = path.join(home, '需求说明.md');
+  const marker = '<!-- orca-intake:entry -->';
+  for (const suffix of ['', '\n正文', '\r\n' + 'A'.repeat(256 * 1024), 'x\n', '\r', ' \r\n']) {
+    await writeFile(file, marker + suffix);
+    assert.equal(hasMarker(file,'entry'), !suffix || /^\r?\n/.test(suffix));
+  }
+});
+
 test('A08 two windows, double clicks, title changes and restart keep one archive and entry', async t => {
   const { home, archive, newStore } = await fixture(t);
   const result = await Promise.all([archive, newStore(), archive, newStore()].map(s =>
@@ -59,9 +87,9 @@ test('A08 two windows, double clicks, title changes and restart keep one archive
   assert.equal(next.fingerprint, first.fingerprint);
   assert.equal((await newStore().get(first.id)).info.title, '新标题');
   assert.equal((await archive.list()).length, 1);
-  assert.deepEqual(await readdir(first.root), ['需求说明.md']);
+  assert.deepEqual((await readdir(first.root)).sort(), ['requirements','补充说明.md','需求说明.md'].sort());
   const content = await readFile(path.join(first.root, '需求说明.md'), 'utf8');
-  assert.doesNotMatch(content, /正文只保存在|sensitive-source|样例测试院|业务一组/);
+  assert.match(content, /样例测试院[\s\S]*新标题[\s\S]*业务一组[\s\S]*sensitive-source/);
   const db = await openState(home);
   try {
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM intake_versions').get()!.n, 1);
@@ -205,18 +233,21 @@ test('A10 link a manual archive explicitly, keep old version and recover the sam
   const before = await readFile(note);
   await assert.rejects(archive.file(row('100001', { hospital: '异院' }), { linkId: saved.id }), /医院/);
   await assert.rejects(newStore({ scope: 'other' }).file(row(), { linkId: saved.id }), /找不到/);
+  assert.deepEqual(await readFile(note), before);
   assert.deepEqual((await archive.get(saved.id)).info, saved.info);
   const linked = await archive.file(row(), { linkId: saved.id, expectedVersion: 1 });
   assert.equal(linked.id, saved.id);
   assert.equal(linked.version, 2);
   assert.equal(linked.root, saved.root);
-  assert.deepEqual(await readFile(note), before);
+  assert.ok((await readFile(note,'utf8')).endsWith('用户补充说明'));
   assert.equal((await archive.get(saved.id, 1)).info.source, 'manual');
   assert.equal(Buffer.from(await archive.readAttachment(linked.id, 1, 'm')).toString(), 'by hand');
   assert.deepEqual(await newStore().file(row(), { linkId: saved.id, expectedVersion: 1 }), linked);
   await assert.rejects(archive.file(manual), /已关联/);
   await assert.rejects(archive.file(row('100002'), { linkId: saved.id }), /已关联/);
   assert.deepEqual(await newStore().list(), [linked]);
+  assert.equal((await archive.matching('manual', [manual.number])).size, 0);
+  assert.equal((await archive.matching('BOS', [linked.info.number])).get(linked.info.number)?.id, linked.id);
 });
 
 test('A10 conflict preview and cancellation leave an old directory untouched and prevent duplicate BOS binding', async t => {
@@ -248,7 +279,7 @@ test('A08 unknown or nested directories, hardlink substitution and stale ownersh
   await assert.rejects(archive.file(row()), /归属变化/);
   assert.deepEqual(await readFile(doc), saved);
   await assert.rejects(newStore({ baseDir: item.root }).file(row('100002')), /嵌套/);
-  assert.deepEqual(await readdir(item.root), ['需求说明.md']);
+  assert.deepEqual((await readdir(item.root)).sort(), ['requirements','补充说明.md','需求说明.md'].sort());
 });
 
 test('A08 interrupted reservation is recoverable, no archive is published before its marker exists', async t => {
@@ -271,7 +302,7 @@ test('A08 interrupted reservation is recoverable, no archive is published before
   assert.equal(recovered.id, ownership.id);
   assert.equal(recovered.root, ownership.root);
   assert.equal(recovered.version, 1);
-  assert.deepEqual(await readdir(recovered.root), ['需求说明.md']);
+  assert.deepEqual((await readdir(recovered.root)).sort(), ['requirements','补充说明.md','需求说明.md'].sort());
 });
 
 test('A08 independent Node processes claiming one directory converge on one archive', async t => {
@@ -291,7 +322,7 @@ test('A08 independent Node processes claiming one directory converge on one arch
   const saved = await archive.list();
   assert.equal(saved.length, 1);
   for (const w of writers) assert.equal(w.stdout.trim(), saved[0].id);
-  assert.deepEqual(await readdir(saved[0].root), ['需求说明.md']);
+  assert.deepEqual((await readdir(saved[0].root)).sort(), ['requirements','补充说明.md','需求说明.md'].sort());
 });
 
 test('A09 archived bytes survive a repeated unselected preview; changed raw HTML invalidates the evidence', async t => {

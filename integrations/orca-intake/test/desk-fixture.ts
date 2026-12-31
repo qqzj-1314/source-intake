@@ -61,9 +61,7 @@ export function readyDraft(v:ReviewView):SpecDraft{
   draft.reason='合成验收样例按本院配置和核验记录确认，需要增加列表的提示字段。'
   draft.campus='东院区'
   draft.version='V1'
-  for(const line of draft.clauses){
-    Object.assign(line,{route:'development',verified:true,basis:'2026 年经测试环境复现，当前版本和角色已有显示权限，未提供此字段的开关，配置不能实现。',siteVersion:true,permission:true,setting:true,owner:'测试经办人',
-      acceptance:'打开列表后，符合条件的每行显示检查提示，导出内容与原版一致。',next:'增加提示并验证导出不变',rollback:'恢复原版'})
-  }
+  draft.handling={route:'development',verified:true,basis:'2026 年经测试环境复现，当前版本和角色已有显示权限，未提供此字段的开关，配置不能实现。',siteVersion:true,permission:true,setting:true,
+    next:'',rollback:''}
   return draft
 }

@@ -1,163 +1,58 @@
-# 源码导入 / Source Intake
+# 我的需求 · Orca 插件
 
-整理从内网复制的源码、需求材料与修改说明，先建立可追溯的本地基线，再交给 AI 改需求。支持标准 MCP 和可搬迁 Skill；Codex 保留内嵌面板，Claude Code、Qoder、Trae、WorkBuddy 等工具可使用通用入口。
+把一条需求整理成可以在 Orca 里继续开发的项目。可以从 BOS 查单，也可以手工建档。用内置的 **832 条源码地图** 查找页面、脚本、类和报表，选好文件后离线粘贴、本地导入或从已配对的设备拉取。每次修改的原文、附件和补充说明都按轮次保存。
 
-插件入口：`plugin://source-intake@source-intake-local`。面板嵌在 Codex 中，选择文件时使用系统对话框。
+[使用手册](integrations/orca-intake/README.md) · [源码地图与业务对照](integrations/orca-intake/docs/本组源码地图-20261231.md) · [插件源码](integrations/orca-intake/src) · [更新记录](CHANGELOG.md)
 
-本项目以 [MIT License](LICENSE) 开源。独立 Skill 包同样附带许可证；预编译运行时的第三方许可见 [THIRD_PARTY_NOTICES](bin/THIRD_PARTY_NOTICES.md)。参与开发见 [贡献说明](CONTRIBUTING.md)。
+## 安装 0.7.3
 
-## 院内源码助手 2.1.0
+使用 Windows 版 Orca 1.4.324 或以上版本，在设置里启用插件。准备好 Orca CLI、Git for Windows 和 Python 3.10+ 标准安装（含 `pythonw.exe` 和 Tk）。安装包已编译好，无需运行 npm 或安装开发依赖。
 
-[下载 Windows 统一包](integrations/remote-source/院内源码助手-2.1.0-Windows统一包.zip) · [SHA-256](integrations/remote-source/院内源码助手-2.1.0-Windows统一包.zip.sha256) · [院端操作说明](integrations/remote-source/使用说明-2.1.txt) · [部署与回退](docs/部署与回退-2.1.md)
-
-所有院区共用一份压缩包。完整解压并保留同目录的 preset-v21.json，其中包含公开中转地址和验签公钥。请先向管理员核对地址与授权范围。需要开机自启时，以管理员身份运行 EXE 并在提交前勾选 Windows 服务。未勾选时关闭窗口会停止运行。
-
-院端填写医院、院区、环境及 Atelier 连接，测试后确认只读白名单，点击“连接远程并提交审核”。管理员在源码导入助手“＋ → 医院管理”中通过现场或电话核对核验码，审批通过后自动配对。不要上传数据库凭据、管理令牌或私钥。
-
-## 安装
-
-通用 MCP / Claude Code / Qoder / Trae / WorkBuddy：下载完整发行包并解压，准备 Node.js 22.19+ 和 Python 3.10+，无需先安装 npm 依赖：
-
-```sh
-node scripts/configure.mjs --client all
-node plugin/doctor-launch.mjs --config plugin/.local/clients/generic.json
-```
-
-将对应配置添加到宿主 MCP 设置。Claude Code 也可使用 `claude --plugin-dir <本项目目录>` 加载原生本地插件。具体命令、宿主验证情况和边界见 [兼容性与安装](docs/compatibility.md)。通用入口不要求 Codex 或 Tk；不会在启动时自动联网装依赖。
-
-只使用 Skill 的工具可下载 `source-intake-skill-<版本>.skill` 或同内容 ZIP，使用宿主的导入入口，或解压后将 `source-intake` 目录放入其 Skills 目录。Skill 的 Python CLI 仅用标准库，不需要 Node.js；各宿主的实际导入验证情况见兼容性记录。
-
-以下为 **Codex 内嵌面板** 安装方式：
-
-Windows、Node.js 22.19+、npm、Python 3.10+（含 Tk），以及支持本地插件的 Codex Desktop。
-
-下载源码包并解压到长期保留的目录，在 PowerShell 中运行：
+**直接从 GitHub 安装**。在 PowerShell 中运行下面这条命令。请保留 `@orca-plugin`，它指定只含运行文件的分支。
 
 ```powershell
-./install.ps1
-# 多个 Python 环境时可指定：
-./install.ps1 -Python 'C:\path\to\python.exe'
-# 只安装依赖并生成本地市场文件，不注册到 Codex：
-./install.ps1 -PrepareOnly
+orca plugin install qqzj-1314/source-intake@orca-plugin --json
 ```
 
-安装后重启 Codex，打开“源码导入”。安装器根据当前机器重新生成绝对路径，不使用作者机器的路径。插件运行依赖解压目录，请勿移动或删除；移动后重新安装即可。
-
-## 从本机浏览器打开
-
-Codex 内嵌面板和本地 Web 使用同一份页面和面板后端。两者共用本机项目设置、提示词模板和远端配置，草稿、临时材料和导入预览各自独立。Web 连接的是真实本地文件系统，点击导入会写入选定项目。
-
-Windows 双击项目根目录的 **启动源码导入Web.cmd**，保留命令行窗口。也可以在仓库根目录执行以下命令，手动打开终端打印的完整地址。
-
-```sh
-npm --prefix plugin run web
-```
-
-需要 Node.js 22.19+、Python 3.10+ 和面板依赖。已在本目录安装过面板依赖可以直接运行。首次使用源码包且缺少依赖时，先执行 `npm --prefix plugin ci --ignore-scripts`。系统文件选择器需要 Tk。使用 BOS 时请从已配置相应环境变量的终端启动。验收用的 `npm --prefix plugin run harness` 只使用模拟数据。
-
-- 服务仅监听 127.0.0.1，每次启动随机分配端口和访问令牌。请勿转发启动地址或保存为长期书签。
-- 每次刷新页面会开启新会话，先处理好尚未导入的材料。闲置 12 小时后会话会过期。
-- 使用完毕在启动窗口按 Ctrl+C 停止服务。单独关闭浏览器不会结束进程。
-- 更换版本后重启服务。Codex 内嵌入口需重启相应 MCP 进程或 Codex 才能加载新代码。
-
-## 使用
-
-在左栏选择已保存的项目，或用“＋”填写项目名并选择目录。尚不存在的目标目录会在导入时创建。同名项目可以按路径区分。窗口较窄时，用顶部的“项目”和“目录树”切换侧栏。
-
-中间默认打开关联需求、拉取代码、粘贴代码和代码预览。页签旁的“＋”可以打开来源清单、需求附件、目录规则、已有需求、预览与导入及 AI 提示词。关闭页签只隐藏当前页面。切换项目保留当前窗口内的独立草稿，原导入计划失效。
-
-在拉取代码页筛选和勾选文件，拉取完成后点“查看本批源码”切换查看暂存文件，也可从右侧目录树查看本地文件。代码预览只读，不会添加来源或写入文件。文本预览上限为 512 KiB，支持 UTF-8 和 GB18030。文件树按层读取，默认每次最多列出 200 项，目录联接和符号链接不展开。
-
-填写需求、收集源码或附件后，点击“预览导入”检查路径和冲突，再点击“导入”。未确认替换时请保持同名文件默认跳过。
-
-开始下一条需求时，点“一键清屏”即可清掉本次需求、补充提示词、BOS 查询结果、粘贴草稿、源码和附件清单、预览及导入结果。清屏会保留项目目录和导入规则，磁盘上已经导入的文件也会保留。
-
-粘贴代码加入清单后可点“预览代码”查看只读原文。点击“粘贴代码 / 图片”，在输入区直接 Ctrl+V / ⌘V 粘贴截图，会自动加入需求附件并显示缩略图；可连续粘贴不同图片，已有代码草稿保持不变。图片项提供“预览图片”，支持适应窗口、原始尺寸与滚动查看；关闭预览不影响已有导入计划。已选择的本地源码文件也可在来源清单中查看原文。
-
-图片预览支持 PNG、JPEG、GIF、WebP、BMP，单张不超过 20 MiB；每次打开重新读取已收集的文件，损坏或不支持的图片会显示错误。输入区只使用本次粘贴事件的图片，不读取系统剪贴板历史。若宿主没有提供图片粘贴事件，仍可选择附件或使用原有“收集剪贴板截图”。
-
-源码可按 HISUI 目录规则或平铺布局导入；真实文件保留原始字节。默认跳过同名目标，主动选择备份后替换时先留备份。`.source-intake/batches/` 保存每批原始版本、需求快照和状态。
-
-需求材料和 AI 阅读入口的具体布局见面板导入结果。可以只建立需求目录，再自行放入截图或文档。后续向 AI 提供需求目录，并要求先阅读其中的 README 和修改说明，再执行需求。
-
-需求附件可通过文件选择、复制的文件列表或“收集剪贴板截图”添加。截图支持 Windows 常见 PNG、24/32 位 DIB 格式；其他格式可先保存成图片再选择。每个需求工作包使用独立目录，重复导入保留以前的材料：
-
-```text
-项目/
-  requirements/需求编号-唯一标识/
-    README.md         AI 阅读入口、源码链接和附件清单
-    requirement.json  结构化需求快照
-    修改说明.md       补充提示词原文
-    attachments/      截图、文档及后来手动添加的材料
-    handoffs/         后续按需追加的工作进度、验证与下一步
-```
-
-创建空白需求目录会保存当前需求说明并创建空的 attachments；不会同时导入清单中的文件。正常导入则保存源码与附件。导入结果中提供可复制给 AI 的完整目录提示词。
-
-### 选择或自定义提示词
-
-导入成功或创建空白需求目录后，在 **交给 AI 的提示词** 中选择模板。已有需求可直接按编号或标题查找，在对应记录点 **重新生成提示词**。核对预览上方的编号和目录后点 **复制提示词**。若宿主限制剪贴板，按提示使用 Ctrl+C 或 ⌘C。生成及复制都不会自动派工、重新导入或修改历史材料。
-
-- 默认沿用通用开发提示词。也可以选择 Codex、Qoder 独立开发、Agents 协作台派工、仅分析、接续开发，或 Orca 的单 Qoder、双 Qoder 前后端并行及两种带 DeepSeek 审查的组合。
-- 点 **新建模板** 从空白开始，或选中内置模板后点 **另存为自定义**。自定义模板可编辑、更名或二次确认删除。最多 30 个，每个名称不超过 50 个字符，正文不超过 12000 个字符。仅修改预览不会更改模板，点 **重新生成** 即可恢复。
-- 在编辑器中点击变量按钮，插入 `{{requirement_id}}`、`{{requirement_title}}`、`{{project_dir}}` 或 `{{requirement_dir}}`。角色变量 `{{coordinator}}`、`{{executor}}`、`{{reviewer}}` 默认对应 Codex、Qoder CLI、Codex。`{{execution_rules}}` 插入验证、交接及提交限制。其他分工可直接写进正文。
-- 模板保存在本机 SourceIntake 设置目录的 `prompt-preferences.json`，跨项目共用。关闭 **记住上次选择** 后，新面板默认使用通用模板，保留自定义模板。请避免将账号、凭证或患者信息存入模板。
-
-### 一键发送到 Orca
-
-本机需安装并启动 Orca，确保 Orca CLI 可用，Codex 和模板指定的执行端已登录。可在 Codex 的源码导入面板操作，也可在已加载本插件的 Orca 原生 Codex Chat 中发送“请调用 source_intake 的 open_panel 打开源码导入面板”。
-
-1. 导入后或从已有需求重新生成提示词后，选择模板。希望 Codex 规划验收、Qoder 实施时，选 **Orca · Codex + Qoder**。按钮始终启动新 Codex 会话，是否派工及派给谁由预览内容决定。
-2. 核对 **Orca 项目** 和预览，点 **发送到 Orca 并开始开发**。插件按导入项目的完整路径匹配本机工作区，未登记时按原路径添加 Git 仓库或普通文件夹。路径冲突或无法核实会停止发送。
-3. 插件将当前预览原文（含临时编辑，最多 24000 字符）作为 Orca CLI 参数发送。请勿填写密钥或患者信息。收到会话编号后，前往 Orca 查看实际派工、执行和验收进度。
-
-同一次发送成功后按钮会锁定。回执不明确时先在 Orca 核对，避免重复派工。确需另开会话时，重新查找已有需求并生成提示词即可。
-
-### BOS 只读查询（可选）
-
-部署方获得相应内网服务授权后，仅在 **MCP 服务器进程环境**配置 `IMEDWAY_GATEWAY_KEY` 和 `IMEDWAY_BOS_TOKEN`。密钥不会传入面板、工具参数或日志；未配置或上游不可用不影响手工填写、预览、导入和交接等本地功能，启动时也不会自动连接 BOS。
-
-Codex 面板可按需求序号精确查询，也可按接受人、接受组、创建日期和标题筛选。高级筛选至少需要一个组或人，日期默认按香港时间从今天到明天。查询结果可展开查看 MCP 返回的字段，包括审批意见和附件信息。查询和选择不会覆盖当前需求，也不会下载文件。
-
-**同一界面对应多条需求时**，在“需求序号”一次粘贴多个编号，如 `10001，10002，10003`，点击“查询 BOS”。可用中英文逗号、空格、换行、顿号或分号分隔，重复编号会合并，每次最多 20 条。核对默认勾选的结果，点“关联所选需求”。查询失败的编号可单独重试。
-
-已带入单条需求后，可再次查询，选中另一条并点“追加关联”。已关联的条目可以逐条解除，手工材料、源代码和公共补充说明会保留。关联列表变化后请重新预览。
-
-源码只需添加一次。预览后导入会生成一个批次和一个工作包。包内 README 按编号列出每条需求及对应材料，`requirement.json` 的 `requirement.linked_requirements` 保存并列记录。已关联需求的截图和文件按需求号区分。用“已有需求”查任意一条的编号或标题，都能找到这个包。
-
-**单条需求**仍可选择“带入需求”。面板填写编号、标题、描述及操作时间，保留补充提示词和手工添加的材料，并使旧预览失效。面板会把所选记录的 `BOS原始记录-<需求号>.json` 快照、描述里的图片和附件列表中的文件加入需求附件清单。再次单条带入会替换上一次自动收集的材料。
-
-下载仅访问 `https://xt.imedway.com/ylxt/FtpFile/` 下的文件。每条需求最多自动下载 20 个文件，每个文件最多 20 MiB，合计最多 64 MiB。若结果有截断提示或下载失败，请核对材料，缺失的文件可手动添加。
-
-检查清单后，点“预览”再导入。材料随需求一起保存到项目的 `requirements/<需求目录>/attachments/`。JSON 快照的 `record` 字段保留查询时返回的内容，表单里编辑后的内容另存到 `requirement.json`。修改编号或切换至手工填写后，面板会移除当前清单中自动收集的 BOS 材料。
-
-通用 MCP 提供同名能力的 `intake_bos_status` / `intake_bos_query`，面板使用 App-only 的 `panel_bos_status` / `panel_bos_query`。`configured` 只表示两个变量齐全，不等于已经连接。查询会把用户输入的筛选条件发送到部署方授权的远端服务；认证头仅用于该远端 HTTPS 连接，不发送项目源码或附件。服务只读，不写回 BOS 状态。显式带入后的需求字段会按用户确认保存在本地项目快照中。面板不会自动执行、编译或发布导入的源码。
-
-换智能体继续工作时，`intake_context` 会同时读取已有交接记录，提示需求材料与记录时相比是否变化。`intake_append_handoff` 可保存已改文件、验证结果、未决问题和下一步；纯 Skill 也有 Python CLI。记录独立追加，保留原始需求和修改说明。材料相同不能证明业务源码或测试仍有效，交接状态也不代表用户已验收。用法见 [工作交接](skill/source-intake/references/handoff.md)。
-
-## 开发与验证
+**或者克隆完整仓库后安装**。默认分支的 [orca 目录](orca) 就是可安装的插件。已下载 GitHub ZIP 的用户解压后在仓库根目录执行最后一行即可。
 
 ```powershell
-cd plugin
-npm ci --ignore-scripts
-npm test
-cd ..
-python -B -X utf8 -m unittest discover -s tests -v
+git clone https://github.com/qqzj-1314/source-intake.git
+cd source-intake
+orca plugin install .\orca --json
 ```
 
-`plugin/` 是 MCP Apps 面板与 stdio 服务，`skill/source-intake/` 是 Skill 与 Python 导入内核，`tests/` 是内核测试。Skill 可单独复制到 Codex 的 skills 目录。
+两种方式选一种即可。第一次看到 `approval_required` 时，核对来源、名称「我的需求」、版本和权限，再执行本机返回的 `error.data.command`。插件以当前用户身份运行，可读写工作区，并使用自己的存储与密钥库。不要复用别人的审批指纹。
 
-`plugin/universal-server.mjs` 是所有标准 MCP 客户端共用的无界面入口；`scripts/configure.mjs` 导出配置，`scripts/doctor.mjs` 实际连接服务器检查内核。其他智能体可用其 Skill 导入入口加载 `skill/source-intake/`，或直接按 SKILL.md 执行 CLI。
+升级时沿用原来的安装来源。GitHub 安装的用户可在 Orca 插件管理中更新。克隆仓库的用户在仓库根目录执行 `git pull --ff-only` 后，重新执行本地安装命令。无需卸载旧版。
 
-每次跨工具接续需求时使用 `intake_context`，或执行 `python skill/source-intake/scripts/requirement_context.py --directory <需求目录>`，重新汇总补充提示词和后来添加的附件，再实际阅读图片或文档。
-只知道项目目录时，可用 `intake_list_requirements` 或 `python skill/source-intake/scripts/requirement_index.py --root <项目目录> --query <编号或标题>` 查找。Codex 面板提供同样的“已有需求”入口；同编号多个工作包会分别列出，材料归档不代表业务需求已经完成。
+## 第一次打开
 
-产品改进见 [CHANGELOG](CHANGELOG.md)，持续迭代计划见 [产品计划](docs/PRODUCT-ROADMAP.md)。
+1. 在 Orca 右侧点「我的需求」→「打开我的需求」，也可以从命令面板执行「打开我的需求」。
+2. 点顶部「源码地图」，搜索 `60335` 或「采血排队」。新账号应能看到 `src/frontend/emnur/csp/dhcem.bloodline.csp`。无需先配置 BOS、连接医院或导入数据库。
+3. 点「本地练习」试用示例单，或点「手工建档」建立自己的项目。导入前先看文件来源和路径，导入后可在「文件与操作」查看原件、差异和撤回条件。
 
-测试默认使用临时目录和合成输入。可选的现场只读集成测试在没有对应本地样例时跳过；不会将现场项目放入此仓库。
+## 源码地图与本地索引
 
-源码开发时先 `node scripts/build-standalone.mjs`，再运行测试并提交。提交完成后运行 `python scripts/build-release.py` 生成完整项目包、独立 Skill 包及 SHA256 校验文件。脚本仅打包 Git 已提交内容，Skill 也从该提交的原始字节生成；重复打包同一提交的 ZIP 元数据固定。
+| 你想做的事 | 操作 |
+| --- | --- |
+| 查入口、文件名或参考菜单 ID | 打开「源码地图」。内置表有 120 个菜单入口、88 个子页、581 份脚本、样式和类、43 份报表记录。 |
+| 维护组内叫法 | 编辑蓝色列并保存。修改和个人标注仅对本机当前账号生效。 |
+| 按源码内容和引用查找文件 | 在「源码目录」选择「索引本组源码」，指定获授权的本机源码目录。索引后地图显示实际文件，同路径、同文件的修改会保留。 |
+| 核对本院菜单和入口 | 在「源码目录」导入本院菜单表，核对医院、院区、版本、参数和权限。 |
 
-发布包不包含本机配置、凭据、个人偏好、真实需求附件、导入批次或 node_modules。`bin/` 包含预编译的通用服务与健康检查器，以及依赖声明和第三方许可文本；源文件与产物哈希不匹配时不会在无依赖环境中执行陈旧产物。Node.js 和 Python 本身仍需提前具备。
+内置地图只提供参考路径和业务映射。Git 仓库不附带医院源码、实际菜单工作簿、个人档案、配对信息或 BOS 凭据。参考编号不会授予取码权限。已有本地索引优先显示，不会被内置表覆盖。
 
-`bin/*.mjs` 是生成物，请修改源码并重新构建。开发环境装有依赖时可回退源码，健康检查中的 `runtime_mode` 区分 `standalone` 与 `source`。Codex 内嵌面板继续使用原安装流程；通用离线入口和 Skill 是另外两种使用方式。
+## 按需连接其他服务
+
+- **BOS**　在「设置」填写本人接受人和获授权的凭据。默认显示「分配」和「活动」，可以切换状态或按单号查找。
+- **医院拉取**　先完成[院内助手与收件工具配对](integrations/remote-source/README.md)，再在单据上选设备、核实文件清单。离线使用「本地补入」或「粘贴代码」即可。
+- **Orca Bot**　保存本轮说明后选择已配置的 Bot 并主动发送。只想手工处理时使用「继续处理」。
+
+项目文件保存在设置中指定的工作目录，本机索引和档案位于 `%LOCALAPPDATA%\SourceIntakeOrca`。请将这两处业务数据留在本机，升级前按需备份。
+
+## 仓库导航
+
+- [构建、测试和发布](CONTRIBUTING.md) · [可安装目录](orca) · [菜单与页面映射](integrations/orca-intake/src/directory-map.ts) · [脚本、类和报表清单](integrations/orca-intake/src/reference-files.ts)
+- [其他客户端的安装和使用](docs/其他客户端.md)涵盖 Codex、Web、MCP 和 Skill。根目录的 `install.ps1` 用于 Codex。
+- [MIT 许可证](LICENSE) · [Orca 插件第三方许可](orca/THIRD-PARTY.txt)

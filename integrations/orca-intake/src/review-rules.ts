@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import { pendingHandling } from './review-types.ts';
 import type { Attachment, CaseInfo } from './case-types.ts';
 import type {
-  Assessment, Clause, DecisionLine, Disposition, EvidenceKey, KnowledgeEntry,
+  Assessment, Clause, DecisionLine, Disposition, EvidenceKey, Handling, KnowledgeEntry,
   ReviewContext, Site, SpecDraft,
 } from './review-types.ts';
 
@@ -53,29 +54,42 @@ function reference(value: unknown): EvidenceKey {
 const routes: Record<Disposition, string> = {
   configuration: '配置可满足', collaboration: '跨产品协同', development: '需开发', pending: '待确认',
 };
-function clause(input: unknown): Clause {
-  const c = object(input, ['id','requirement','acceptance','route','basis','reference','verified',
-    'siteVersion','permission','setting','owner','next','rollback'], '验收项');
-  const id = text(c.id, 64, '验收项编号');
-  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id) || /^(?:constructor|prototype)$/i.test(id)) invalid('验收项编号');
+const handlingFields = ['route','basis','reference','verified','siteVersion','permission','setting','next','rollback'];
+function handling(c: Bag): Handling {
   if (typeof c.route !== 'string' || !Object.hasOwn(routes, c.route)) invalid('处理方式');
   return {
-    id, requirement: text(c.requirement, 2000, '业务要求', true),
-    acceptance: text(c.acceptance, 2000, '验收条件', true),
     route: c.route as Disposition, basis: text(c.basis, 4000, '现场依据', true),
     ...(c.reference !== undefined ? { reference: reference(c.reference) } : {}),
     verified: flag(c.verified), siteVersion: flag(c.siteVersion), permission: flag(c.permission), setting: flag(c.setting),
-    owner: text(c.owner, 160, '责任人'), next: text(c.next, 2000, '下一步', true),
-    rollback: text(c.rollback, 2000, '回退说明', true),
+    next: text(c.next, 2000, '下一步', true), rollback: text(c.rollback, 2000, '回退说明', true),
   };
+}
+function clause(input: unknown): Clause {
+  const c = object(input, ['id','requirement','acceptance','owner', ...handlingFields], '验收项');
+  const id = text(c.id, 64, '验收项编号');
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id) || /^(?:constructor|prototype)$/i.test(id)) invalid('验收项编号');
+  const {next, rollback, ...proof} = handling(c);
+  return {
+    id, requirement: text(c.requirement, 2000, '业务要求', true),
+    acceptance: text(c.acceptance, 2000, '验收条件', true),
+    ...proof, owner: text(c.owner, 160, '责任人'), next, rollback,
+  };
+}
+
+// The plan references this scope within a specific saved review digest. Older
+// plans must keep exactly their original subset of approved clause IDs.
+export function reviewTargets(draft: SpecDraft) {
+  return draft.handling ? [{ ...draft.handling, id: '本次范围' }] : draft.clauses;
 }
 
 export function validateDraft(value: unknown): SpecDraft {
   const d = object(value, ['hospital','campus','version','scope','excluded','preserve','confirmedBy',
-    'reason','clauses','attachments'], '字段');
+    'reason','handling','clauses','attachments'], '字段');
   const clauses = array(d.clauses, 40, '验收项数量').map(clause);
-  if (!clauses.length || new Set(clauses.map(c => c.id.toLowerCase())).size !== clauses.length) {
-    throw new Error('请保留 1 至 40 个验收项，编号不能重复。');
+  const whole = d.handling === undefined ? undefined : handling(object(d.handling, handlingFields, '处理方式'));
+  const hasLegacy = clauses.length > 0;
+  if (Boolean(whole) === hasLegacy || new Set(clauses.map(c => c.id.toLowerCase())).size !== clauses.length) {
+    throw new Error('请按本次范围核对，不能混用或遗漏核对方式。');
   }
   const attachments = array(d.attachments, 20, '附件数量').map(v => text(v, 320, '附件编号'));
   if (attachments.some(v => !v) || new Set(attachments).size !== attachments.length) invalid('附件编号或重复项');
@@ -84,7 +98,7 @@ export function validateDraft(value: unknown): SpecDraft {
     version: text(d.version, 160, '产品版本'), scope: text(d.scope, 4000, '本次范围', true),
     excluded: text(d.excluded, 4000, '排除范围', true), preserve: text(d.preserve, 4000, '保留行为', true),
     confirmedBy: text(d.confirmedBy, 160, '确认人'), reason: text(d.reason, 4000, '变更依据', true),
-    clauses, attachments,
+    ...(whole ? { handling: whole } : {}), clauses, attachments,
   };
 }
 
@@ -110,7 +124,10 @@ function requirementText(record: CaseInfo) {
     name: (match[1] || match[2]).trim(),
     text: body.slice(match.index! + match[0].length, headings[index + 1]?.index).trim(),
   }));
-  const isGoal = (name: string) => /^(?:需求目标|需求内容|期望效果|预期结果|业务目标|验收要求)$/.test(name);
+  const goal = /^(?:需求目标|需求内容|期望效果|预期结果|业务目标)$/;
+  const explicit = sections.some(s => goal.test(s.name) && s.text);
+  const isGoal = (name: string) => goal.test(name) || /^(?:验收要求|验收标准)$/.test(name) ||
+    (!explicit && name === '需求描述');
   const goals = sections.filter(s => isGoal(s.name) && s.text).map(s => s.text);
   if (!goals.length) return body;
   // Preserve explicit exceptions (even in a background paragraph), not the
@@ -122,13 +139,6 @@ function requirementText(record: CaseInfo) {
   });
   return [...goals, ...limits].join('。');
 }
-function suggestAcceptance(requirement: string) {
-  if (/导出/.test(requirement)) return '使用相同条件执行查询和导出，对比文件中的全部记录与符合条件的记录，确认无漏项或多项。';
-  if (/筛选|过滤|查询/.test(requirement)) return '准备一条符合条件和一条不符合的记录，执行筛选。仅显示符合条件的记录，清空条件后恢复原可见范围。';
-  if (/显示|展示/.test(requirement)) return '打开目标页面，对照样例核对“' + requirement.slice(0, 300) + '”，确认原有操作及权限保持不变。';
-  return '用一组适用样例复现并核对“' + requirement.slice(0, 300) + '”，对照原版复查其余场景保持不变。';
-}
-
 /** Suggestions never authorize an action or claim on-site knowledge. */
 export function propose(ctx: ReviewContext): SpecDraft {
   const previous = ctx.previous?.draft;
@@ -137,29 +147,28 @@ export function propose(ctx: ReviewContext): SpecDraft {
     if (siteMatches(draft, ctx.site)) return draft;
     // Preserve the written scope, never transfer verification to another environment.
     return { ...draft, ...ctx.site, reason: '', confirmedBy: '', attachments: [],
+      ...(draft.handling ? { handling: pendingHandling() } : {}),
       clauses: draft.clauses.map(({ reference: _old, ...item }) => ({
         ...item, basis: '', verified: false, siteVersion: false, permission: false, setting: false,
       })) };
   }
   const summary = allRecords(ctx.info).map(requirementText).join('。');
-  const parts = summary.split(/[。；;，,\n]+/).map(s => s.trim()).filter(Boolean);
-  const out = parts.filter(s => excluded.test(s) || /^(?:只改|只修改|仅改|仅修改)/.test(s));
-  const keep = parts.filter(s => preserved.test(s));
-  const inside = parts.filter(s => !excluded.test(s) && !preserved.test(s));
-  const goals = inside.length ? [...new Set(inside)] : [ctx.info.title.trim()];
-  // Long source material remains in the archive. Never hide truncated scope behind
-  // a positive conclusion. The user must still resolve each pending clause.
-  if (goals.length > 40) goals.splice(39, goals.length, '请拆分并核实原单剩余要求');
-  const clauses = goals.map((goal, index): Clause => ({
-    id: 'AC' + String(index + 1).padStart(2, '0'), requirement: goal.slice(0, 2000),
-    acceptance: suggestAcceptance(goal), owner: ctx.info.acceptor?.slice(0, 160) ?? '',
-    route: 'pending', basis: '', verified: false, siteVersion: false, permission: false, setting: false,
-    next: '', rollback: '',
-  }));
+  // Keep field lists together. Punctuation is only used to recognise explicit
+  // exclusions and things to preserve, never to invent individual test cases.
+  const parts = summary.replace(/\r?\n+/g, '；').split(/(?<=[。；;，,])/).map(s => s.trim()).filter(Boolean);
+  const out: string[] = [], keep: string[] = [], inside: string[] = [];
+  for (const part of parts) {
+    const value = part.replace(/[。；;，,]+$/, '').trim();
+    if (!value) continue;
+    if (excluded.test(value) || /^(?:只改|只修改|仅改|仅修改)/.test(value)) out.push(value);
+    if (preserved.test(value)) keep.push(value);
+    if (!excluded.test(value) && !preserved.test(value)) inside.push(part);
+  }
+  const scope = inside.join('').replace(/[。；;，,]+$/, '') || ctx.info.title.trim();
   return {
-    ...ctx.site, scope: goals.join('；').slice(0, 4000), excluded: out.join('；').slice(0, 4000),
+    ...ctx.site, scope: scope.length <= 4000 ? scope : '', excluded: out.join('；').slice(0, 4000),
     preserve: keep.join('；').slice(0, 4000) || '保留未涉及的原有业务行为、权限和其他入口。',
-    confirmedBy: '', reason: '', clauses, attachments: [],
+    confirmedBy: '', reason: '', handling: pendingHandling(), clauses: [], attachments: [],
   };
 }
 
@@ -191,13 +200,15 @@ function currentSource(entry: KnowledgeEntry, site: Site, today: string) {
   return '';
 }
 
-function evaluateLine(ctx: ReviewContext, draft: SpecDraft, c: Clause, stale: boolean): DecisionLine {
+function evaluateLine(ctx: ReviewContext, draft: SpecDraft, c: Handling & {id: string}, stale: boolean, legacy?: Clause): DecisionLine {
   const issues: string[] = [];
   const sources: string[] = [];
-  if (!meaningful(c.requirement)) issues.push('请核对本条业务要求。');
-  if (!filled(c.acceptance) || /^(?:通过|正常|符合要求|没问题|成功|已完成|ok)$/i.test(c.acceptance))
-    issues.push('请写出验收动作和可观察的预期结果。');
-  if (!filled(c.owner)) issues.push('请填写验收责任人。');
+  if (legacy) {
+    if (!meaningful(legacy.requirement)) issues.push('请核对本条业务要求。');
+    if (!filled(legacy.acceptance) || /^(?:通过|正常|符合要求|没问题|成功|已完成|ok)$/i.test(legacy.acceptance))
+      issues.push('请写出验收动作和可观察的预期结果。');
+    if (!filled(legacy.owner)) issues.push('请填写验收责任人。');
+  }
   if (c.route === 'pending') issues.push('请确认配置、跨产品协同或开发缺口。');
 
   let siteEvidence = false;
@@ -266,9 +277,9 @@ function describeChanges(ctx: ReviewContext, draft: SpecDraft) {
     const saved = ctx.previous.assessment;
     return { changes: [...saved.changes], recheck: [...saved.recheck], missing: saved.issues.includes(approvalIssue) };
   }
-  const all = () => draft.clauses.forEach(c => recheck.add(c.id));
+  const all = () => reviewTargets(draft).forEach(c => recheck.add(c.id));
   const content = allRecords(ctx.info).map(r => r.title + '。' + requirementText(r)).join('。');
-  const requested = [draft.scope, ...draft.clauses.flatMap(c => [c.requirement, c.acceptance, c.next])]
+  const requested = [draft.scope, draft.handling?.next, ...draft.clauses.flatMap(c => [c.requirement, c.acceptance, c.next])]
     .join('。').replace(/(?:不|未|无需)(?:禁止|禁用)/g, '');
   if (/(?:显示|展示|提示)/.test(content) && !operationBan.test(content) && operationBan.test(requested)) {
     changes.push('原单仅明确显示或提示，新口径增加禁止操作或权限限制。');
@@ -282,7 +293,7 @@ function describeChanges(ctx: ReviewContext, draft: SpecDraft) {
   const originalWarnings = changes.length;
   if (prior) {
     if (materialChanged(ctx)) {
-      changes.push('原文或附件发生变化，需按新材料重核来源、范围及验收项。');
+      changes.push('原文或附件发生变化，需按新材料重核来源及业务范围。');
       all();
     }
     const fields = { hospital: '医院', campus: '院区', version: '产品版本', scope: '范围', excluded: '排除项', preserve: '保留行为' } as const;
@@ -291,7 +302,17 @@ function describeChanges(ctx: ReviewContext, draft: SpecDraft) {
       changes.push(fields[k] + '　' + (prior[k] || '未指定') + ' → ' + (draft[k] || '未指定'));
       all();
     }
-    const old = new Map(prior.clauses.map(c => [c.id, c]));
+    if (draft.handling) {
+      const before = prior.handling?.route;
+      if (!before && prior.clauses.some(c => c.route !== 'pending')) {
+        changes.push('由旧版分项核对改为按本次范围核对，请确认开发范围。');
+        all();
+      } else if (before && before !== 'pending' && before !== draft.handling.route) {
+        changes.push('处理方式　' + routes[before] + ' → ' + routes[draft.handling.route]);
+        all();
+      }
+    }
+    const old = new Map((draft.handling ? [] : prior.clauses).map(c => [c.id, c]));
     for (const c of draft.clauses) {
       const prev = old.get(c.id);
       if (!prev) {
@@ -331,7 +352,7 @@ function describeChanges(ctx: ReviewContext, draft: SpecDraft) {
 
 // Track evidence independently of clause IDs. Reopening and saving a pending
 // draft (including temporarily clearing a field) must not revive old proof.
-function evidenceKeys(c: Clause, ctx?: ReviewContext) {
+function evidenceKeys(c: Handling, ctx?: ReviewContext) {
   const hash = (s: string) => createHash('sha256').update(s).digest('hex');
   const keys: string[] = [];
   if (localBasis(c.basis)) keys.push(hash('basis:' + c.basis.normalize('NFKC').replace(/\s/g, '')));
@@ -354,31 +375,34 @@ export function assess(ctx: ReviewContext, input: SpecDraft): Assessment {
   }
   if (!filled(draft.version)) issues.push('请填写本院产品版本。');
   if (!filled(draft.scope) || !filled(draft.preserve)) issues.push('请填写本次范围和需要保留的行为。');
+  if (draft.handling && draft.scope.includes('请拆分并核实原单剩余要求'))
+    issues.push('旧版未收录完整需求，请对照原单补全本次范围。');
   if (missing) issues.push(approvalIssue);
 
   const prior = ctx.previous?.draft;
   const invalidated = new Set(ctx.previous?.assessment.invalidated ?? []);
   if (prior && (!siteMatches(prior, draft) || materialChanged(ctx))) {
-    for (const old of prior.clauses) for (const key of evidenceKeys(old)) invalidated.add(key);
+    for (const old of reviewTargets(prior)) for (const key of evidenceKeys(old)) invalidated.add(key);
   }
-  const lines = draft.clauses.map(c => {
+  const targets = reviewTargets(draft);
+  const lines = targets.map((c, index) => {
     const keys = evidenceKeys(c, ctx);
     const stale = keys.length > 0 && keys.every(key => invalidated.has(key));
-    const line = evaluateLine(ctx, draft, c, stale);
-    for (const message of line.issues) issues.push(c.id + '　' + message);
+    const line = evaluateLine(ctx, draft, c, stale, draft.clauses[index]);
+    for (const message of line.issues) issues.push(draft.handling ? message : c.id + '　' + message);
     return line;
   });
   const checklist: string[] = [];
   const coordination: string[] = [];
   const gaps: string[] = [];
   for (const [index, line] of lines.entries()) {
-    const c = draft.clauses[index];
-    const item = c.id + ' · ' + c.requirement + ' · ' + c.owner;
+    const c = targets[index], legacy = draft.clauses[index];
+    const item = legacy ? legacy.id + ' · ' + legacy.requirement + ' · ' + legacy.owner : draft.scope;
     if (line.result === 'configuration') {
       checklist.push([item, [draft.hospital, draft.campus, draft.version].filter(Boolean).join(' · '),
-        ...line.sources, '建议　' + c.next, '核对　' + c.acceptance, '回退　' + c.rollback].join('\n'));
+        ...line.sources, '建议　' + c.next, ...(legacy ? ['核对　' + legacy.acceptance] : []), '回退　' + c.rollback].join('\n'));
     } else if (line.result === 'collaboration') {
-      coordination.push([item, ...line.sources, '待协调　' + c.next, '回填条件　' + c.acceptance].join('\n'));
+      coordination.push([item, ...line.sources, '待协调　' + c.next, ...(legacy ? ['回填条件　' + legacy.acceptance] : [])].join('\n'));
     } else if (line.result === 'development') gaps.push(line.id);
   }
   // A pending decision or an unresolved product dependency blocks the entire

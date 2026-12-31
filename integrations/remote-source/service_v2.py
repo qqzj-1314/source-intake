@@ -682,7 +682,7 @@ class WindowsScmBackend:
 
     def query(self):
         try:
-            scm, svc = self._open_service(SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG | STANDARD_RIGHTS_READ)
+            scm, svc = self._open_service(SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
         except ServiceError as exc:
             if exc.winerror == ERROR_SERVICE_DOES_NOT_EXIST:
                 return {"installed": False, "state": "not_installed", "pid": 0, "autoStart": False, "disabled": False}
@@ -701,6 +701,7 @@ class WindowsScmBackend:
                 "installed": True, "state": state, "pid": int(proc.dwProcessId),
                 "autoStart": start_type == SERVICE_AUTO_START, "disabled": start_type == SERVICE_DISABLED,
                 "startType": int(start_type), "account": account,
+                "binaryPath": str(cfg.contents.lpBinaryPathName or "") if cfg_ok else "",
             }
         finally:
             self.lib.CloseServiceHandle(svc)

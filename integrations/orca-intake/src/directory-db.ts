@@ -5,6 +5,9 @@ import {directoryIndex,staleDirectory,type Annotated} from './directory-search.t
 import type {DirectoryOverview,Summary,Entry,Note,Preview,Batch,Change,Practice,Signals} from './directory-types'
 import {safeFile} from './locator-graph.ts'
 import {practiceTokens} from './directory-content.ts'
+import {teamSource,teamMenus,teamOrigin} from './directory-team.ts'
+import {applyLabels,checkReindex,mapRows,putNote,saveEdits} from './source-map-store.ts'
+import {referenceMap} from './reference-map.ts'
 import type {Site} from './review-types'
 
 const schema=`
@@ -30,6 +33,10 @@ CREATE TABLE IF NOT EXISTS directory_practice (
   account TEXT NOT NULL, target TEXT NOT NULL, caseId TEXT NOT NULL, batch TEXT NOT NULL, file TEXT NOT NULL,
   number TEXT NOT NULL, tokens TEXT NOT NULL, at TEXT NOT NULL,
   PRIMARY KEY(account,target,caseId,batch,file)
+) STRICT;
+CREATE TABLE IF NOT EXISTS directory_map_edit (
+  target TEXT NOT NULL, anchor TEXT NOT NULL, body TEXT NOT NULL,
+  PRIMARY KEY(target,anchor)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS directory_note (
   target TEXT NOT NULL, anchor TEXT NOT NULL, description TEXT NOT NULL, tags TEXT NOT NULL,
@@ -109,7 +116,20 @@ function overview(db:DatabaseSync,scope:string):DirectoryOverview{
     JOIN directory_scope s ON s.target=n.target WHERE s.account=? AND EXISTS
     (SELECT 1 FROM directory_entry e WHERE e.target=n.target AND e.anchor=n.anchor)`).get(scope)?.n)
   const source=all.find(v=>v.kind==='source')
-  if(source)Object.assign(source.stats,signalStats(db,dataset(scope)))
+  if(source){
+    const target=dataset(scope)
+    Object.assign(source.stats,signalStats(db,target))
+    if(source.stats.teamVersion){
+      const diffs=db.prepare('SELECT e.body AS original,m.body FROM directory_map_edit m JOIN directory_entry e ON e.target=m.target AND e.anchor=m.anchor WHERE m.target=?')
+      for(const row of diffs.iterate(target)){
+        const entry=JSON.parse(String(row.original)) as Entry
+        if(!entry.team||!entry.file.endsWith('.csp'))continue
+        const old=entry.team.ids.length,next=JSON.parse(String(row.body)).ids.length
+        source.stats.entries=(source.stats.entries||0)+Number(!!next)-Number(!!old)
+        source.stats.menuRows=(source.stats.menuRows||0)+next-old
+      }
+    }
+  }
   const remembered=Number(db.prepare('SELECT count(*) AS n FROM directory_practice WHERE account=?').get(scope)?.n)
   return {sites:all.filter(v=>v.kind==='menu'),source,annotated,remembered}
 }
@@ -136,6 +156,56 @@ function changes(previous:Annotated[],next:Entry[]){
   for(const row of inserts)example('新增',undefined,row)
   return {added,updated,unchanged,removed:old.size,examples}
 }
+function replaceSnapshot(db:DatabaseSync,scope:string,batch:Batch,site?:Site){
+  const {kind,origin,stats,rows}=batch
+  if(!rows.length||stats.rows!==rows.length||kind==='menu'&&!site||rows.some(r=>r.kind!==kind))throw invalid()
+  const location=kind==='menu'?site:undefined
+  const target=dataset(scope,location)
+  const prior=header(db,target)
+  if(kind==='source')checkReindex(db,target,rows,anchor)
+  if(kind==='menu'&&!prior&&overview(db,scope).sites.length>=160)throw Error('本账号医院版本数已达到上限。')
+  const revision=(prior?.revision||0)+1
+  const summary:Summary={kind,origin,stats,site:location,revision,at:new Date().toISOString()}
+  const sorted=[...rows].sort((a,b)=>a.id===b.id?0:a.id<b.id?-1:1)
+  const blobs=sorted.map(r=>JSON.stringify(withoutSignals(r)))
+  const fingerprint=digest(blobs.join('\n'))
+  if(prior?.fingerprint===fingerprint&&JSON.stringify(summaryOf(prior).stats.reserved)===JSON.stringify(stats.reserved)){
+    if(kind==='source'&&sorted.some(r=>r.signals))writeSignals(db,target,sorted)
+    return
+  }
+  db.prepare(`INSERT INTO directory_scope(target,account,kind,revision,fingerprint,summary) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(target) DO UPDATE SET revision=excluded.revision,fingerprint=excluded.fingerprint,summary=excluded.summary`)
+    .run(target,scope,kind,revision,fingerprint,JSON.stringify(summary))
+  db.prepare('DELETE FROM directory_entry WHERE target=?').run(target)
+  const insert=db.prepare('INSERT INTO directory_entry VALUES(?,?,?,?,?,?,?)')
+  for(let i=0;i<sorted.length;i++){
+    const r=sorted[i]
+    insert.run(target,r.id,anchor(r),r.name,r.file||r.report,r.state,blobs[i])
+  }
+  if(kind==='source')writeSignals(db,target,sorted)
+}
+
+function scopedBatch(db:DatabaseSync,scope:string,batch:Batch){
+  const target=dataset(scope),meta=header(db,target)
+  const mapped=meta&&summaryOf(meta).stats.teamVersion
+  if(batch.kind==='source')return mapped||batch.origin===teamOrigin?teamSource(batch):batch
+  if(!mapped)return batch
+  const filtered=teamMenus(batch,older(db,target))
+  if(!filtered.rows.length)throw Error('没有匹配的本组菜单，原目录未变。')
+  return filtered
+}
+
+// Upgrade the verified, account-specific 159 snapshot in one transaction.
+// Never embed personal notes in the source body or touch hospital archives.
+function upgradeTeam(db:DatabaseSync,scope:string){
+  const target=dataset(scope),meta=header(db,target)
+  if(!meta)return
+  const {kind,origin,stats}=summaryOf(meta)
+  if(kind!=='source'||origin!==teamOrigin||stats.teamVersion!==undefined)return
+  const rows=sources(db,target).map(({description,tags,...entry})=>entry)
+  if(rows.length!==stats.rows)throw invalid()
+  replaceSnapshot(db,scope,teamSource({kind,origin,stats,rows}))
+}
 export type DraftBatch = {batch:Batch;site?:Site;stamp:string}
 export function directoryStore(home:string,scope:string){
   if(!scope)throw Error('账号范围未确定。')
@@ -143,7 +213,10 @@ export function directoryStore(home:string,scope:string){
     const db=await openState(home)
     try{
       db.exec(schema)
-      db.exec(write?'BEGIN IMMEDIATE':'BEGIN')
+      const source=header(db,dataset(scope))
+      const pending=source&&summaryOf(source).origin===teamOrigin&&!summaryOf(source).stats.teamVersion
+      db.exec(write||pending?'BEGIN IMMEDIATE':'BEGIN')
+      if(pending)upgradeTeam(db,scope)
       const result=operation(db)
       db.exec('COMMIT')
       return result
@@ -156,8 +229,35 @@ export function directoryStore(home:string,scope:string){
   function check(db:DatabaseSync,site:Site|undefined,expected:string){
     if(!expected||directoryStamp(db,scope,site)!==expected)throw staleDirectory()
   }
+  function bump(db:DatabaseSync,target:string,meta:Header){
+    const summary=summaryOf(meta)
+    summary.revision++
+    db.prepare('UPDATE directory_scope SET revision=?,summary=? WHERE target=?')
+      .run(summary.revision,JSON.stringify(summary),target)
+  }
+  function readMap(db:DatabaseSync,target:string,meta?:Header){
+    if(!meta)return referenceMap(db,target,anchor)
+    return {rows:older(db,target),stamp:directoryStamp(db,scope),origin:summaryOf(meta).origin,reference:false}
+  }
   return {
     overview:()=>tx(false,db=>overview(db,scope)),
+    mapList:(offset:number,expected:string)=>tx(false,db=>{
+      const target=dataset(scope)
+      const {rows,stamp,origin,reference}=readMap(db,target,header(db,target))
+      if((offset||expected)&&stamp!==expected)throw staleDirectory()
+      const page=mapRows(db,target,rows,anchor,offset)
+      if(reference)for(const row of page)if(row.state!=='report')row.state='reference'
+      return {rows:page,total:rows.length,stamp,origin,reference}
+    }),
+    mapSave:(stamp:string,edits:unknown)=>tx(true,db=>{
+      const target=dataset(scope),meta=header(db,target)
+      const current=readMap(db,target,meta)
+      if(stamp!==current.stamp)throw staleDirectory()
+      const changed=saveEdits(db,target,current.rows,anchor,edits)
+      if(!changed)return {changed,stamp}
+      if(meta)bump(db,target,meta)
+      return {changed,stamp:meta?directoryStamp(db,scope):referenceMap(db,target,anchor).stamp}
+    }),
     stamp:(site?:Site)=>tx(false,db=>directoryStamp(db,scope,site)),
     // Recommendations may change independently of the authorized plan stamp.
     // This read token is only for one short-lived panel cache.
@@ -167,51 +267,36 @@ export function directoryStore(home:string,scope:string){
         .get(scope,dataset(scope,site)):undefined
       return {stamp,version:JSON.stringify([stamp,history,signalStats(db,dataset(scope))])}
     }),
-    available:(site:Site)=>tx(false,db=>({
-      menus:!!header(db,dataset(scope,site)),repo:!!header(db,dataset(scope))
-    })),
     index:(site?:Site,expected?:string)=>tx(false,db=>{
       const stamp=directoryStamp(db,scope,site)
       if(expected!==undefined&&stamp!==expected)throw staleDirectory()
-      return directoryIndex(site?older(db,dataset(scope,site)):[],sources(db,dataset(scope)),stamp,site?practices(db,scope,site):[])
+      const repo=sources(db,dataset(scope))
+      const data=site?header(db,dataset(scope,site)):undefined
+      let menus=site&&data?older(db,dataset(scope,site)):[]
+      let reserved=data?summaryOf(data).stats.reserved:undefined
+      if(data&&repo.some(r=>r.team)){
+        const filtered=teamMenus({...summaryOf(data),rows:menus},repo)
+        menus=filtered.rows
+        reserved=[...new Set([...(reserved||[]),...(filtered.stats.reserved||[])])]
+      }
+      // Personal labels are searchable only after the hospital route check.
+      applyLabels(db,dataset(scope),repo,anchor)
+      return directoryIndex(menus,repo,stamp,site?practices(db,scope,site):[],reserved)
     }),
     preview:({batch,site,stamp}:DraftBatch,token:string)=>tx(false,db=>{
       check(db,site,stamp)
-      const {kind,origin,stats,rows}=batch
+      const {kind,origin,stats,rows}=scopedBatch(db,scope,batch)
       if(!rows.length||kind==='menu'&&!site)throw Error('请先确认导入范围。')
       const menus=site?older(db,dataset(scope,site)):[]
       const repo=older(db,dataset(scope))
-      const {numbers}=directoryIndex(kind==='menu'?rows:menus,kind==='source'?rows:repo,stamp)
+      const numbers=kind==='source'&&!menus.length?{matched:0,reportsMatched:0}:
+        directoryIndex(kind==='menu'?rows:menus,kind==='source'?rows:repo,stamp).numbers
       const delta=changes(kind==='menu'?menus:repo,rows)
       return {token,kind,origin,stats,site,...delta,matched:numbers.matched,reportsMatched:numbers.reportsMatched} satisfies Preview
     }),
     apply:({batch,site,stamp}:DraftBatch)=>tx(true,db=>{
       check(db,site,stamp)
-      const {kind,origin,stats,rows}=batch
-      if(!rows.length||stats.rows!==rows.length||kind==='menu'&&!site||rows.some(r=>r.kind!==kind))throw invalid()
-      const location=kind==='menu'?site:undefined
-      const target=dataset(scope,location)
-      const prior=header(db,target)
-      if(kind==='menu'&&!prior&&overview(db,scope).sites.length>=160)throw Error('本账号医院版本数已达到上限。')
-      const revision=(prior?.revision||0)+1
-      const summary:Summary={kind,origin,stats,site:location,revision,at:new Date().toISOString()}
-      const sorted=[...rows].sort((a,b)=>a.id===b.id?0:a.id<b.id?-1:1)
-      const blobs=sorted.map(r=>JSON.stringify(withoutSignals(r)))
-      const fingerprint=digest(blobs.join('\n'))
-      if(prior?.fingerprint===fingerprint){
-        if(kind==='source'&&sorted.some(r=>r.signals))writeSignals(db,target,sorted)
-        return overview(db,scope)
-      }
-      db.prepare(`INSERT INTO directory_scope(target,account,kind,revision,fingerprint,summary) VALUES(?,?,?,?,?,?)
-        ON CONFLICT(target) DO UPDATE SET revision=excluded.revision,fingerprint=excluded.fingerprint,summary=excluded.summary`)
-        .run(target,scope,kind,revision,fingerprint,JSON.stringify(summary))
-      db.prepare('DELETE FROM directory_entry WHERE target=?').run(target)
-      const insert=db.prepare('INSERT INTO directory_entry VALUES(?,?,?,?,?,?,?)')
-      for(let i=0;i<sorted.length;i++){
-        const r=sorted[i]
-        insert.run(target,r.id,anchor(r),r.name,r.file||r.report,r.state,blobs[i])
-      }
-      if(kind==='source')writeSignals(db,target,sorted)
+      replaceSnapshot(db,scope,scopedBatch(db,scope,batch),site)
       return overview(db,scope)
     }),
     // Local upgrade only. This is intentionally not a panel command. Refuse
@@ -247,19 +332,9 @@ export function directoryStore(home:string,scope:string){
       if(!meta||!row||row.anchor!==anchor(JSON.parse(String(row.body))))throw staleDirectory()
       const key=String(row.anchor)
       const prior=db.prepare('SELECT description,tags FROM directory_note WHERE target=? AND anchor=?').get(target,key)
-      if(!note.description&&!note.tags.length){
-        if(!prior)return directoryStamp(db,scope,site)
-        db.prepare('DELETE FROM directory_note WHERE target=? AND anchor=?').run(target,key)
-      }else{
-        const tags=JSON.stringify(note.tags)
-        if(prior?.description===note.description&&prior.tags===tags)return directoryStamp(db,scope,site)
-        db.prepare(`INSERT INTO directory_note VALUES(?,?,?,?) ON CONFLICT(target,anchor) DO UPDATE SET
-          description=excluded.description,tags=excluded.tags`).run(target,key,note.description,tags)
-      }
-      const summary=summaryOf(meta)
-      summary.revision++
-      db.prepare('UPDATE directory_scope SET revision=?,summary=? WHERE target=?')
-        .run(summary.revision,JSON.stringify(summary),target)
+      if((prior?.description||'')===note.description&&(prior?.tags||'[]')===JSON.stringify(note.tags))return directoryStamp(db,scope,site)
+      putNote(db,target,key,note)
+      bump(db,target,meta)
       return directoryStamp(db,scope,site)
     })
   }

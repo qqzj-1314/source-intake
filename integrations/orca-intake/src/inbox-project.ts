@@ -37,8 +37,8 @@ export function restartPanel(article: HTMLElement, footer: HTMLElement, feedback
   }
   const pending = row.workspace === 'pending'
   note.append(el('h3', '', pending ? '待处理' : '原项目目录已移走或删除'),
-    hint(row.key === 'archive-'+row.archiveId ? '保留本机需求和已存附件，重新核对需求并选择源码。' :
-      '按本次预览重新建档。原档案保留在本机，核对和选码重新开始。'))
+    hint(row.key === 'archive-'+row.archiveId ? '保留本机需求和已存附件，重新建档后可选择源码。' :
+      '按本次预览重新建档。原档案保留在本机，请重新选择源码。'))
   if (row.recycledTo) note.append(fold('查看工作台回收站位置',el('code','',row.recycledTo)))
   else if(row.root) note.append(fold('查看原项目路径',el('code','',row.root)))
   const project = projectField(ctx,row,()=>row.info.hospital||row.suggested||'')

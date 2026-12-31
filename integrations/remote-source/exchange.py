@@ -93,6 +93,13 @@ def _leaf(sock):
         raise ValueError("证书已过期，请联系院方更新证书。")
     return cert, hashlib.sha256(der).hexdigest().upper()
 
+class HospitalCertificateError(ValueError):
+    """A local system-trust failure (distinct from relay and Atelier errors)."""
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.verify_code = code
+
+
 @contextmanager
 def _diagnose():
     try:
@@ -104,7 +111,7 @@ def _diagnose():
             64:"证书未包含匹配的 IP 地址",
         }.get(exc.verify_code, exc.verify_message)
         hint = "请检查电脑时间或联系院方更新证书。" if exc.verify_code in (9,10) else "请查看证书，与院方核对 SHA-256 指纹后再绑定。"
-        raise ValueError(f"TLS {exc.verify_code} · {reason}。{hint}") from None
+        raise HospitalCertificateError(exc.verify_code, f"TLS {exc.verify_code} · {reason}。{hint}") from None
     except ssl.SSLError as exc:
         raise ValueError(f"TLS 握手失败（{exc.reason or 'SSL'}），请核对 HTTPS 端口和协议。") from None
     except socket.gaierror:

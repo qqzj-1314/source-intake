@@ -24,7 +24,7 @@ test('业务方括号保留为完整条款，检索保留环境和关联标题�
   const {info}=await deskFixture(t)
   const form={...info,title:'交接登记',summary:'【提出人】甲某【使用环境】质控台\n【需求目标】在【检查单】-【时间】后增加【复核者】'}
   const proposal=propose({info:form,site,entries:[],today:'2026-01-01'})
-  const goal=proposal.clauses.map(x=>x.requirement).join('；')
+  const goal=proposal.scope
   assert.match(goal,/在【检查单】.*【时间】后增加【复核者】/)
   const terms=directoryQuery({...form,linked:[{...info,title:'原件查询',summary:'批次列表 token=sk-test-abc'}]},goal)
   for(const s of ['交接登记','质控台','复核者','原件查询','批次列表'])assert.ok(terms.includes(s))
@@ -74,6 +74,30 @@ test('证据按各词的实际行号分组，不把多行命中写成同一行',
   const proof=index.search('交班、复核','recommended').rows[0].evidence?.[0]||''
   assert.match(proof,/第 2 行 复核/)
   assert.match(proof,/第 4 行 交班/)
+})
+
+test('连续翻页保留顺序，切换筛选、忽略单号和推荐模式时分别计算，展示层改动不回写',()=>{
+  const a=source('One.csp','<div>复核记录</div>')
+  const b=source('Two.csp','<div>复核记录</div>')
+  const term='复核记录'
+  const history={caseId:'old',batch:'A',file:b.file,number:'12',at:'2026-01-01',tokens:practiceTokens(term)}
+  const index=directoryIndex([menu('1','One.csp')],[a,b],'v1',[history])
+  const first=index.search(term,'all',0,1)
+  assert.equal(first.rows[0].wire,b.file)
+  assert.equal(first.count,3)
+  const next=index.search(term,'all',1,2)
+  assert.equal(next.rows.length,2)
+  assert.deepEqual([...first.rows,...next.rows],index.search(term).rows)
+  first.rows[0].evidence!.length=0
+  assert.ok(index.search(term).rows[0].evidence?.length)
+  assert.equal(index.search(term,'menus').count,1)
+  assert.equal(index.search(term,'recommended').count,2)
+  const picks=index.suggest(site,term)
+  assert.equal(picks.history?.[0].number,'12')
+  picks.history!.pop()
+  assert.equal(index.suggest(site,term).history?.length,1)
+  assert.deepEqual(index.suggest(site,term,'','old').history,[])
+  assert.equal(index.search('无关文字').count,0)
 })
 
 test('主脚本在公共类的调用超出展示上限时仍保留方法与行号',()=>{

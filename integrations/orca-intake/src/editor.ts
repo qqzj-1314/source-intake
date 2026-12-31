@@ -1,6 +1,7 @@
 import { request } from './bridge'
 import { mountPreparation } from './prepare-ui'
 import { mountInbox } from './inbox'
+import { botButton } from './inbox-bot'
 
 type Item = {
   id: string; number: string; title: string; hospital: string; summary: string; filename: string
@@ -238,6 +239,10 @@ function render({ items, selection }: Desk) {
     open.append(icon('right'))
     open.disabled = launchPending
     footer.append(feedback, open)
+    if (item.number === 'DEMO-01') {
+      body.append(el('p', 'ib-bot-hint', '发送给研发主管后，主管会安排 Codex 开发和独立验收。仅使用练习副本，不发送所选文件。'))
+      footer.append(botButton({ archiveId: item.number, feedback }).group)
+    }
     detail.append(body, footer)
 
     async function launch() {

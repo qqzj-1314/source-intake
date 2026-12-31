@@ -5,6 +5,8 @@ import { detailPane } from './inbox-detail'
 import { confirmDiscard } from './inbox-project'
 import { diagnosticsPane, manualPane, settingsPane } from './inbox-forms'
 import { directoryPane, directoryTargets } from './directory-ui'
+import { localTargets } from './directory-local'
+import { sourceMapPane } from './source-map-ui'
 
 type Mode = 'recent' | 'pending' | 'bos'
 type Batch = { query: string; selected: string; scroll: number; data?: Listings; filter?: string }
@@ -27,6 +29,10 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   let statusFilter = 'work'
   let writing = false
   let active: HTMLButtonElement[] = []
+  let tabStop: HTMLButtonElement | undefined
+  // Local filtering reuses only rows from the same response. A new account or
+  // refresh gets fresh objects, even if its archive IDs happen to match.
+  const localRows = new WeakMap<CaseRow, { node: HTMLButtonElement; item: HTMLElement }>()
 
   const toolbar = el('div', 'ib-top')
   const alias = el('span', 'ib-hint')
@@ -41,7 +47,8 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     practice()
   }, 'quiet ib-tool', 'flask')
   const catalog = button('源码目录', () => openDirectory(), 'link', 'folder')
-  toolbar.append(el('h1', '', '我的需求'), alias, catalog, create, settingsButton, diagnostic, exercise)
+  const map = button('源码地图', () => openCatalog(true), 'secondary ib-map', 'table')
+  toolbar.append(el('h1', '', '我的需求'), alias, catalog, map, create, settingsButton, diagnostic, exercise)
 
   const main = el('div', 'desk')
   const list = el('section', 'list')
@@ -136,7 +143,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   function back() {
     begin(false)
     rows.scrollTop = batches[mode].scroll
-    const last = active.find(r => r.tabIndex === 0)
+    const last = tabStop
     if (mode !== 'bos' && !batches[mode].data) { void loadRecent(); return }
     if (mode !== 'bos' && last?.getAttribute('aria-current') === 'true') {
       const previous = batches[mode].data?.rows.find(r => identity(r) === batches[mode].selected)
@@ -172,12 +179,15 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     }
     detail.replaceChildren(out)
   }
-  function mark() {
-    const selected = batches[mode].selected
-    const position = Math.max(0, active.findIndex(b => b.dataset.key === selected))
-    for (const [i, row] of active.entries()) {
-      row.setAttribute('aria-current', String(row.dataset.key === selected))
-      row.tabIndex = i === position ? 0 : -1
+  function mark(selected = active.find(row => row.dataset.key === batches[mode].selected)) {
+    if (tabStop) {
+      tabStop.setAttribute('aria-current', 'false')
+      tabStop.tabIndex = -1
+    }
+    tabStop = selected ?? active[0]
+    if (tabStop) {
+      tabStop.setAttribute('aria-current', String(!!selected))
+      tabStop.tabIndex = 0
     }
   }
   function refreshHeader() {
@@ -209,6 +219,70 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     filters.append(shortcuts)
     if (choices.childElementCount) filters.append(choices)
   }
+  function drawCount(data: Listings | undefined, length: number) {
+    const at = mode === 'bos' && stamp(data?.at)
+    const total = mode === 'bos' ? data?.total ?? length : length
+    const label = length < total ? '已显示 ' + length + ' / ' + total + ' 条' : total + ' 条'
+    count.hidden = !data || (!length && !!(data.stale || data.error))
+    count.textContent = count.hidden ? '' : [label, mode === 'bos' && settings.acceptor,
+      at && (data?.stale ? '上次 ' : '') + at].filter(Boolean).join(' · ')
+  }
+  function rowButton(row: CaseRow, showArrow = true) {
+    const { info } = row
+    const node = button('', () => {
+      if (writing || !node.isConnected) return
+      batches[mode].selected = identity(row)
+      mark(node)
+      if (mode === 'bos') void lookup(info.number)
+      else if (row.workspaceStamp) void checkLocation(row, true)
+      else display(row, 'recent')
+    }, 'case-row')
+    node.dataset.key = identity(row)
+    node.setAttribute('aria-current', 'false')
+    node.tabIndex = -1
+    const lines = el('div', 'row-info')
+    const origin = info.hospital || row.suggested || (info.group ? '发起组 · ' + info.group : '待确认医院')
+    const hospital = el('span', 'hospital', origin)
+    hospital.title = origin
+    if (info.source === 'BOS' && (mode === 'bos' || info.bosStatus))
+      lines.append(statusBadge(info.bosStatus, mode !== 'bos'))
+    lines.append(el('span', 'number', info.number), hospital)
+    const tag = row.workspace === 'missing' ? '目录缺失' : row.workspace === 'pending' ? '待处理' :
+      row.workspace === 'blocked' ? '需核对' : mode === 'recent' ? (info.source === 'manual' ? '手工' : 'BOS') :
+      (row.archiveId ? '已建档' : '查看')
+    lines.append(el('span', 'ib-kind', tag))
+    node.append(el('strong', '', info.title || '未命名需求'), lines)
+    if (showArrow) node.append(icon('arrow'))
+    return node
+  }
+  function listItem(row: CaseRow) {
+    const cached = localRows.get(row)
+    if (cached) return cached
+    const deletable = mode === 'recent' && !!row.archiveId && row.workspace !== 'blocked'
+    const node = rowButton(row, !deletable)
+    let item: HTMLElement = node
+    if (deletable) {
+      item = el('div', 'ib-task')
+      const discard = button('', () => {
+        if (writing || !node.isConnected) return
+        batches[mode].selected = identity(row)
+        mark(node)
+        void confirmDiscard(detail, begin(true), row, toPending)
+      }, 'quiet ib-delete', 'trash')
+      discard.title = '删除本地项目并转待处理'
+      discard.setAttribute('aria-label', '删除项目 ' + row.info.number)
+      item.append(node, discard)
+    }
+    const result = { node, item }
+    if (mode !== 'bos') localRows.set(row, result)
+    return result
+  }
+  function appendMore() {
+    if (mode === 'bos' && batches.bos.data?.next) {
+      const more = button('加载更多', () => loadMore(more), 'link')
+      rows.append(more)
+    }
+  }
   function drawList() {
     const state = batches[mode]
     drawStatuses(state.data)
@@ -216,56 +290,12 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     let visible = state.data?.rows ?? []
     if (mode !== 'bos' && keyword) visible = visible.filter(({ info }) =>
       [info.number, info.title, info.hospital].some(v => v.toLowerCase().includes(keyword)))
-    const at = stamp(state.data?.at)
-    const total = mode === 'bos' ? state.data?.total ?? visible.length : visible.length
-    const label = visible.length < total ? '已显示 ' + visible.length + ' / ' + total + ' 条' : total + ' 条'
-    count.hidden = !state.data || (!visible.length && !!(state.data.stale || state.data.error))
-    count.textContent = count.hidden ? '' : [label, mode === 'bos' && settings.acceptor,
-      mode === 'bos' && at && (state.data?.stale ? '上次 ' : '') + at].filter(Boolean).join(' · ')
-    active = visible.map(row => {
-      const { info } = row
-      const node = button('', () => {
-        state.selected = identity(row)
-        mark()
-        if (mode !== 'bos') {
-          if(row.workspaceStamp)void checkLocation(row,true)
-          else display(row,'recent')
-        }
-        else lookup(info.number)
-      }, 'case-row')
-      node.dataset.key = identity(row)
-      const lines = el('div', 'row-info')
-      const origin = info.hospital || row.suggested || (info.group ? '发起组 · ' + info.group : '待确认医院')
-      const hospital = el('span', 'hospital', origin)
-      hospital.title = origin
-      if (info.source === 'BOS' && (mode === 'bos' || info.bosStatus))
-        lines.append(statusBadge(info.bosStatus, mode !== 'bos'))
-      lines.append(el('span', 'number', info.number), hospital)
-      const tag = row.workspace === 'missing' ? '目录缺失' : row.workspace === 'pending' ? '待处理' :
-        row.workspace === 'blocked' ? '需核对' : mode === 'recent' ? (info.source === 'manual' ? '手工' : 'BOS') :
-        (row.archiveId ? '已建档' : '查看')
-      lines.append(el('span', 'ib-kind', tag))
-      node.append(el('strong', '', info.title || '未命名需求'), lines, icon('arrow'))
-      return node
-    })
-    rows.replaceChildren(...active.map((node,i)=>{
-      const row=visible[i]
-      if (mode !== 'recent' || !row.archiveId || row.workspace==='blocked') return node
-      const group=el('div','ib-task')
-      const discard=button('',()=>{
-        if(writing)return
-        state.selected=identity(row)
-        mark()
-        void confirmDiscard(detail,begin(true),row,toPending)
-      },'quiet ib-delete','trash')
-      discard.title='删除本地项目并转待处理'
-      discard.setAttribute('aria-label','删除项目 '+row.info.number)
-      group.append(node,discard)
-      return group
-    }))
-    if (mode === 'bos' && state.data?.next) {
-      const more = button('加载更多', () => loadMore(more), 'link')
-      rows.append(more)
+    drawCount(state.data, visible.length)
+    const items = visible.map(listItem)
+    if (!items.length || items.length !== active.length || items.some(({ node }, i) => node !== active[i])) {
+      active = items.map(({ node }) => node)
+      rows.replaceChildren(...items.map(({ item }) => item))
+      appendMore()
     }
     if (!active.length && state.data) {
       const empty = el('div', 'empty')
@@ -328,19 +358,28 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
   }
   root.addEventListener('browse-source-directory',()=>openDirectory(undefined,true))
   function openDirectory(row?:CaseRow, useReview=false) {
+    openCatalog(false,row,useReview)
+  }
+  function openCatalog(editMap:boolean,row?:CaseRow,useReview=false) {
     if(writing||!settings||!root.isConnected||root.querySelector('.dx'))return
     const prior=document.activeElement
     const page=el('section','dx')
-    const review=directoryTargets.get(detail.querySelector('.lc')||detail)?.()
     const ctx=context(false)
     root.append(page)
     toolbar.hidden=main.hidden=true
-    directoryPane(page,{...ctx,current:()=>page.isConnected&&settings.epoch===ctx.settings.epoch,back:()=>{
+    const panel={...ctx,current:()=>page.isConnected&&settings.epoch===ctx.settings.epoch,back:()=>{
       page.remove()
       toolbar.hidden=main.hidden=false
       if(prior instanceof HTMLElement&&prior.isConnected)prior.focus()
-      else catalog.focus()
-    }},row?.info,review,useReview)
+      else (editMap?map:catalog).focus()
+    }}
+    if(editMap)return sourceMapPane(page,panel)
+    const review=directoryTargets.get(detail.querySelector('.lc')||detail)?.()
+    const local=localTargets.get(detail.querySelector('.pr')||detail.querySelector('.ib-extension')||detail)
+    directoryPane(page,panel,row?.info,review,useReview,local && { ...local, focus() {
+      main.classList.add('view-detail')
+      local.focus()
+    }})
   }
   function display(row: CaseRow, kind: 'preview' | 'recent' | 'manual' | 'legacy', expose = true, link?: CaseRow) {
     const ctx = begin(expose)
@@ -359,7 +398,10 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       if((state.workspace==='pending')!==(mode==='pending'))return loadRecent()
       const changed=state.workspace!==row.workspace
       Object.assign(row,state,{workspace:state.workspace})
-      if(changed)drawList()
+      if (changed) {
+        localRows.delete(row)
+        drawList()
+      }
       if(changed||expose)display(row,'recent',expose||main.classList.contains('view-detail'))
     } catch {
       if(ctx.current()&&!writing)await loadRecent()
@@ -457,8 +499,12 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       if (part.snapshot !== prior.snapshot || part.at !== prior.at || part.total !== prior.total || !part.rows.length) throw Error('列表已更新，请重新查询。')
       current.scroll = rows.scrollTop
       current.data = {...prior, rows:[...prior.rows, ...part.rows], next:part.next}
-      drawList()
-      active[prior.rows.length]?.focus({preventScroll:true})
+      const added = part.rows.map(row => rowButton(row))
+      active.push(...added)
+      more.replaceWith(...added)
+      appendMore()
+      drawCount(current.data, active.length)
+      added[0].focus({ preventScroll: true })
     } catch (e) {
       if (ctx.current() && gen === lookupGeneration) notice.replaceChildren(warning(describe(e), search))
     } finally {
@@ -563,7 +609,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     if (mode !== 'bos') {
       if (!state.data) return
       drawList()
-      if (detail.querySelector('.ib-location') && !active.some(r => r.dataset.key === state.selected)) {
+      if (detail.querySelector('.ib-location, :scope > .status') && tabStop?.dataset.key !== state.selected) {
         // A filtered-out archive must not leave its actionable detail visible.
         begin(false)
         overview()
@@ -591,6 +637,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
       batches = { recent: batch(), pending: batch(), bos: batch() }
       mode = 'recent'
       active = []
+      tabStop = undefined
       alias.textContent = settings.account
       notice.replaceChildren()
       detail.replaceChildren()
@@ -611,7 +658,7 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
     if (event.isComposing) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      active.find(b => b.tabIndex === 0)?.focus()
+      tabStop?.focus()
     }
     if (event.key === 'Escape' && query.value) clear.click()
   })
@@ -658,7 +705,9 @@ export function mountInbox(app: HTMLElement, practice: () => void, extend?: Deta
         if(row?.workspaceStamp)await checkLocation(row)
       }
     } catch {
-      if (root.isConnected && !writing && settings.epoch === before) await start()
+      // A transient settings failure must not discard unsaved map cells. The
+      // worker checks the epoch on every read and write, including retries.
+      if (root.isConnected && !writing && settings.epoch === before && !root.querySelector('.sm')) await start()
     }
   }
   window.addEventListener('focus', verify)

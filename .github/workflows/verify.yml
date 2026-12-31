@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'orca/**'
       - 'plugin/**'
       - 'skill/**'
       - 'scripts/**'
@@ -15,6 +16,7 @@ on:
       - 'integrations/**'
   pull_request:
     paths:
+      - 'orca/**'
       - 'plugin/**'
       - 'skill/**'
       - 'scripts/**'
@@ -68,6 +70,11 @@ jobs:
         run: npm --prefix plugin ci --ignore-scripts
       - name: Verify committed standalone runtime matches current source
         run: node scripts/verify-standalone.mjs
+      - name: Verify installable Orca package matches current source
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        run: |
+          npm --prefix integrations/orca-intake ci --ignore-scripts
+          npm --prefix integrations/orca-intake run verify:git
       - name: Generate local client configurations
         run: node scripts/configure.mjs --client all
       - name: Verify actual MCP connection and Python engine

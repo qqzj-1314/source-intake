@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ArchiveRecord, CaseInfo, Profile } from './case-types';
 import { ensureDirectory, openState } from './local.ts';
 import { carryUnchanged, fingerprint, flatten, materials, nameKey, sha, type FileOptions } from './archive-input.ts';
-import { exists, inside, pathKey, projectRoot, recycle, returnFromBin, stale, unsafe, workspace } from './archive-disk.ts';
+import { exists, hasMarker, inside, pathKey, projectRoot, recycle, returnFromBin, stale, unsafe, workspace } from './archive-disk.ts';
+import { publishMaterials, type NoteEdit } from './project-materials.ts';
 
 const schema = `
 CREATE TABLE IF NOT EXISTS intake_archives (
@@ -49,7 +50,7 @@ const heads = 'SELECT a.*, t.retired_at, t.recycled_to, t.successor, ' +
   'FROM intake_archives a LEFT JOIN intake_retired t ON t.archive_id=a.id ';
 const missing = () => new Error('当前账号下找不到指定的档案或版本。');
 const conflict = () => new Error('材料版本已更新，请重新查看并核对后再保存。');
-const identity = (info: CaseInfo) => info.source + ':' + nameKey(info.number);
+const identity = (info: Pick<CaseInfo, 'source' | 'number'>) => info.source + ':' + nameKey(info.number);
 
 // Never yield while holding an SQLite writer lock. Multiple windows/processes
 // use the unique path and identity rows to arbitrate before creating any files.
@@ -197,8 +198,7 @@ function reserve(db: DatabaseSync, home: string, scope: string, base: string, da
   return row;
 }
 
-// The worktree has a single, content-free marker. A prior user edit below the
-// marker is kept. Existing project files are never overwritten, moved or removed.
+// Verify the marker before publishing this archive's current project materials.
 function checkEntry(row: Pick<Head, 'id' | 'root' | 'version'>,exclusive=false) {
   const { root, id, version } = row;
   const marker = '<!-- orca-intake:' + id + ' -->';
@@ -215,12 +215,11 @@ function checkEntry(row: Pick<Head, 'id' | 'root' | 'version'>,exclusive=false) 
   }
   if (!exists(entry)) {
     if (version || !create || readdirSync(root).length) throw Error('目录归属无法核实，未改动现有内容。');
-    writeFileSync(entry, marker + '\n# 需求说明\n\n请在 Orca 的「我的需求」查看本单原文、关联单和附件。\n' +
-      '原始材料保存在本机私有档案。下方可记录本单工作说明。\n', { flag: 'wx', mode: 0o600, flush: true });
+    writeFileSync(entry, marker + '\n', { flag: 'wx', mode: 0o600, flush: true });
   }
   const state = lstatSync(entry);
   if (!state.isFile() || state.isSymbolicLink() || state.nlink !== 1 || state.size > 2 * 1024 * 1024 ||
-      readFileSync(entry, 'utf8').split(/\r?\n/, 1)[0] !== marker) {
+      !hasMarker(entry, id)) {
     throw Error('工作区入口缺失、归属变化或被重定向，请先核实。');
   }
 }
@@ -242,8 +241,14 @@ function save(db: DatabaseSync, scope: string, claim: Head, data: Prepared, opti
     db.prepare('INSERT OR IGNORE INTO intake_groups VALUES (?,?,?)').run(scope, nameKey(info.group), info.hospital);
   }
   const changed = !prior || digest !== prior.fingerprint;
+  // Older installations only had the two root documents. Preserve the outgoing
+  // material before an update, even if the user never opened the detail view.
+  if (prior && changed) publishMaterials(prior, hash => bytes(db, scope, hash));
   const stale = options.expectedVersion !== undefined && options.expectedVersion !== latest.version;
-  if (prior && !changed && (stale || latest.info === payload)) return prior;
+  if (prior && !changed && (stale || latest.info === payload)) {
+    publishMaterials(prior, hash => bytes(db, scope, hash));
+    return prior;
+  }
   const version = latest.version + (changed ? 1 : 0);
   const updatedAt = new Date().toISOString();
   const infoHash = sha(payload);
@@ -261,6 +266,7 @@ function save(db: DatabaseSync, scope: string, claim: Head, data: Prepared, opti
   // Publish a new directory only after all SQL and material validation succeeds.
   // A reservation retry may use its own marker but never claim an empty stranger.
   if (!latest.version) checkEntry(latest,exclusive);
+  publishMaterials(saved, hash => bytes(db, scope, hash));
   return saved;
 }
 
@@ -289,13 +295,42 @@ export function createArchive(home: string, profile: Profile) {
   const scope = sha(profile.scope);
   const base = profile.baseDir;
   return {
-    async list(which:'active'|'pending'|'all'='active'): Promise<ArchiveRecord[]> {
+    async list(which:'active'|'pending'|'all'='active', limit = -1): Promise<ArchiveRecord[]> {
       const filter=which==='all'?'':which==='active'?'AND t.archive_id IS NULL ':'AND t.archive_id IS NOT NULL '
+      const order = which === 'active' ? 'a.updated_at' : 'COALESCE(t.retired_at,a.updated_at)'
       return withStore(home, db => db.prepare(heads+'WHERE a.scope=? AND a.version>0 AND t.successor IS NULL '+filter+
-        'ORDER BY COALESCE(t.retired_at,a.updated_at) DESC,a.rowid DESC').all(scope).map(r => unpack(r as Head)));
+        'ORDER BY '+order+' DESC,a.rowid DESC LIMIT ?').all(scope,limit).map(r => unpack(r as Head)));
+    },
+    // intake_keys also retains the old manual key after linking a BOS record.
+    // Only the current source and exact number can match a preview.
+    async matching(source: CaseInfo['source'], numbers: string[]) {
+      const requested = new Set(numbers);
+      const matches = new Map<string, ArchiveRecord>();
+      if (!requested.size) return matches;
+      const keys = Array.from(requested, number => identity({source, number}));
+      return withStore(home, db => {
+        const rows = db.prepare(heads +
+          'JOIN intake_keys k ON k.archive_id=a.id AND k.scope=a.scope ' +
+          'WHERE k.scope=? AND k.identity IN (SELECT value FROM json_each(?)) ' +
+          'AND a.version>0 AND t.successor IS NULL');
+        for (const row of rows.iterate(scope, JSON.stringify(keys))) {
+          const record = unpack(row as Head);
+          if (record.info.source === source && requested.has(record.info.number)) {
+            matches.set(record.info.number, record);
+          }
+        }
+        return matches;
+      });
     },
     async inspect(id:string,version:number){
       return withStore(home,db=>candidate(db,scope,id,version))
+    },
+    async projectNotes(id:string,version:number,edit?:NoteEdit){
+      return withStore(home,db=>transaction(db,()=>{
+        const record=select(db,scope,id)
+        if(record.version!==version)throw stale()
+        return publishMaterials(record,hash=>bytes(db,scope,hash),edit)
+      }))
     },
     async discard(id:string,version:number,expected:string){
       return withStore(home,db=>{

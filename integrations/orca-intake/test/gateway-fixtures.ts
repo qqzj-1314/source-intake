@@ -177,5 +177,5 @@ export async function fixture(t: TestContext, paired = true) {
     return recover();
   }
   return {dir, configDir, a, b, saveProfile, profilePath, bindings, bindRow, archive, tasks, task, events, counts,
-    faults, seal, gateway, restart, bind, record, recover, submit};
+    faults, seal, gateway, restart, bind, record, recover, submit, fetchImpl};
 }

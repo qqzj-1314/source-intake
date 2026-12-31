@@ -5,36 +5,50 @@ import {staleDirectory} from './directory-search'
 import {inputObject,type Intake,type Params} from './intake'
 import {selectSourceRoot} from './picker'
 import {directoryStore} from './directory-db'
+import {readNote} from './source-map-store'
 import {readDirectoryInput} from './directory-input'
 import type {Site} from './review-types'
 import type {Batch,Kind,Filter} from './directory-types'
 
-function siteOf(value:unknown):Site|undefined{
+function siteOf(value:unknown,allowLocal=false):Site|undefined{
   if(value==null)return
   const v=inputObject(value)
   return {hospital:singleLine(v.hospital,'医院',180,true),campus:singleLine(v.campus,'院区',180),
-    version:singleLine(v.version,'版本',160,true)}
+    version:singleLine(v.version,'版本',160,!allowLocal)}
 }
 type Selected={scope:string;epoch:string;site?:Site;stamp:string;kind:Kind;path:string;expires:number;batch?:Batch}
 type Options={folder?:typeof selectSourceRoot;load?:typeof readDirectoryInput}
 const expired=()=>Error('导入预览已失效或账号已变化，请重新选择文件。')
-const filters:Filter[]=['all','menus','linked','source','review','reports','disabled','notes','pages','indirect','recommended']
+const filters:Filter[]=['all','team','menus','linked','source','review','reports','disabled','notes','pages','indirect','recommended']
 
 export function directoryActions(session:Intake,opts:Options={}):Intake['actions']{
   // Neither a path nor row contents submitted from an editor can select a file.
   const pending=new Map<string,Selected>()
   type Store=ReturnType<typeof directoryStore>
   type Index=Awaited<ReturnType<Store['index']>>
-  let snapshot:{version:string;index:Index;expires:number}|undefined
+  const lifetime=60_000
+  let snapshot:{version:string;index:Index;expires:number;timer:NodeJS.Timeout}|undefined
+  function clearSnapshot(){
+    if(snapshot)clearTimeout(snapshot.timer)
+    snapshot=undefined
+  }
   // Reuse the verified catalog while the user opens successive result rows.
   // Analyze, freeze and fetch never use the UI cache.
-  async function display(store:Store,epoch:string,site?:Site,expected?:string){
+  async function display(store:Store,epoch:string,signal?:AbortSignal,site?:Site,expected?:string){
+    signal?.throwIfAborted()
     const state=await store.displayVersion(site)
+    signal?.throwIfAborted()
     if(expected!==undefined&&expected!==state.stamp)throw staleDirectory()
     const version=epoch+state.version
     if(snapshot&&version===snapshot.version&&Date.now()<snapshot.expires)return snapshot.index
+    clearSnapshot() // Release a large stale snapshot before loading its replacement.
     const index=await store.index(site,state.stamp)
-    snapshot={index,version,expires:Date.now()+60_000}
+    signal?.throwIfAborted()
+    // A concurrent read may have populated the slot while we were awaiting I/O.
+    clearSnapshot()
+    const timer=setTimeout(clearSnapshot,lifetime)
+    timer.unref?.()
+    snapshot={index,version,expires:Date.now()+lifetime,timer}
     return index
   }
   const ignore=async(p:Params)=>p.key?(await resolveCase(session,p)).practiceId:''
@@ -56,6 +70,13 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
   }
   return {
     directoryOverview:async p=>finish(p,(await context(p)).store.overview()),
+    sourceMapList:async p=>finish(p,(await context(p)).store.mapList(integer(p.offset??0,'分页位置'),singleLine(p.stamp,'目录版本',64))),
+    sourceMapSave:p=>session.write(async()=>{
+      const {store}=await context(p)
+      const result=await finish(p,store.mapSave(singleLine(p.stamp,'目录版本',64,true),p.edits))
+      clearSnapshot()
+      return result
+    }),
     directoryPick:async(p,signal)=>{
       const {scope,epoch,store}=await context(p)
       const site=siteOf(p.site),kind=p.kind
@@ -102,45 +123,45 @@ export function directoryActions(session:Intake,opts:Options={}):Intake['actions
       if(JSON.stringify(siteOf(p.site))!==JSON.stringify(item.site))throw expired()
       signal?.throwIfAborted()
       pending.delete(id)
-      snapshot=undefined
+      clearSnapshot()
       return finish(p,store.apply({...item,batch:item.batch}))
     }),
-    directorySearch:async p=>{
+    directorySearch:async(p,signal)=>{
       const {store,epoch}=await context(p)
       const filter=(p.filter??'all') as Filter
       if(!filters.includes(filter))throw Error('请选择有效的检索范围。')
       const site=siteOf(p.site)
       const term=field(p.term,'搜索词',4000)
-      const index=await display(store,epoch,site)
-      const page=index.search(term,filter,integer(p.offset??0,'分页位置'),20,false,await ignore(p))
+      const index=await display(store,epoch,signal,site)
+      const ignored=await ignore(p)
+      signal?.throwIfAborted()
+      const page=index.search(term,filter,integer(p.offset??0,'分页位置'),20,false,ignored)
       await session.state(p.epoch)
       return page
     },
-    directorySuggest:async p=>{
+    directorySuggest:async(p,signal)=>{
       const {store,epoch}=await context(p)
       const site=siteOf(p.site)
       if(!site)throw Error('请选择已核实的医院与版本。')
-      const index=await display(store,epoch,site)
-      const result=index.suggest(site,field(p.term,'业务入口',4000),singleLine(p.preferred,'目录条目',96),await ignore(p))
+      const index=await display(store,epoch,signal,site)
+      const ignored=await ignore(p)
+      signal?.throwIfAborted()
+      const result=index.suggest(site,field(p.term,'业务入口',4000),singleLine(p.preferred,'目录条目',96),ignored)
       await session.state(p.epoch)
       return result
     },
-    directoryDetail:async p=>{
+    directoryDetail:async(p,signal)=>{
       const {store,epoch}=await context(p)
-      const index=await display(store,epoch,siteOf(p.site),singleLine(p.stamp,'目录版本',64,true))
+      const index=await display(store,epoch,signal,siteOf(p.site,true),singleLine(p.stamp,'目录版本',64,true))
       const result=index.detail(singleLine(p.id,'目录条目',96,true))
       await session.state(p.epoch)
       return result
     },
     directoryNote:p=>session.write(async()=>{
       const {store}=await context(p)
-      const description=field(p.description,'实际描述',600)
-      if(!Array.isArray(p.tags)||p.tags.length>20)throw Error('个人标签最多 20 个。')
-      const tags=[...new Set(p.tags.map(t=>singleLine(t,'标签',48,true)))]
-      if(/(?:password|token|authorization|密钥|密码)\s*[:=]|Bearer\s+\S+|-----BEGIN [\w ]*PRIVATE KEY/i.test([description,...tags].join(' ')))
-        throw Error('请勿在目录中登记凭据。')
+      const note=readNote(p.description,p.tags)
       const stamp=await finish(p,store.note(siteOf(p.site),singleLine(p.id,'目录条目',96,true),
-        singleLine(p.stamp,'目录版本',64,true),{description,tags}))
+        singleLine(p.stamp,'目录版本',64,true),note))
       return {stamp}
     })
   }

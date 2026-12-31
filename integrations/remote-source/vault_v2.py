@@ -52,11 +52,13 @@ def restrict_acl(path, is_dir=False, extra_accounts=()):
         except OSError:
             pass
         return
-    principal = subprocess.check_output(["whoami"], text=True, stderr=subprocess.DEVNULL).strip()
+    principal = subprocess.check_output(["whoami"], text=True, stderr=subprocess.DEVNULL,
+                                        creationflags=subprocess.CREATE_NO_WINDOW).strip()
     suffix = "(OI)(CI)F" if is_dir else "F"
     grants = [f"{principal}:{suffix}"] + [f"{acct}:{suffix}" for acct in extra_accounts]
     subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", *grants],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def atomic_private_write(path, data, restrict=True):

@@ -69,22 +69,22 @@ function plan(input:LocateInput,detail:Detail):LocateResult{
   return result
 }
 
-export async function useDirectory(home:string,scope:string,input:LocateInput):
+export async function useDirectory(home:string,scope:string,input:LocateInput,withSuggestions=true):
   Promise<{result:LocateResult;directory?:DirectoryPicks}>{
   const store=directoryStore(home,scope)
   const {site,query}=input
-  const found=await store.available(site)
-  if(!found.repo&&!found.menus&&!query.directory)return {result:locate(input)}
   const index=await store.index(site)
-  const directory=index.suggest(site,input.directoryTerm||query.query,'',input.caseId)
+  if(!index.hasSources&&!index.hasMenus&&!query.directory)return {result:locate(input)}
+  // Rechecking a frozen plan still reloads and verifies the catalog. Ranking
+  // unrelated entries and looking up similar requests is display-only work.
+  const directory=withSuggestions?index.suggest(site,input.directoryTerm||query.query,'',input.caseId):undefined
   const choice=query.directory
-  const suggestions=directory.items
   if(!choice)return {result:locate(input),directory}
-  if(directory.stamp!==choice.stamp)
+  if(index.stamp!==choice.stamp)
     return {result:refused('原目录快照已更新，旧清单已失效。请重新核对入口、参数与依赖。'),directory}
   const detail=index.detail(choice.id)
-  if(directory.hasMenus&&detail.item.kind!=='menu'&&(!detail.item.independent||!choice.verifiedPath))
+  if(index.hasMenus&&detail.item.kind!=='menu'&&(!detail.item.independent||!choice.verifiedPath))
     return {result:refused('已有菜单必须从本院入口选择。未关联的子页须先核实院端路径和权限。'),directory}
-  if(!suggestions.some(r=>r.id===choice.id))suggestions.unshift({...detail.item,reason:'已选目录入口'})
+  if(directory&&!directory.items.some(r=>r.id===choice.id))directory.items.unshift({...detail.item,reason:'已选目录入口'})
   return {result:plan(input,detail),directory}
 }

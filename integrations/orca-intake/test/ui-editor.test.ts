@@ -90,6 +90,27 @@ test('A01 入口文件只打开本地练习，搜索和键盘切换不触发工�
   assert.ok(calls.every(c => ['desk', 'remember'].includes(c.name)))
 })
 
+test('DEMO-01 只交办练习单，超时后核对会话不重复发送，切换练习无残留', async t => {
+  const { doc, node, calls, click } = await frame(t, {}, {
+    botList: () => ({ bots: [{ id: 'lead', name: '研发主管', paused: false }] }),
+    botSend: () => { throw Error('timed out') },
+    botOpen: () => ({ status: 'unknown', opened: true }),
+    pick: () => ({ names: ['私有文件.txt'], cancelled: false }),
+  })
+  await click('.picker button')
+  await click('.ib-bot-send')
+  assert.match(node('footer .failure').textContent!, /核对/)
+  assert.equal(node('.ib-bot-send').textContent, '打开研发主管会话')
+  await click('.ib-bot-send')
+  const input = { archiveId: 'DEMO-01', botId: 'lead', botName: '研发主管' }
+  assert.deepEqual(calls.filter(c => c.name.startsWith('bot')), [
+    { name: 'botList', input: {} }, { name: 'botSend', input }, { name: 'botOpen', input },
+  ])
+  assert.match(node('footer .failure').textContent!, /待核实/)
+  await click('[data-key=print]')
+  assert.equal(doc.querySelector('.ib-bot'), null)
+})
+
 test('A01 隐藏列表后仍记住搜索、选中行、滚动位置，重新打开恢复状态', async t => {
   const saved: Selection = {}
   const first = await frame(t, saved)

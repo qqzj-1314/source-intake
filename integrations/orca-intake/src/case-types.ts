@@ -9,6 +9,4 @@ export type DiscardPreview = {token:string;missing:boolean;root:string;number:st
 export type Settings = {useUserEnv?:boolean;acceptor:string;account:string;baseDir:string;hasToken:boolean;hasGateway:boolean;fromEnvironment:boolean;protected:boolean;configured:boolean;epoch:string}
 export type StatusChoice = { value:string; label:string; count:number }
 export type Listings = {rows:CaseRow[];snapshot?:string;statuses?:StatusChoice[];total?:number;next?:string;at:string;stale?:boolean;error?:string;account:string}
-export type Manual = {number:string; title:string; hospital:string; summary:string}
 export type FileIntent = {key:string; hospital:string; remember?:boolean; selected?:string[]; linkId?:string;projectName?:string}
-export type Additional = {id:string;name:string;sourceNumber:string;state:string}

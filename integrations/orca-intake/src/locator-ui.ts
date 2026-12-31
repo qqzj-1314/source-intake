@@ -6,8 +6,8 @@ import { splitEntry } from './locator-ui-menus'
 import { directoryPicks } from './directory-picks'
 import { directoryTargets } from './directory-ui'
 import type { DirectoryPicks } from './directory-types'
-import type { CaseHandle, ReviewView, Site } from './review-types'
-import type { Candidate, LocateHandle, LocateQuery, LocatedFile, LocatorView, Plan } from './locator-types'
+import type { CaseHandle, Site } from './review-types'
+import type { Candidate, LocateContext, LocateHandle, LocateQuery, LocatedFile, LocatorView, Plan } from './locator-types'
 
 type After = (target: HTMLElement, handle: LocateHandle, view: LocatorView) => void
 const roles: Record<LocatedFile['role'], string> = {
@@ -44,7 +44,7 @@ function planHistory(items: Plan[]) {
     const state = item.result.firstRound ? '首轮' : item.result.complete ? '完整' : '待补'
     const row = fold('v' + item.revision + ' · ' + item.entry + ' · ' + state)
     row.append(hint([item.site.hospital, item.site.campus, item.site.version, stamp(item.at)].filter(Boolean).join(' · ')),
-      hint('开发项 ' + item.development.join('、')), el('pre', '', item.files.join('\n')))
+      hint(item.sourceOnly ? '本次取码 · ' + item.files.length + ' 个文件' : '历史清单 · ' + item.development.join('、')), el('pre', '', item.files.join('\n')))
     if (item.reason) row.append(hint(item.reason))
     if (item.previous) row.append(hint('上次计划 ' + item.previous))
     panel.append(row)
@@ -52,12 +52,11 @@ function planHistory(items: Plan[]) {
   return panel
 }
 
-export function mountLocator(target: HTMLElement, handle: CaseHandle, view: ReviewView, after?: After) {
+export function mountLocator(target: HTMLElement, handle: CaseHandle, view: LocateContext, after?: After) {
   target.replaceChildren()
-  if (!view.digest || view.stale || !view.assessment.development.length ||
-      !['development', 'partial'].includes(view.assessment.conclusion)) return
+  if (!view.digest || view.site.hospital!==handle.hospital) return
   const identity: LocateHandle = { ...handle, reviewDigest: view.digest }
-  const site: Site = { hospital: handle.hospital, campus: view.draft.campus, version: view.draft.version }
+  const site: Site = view.site
   const root = el('section', 'lc')
   const top = el('div', 'lc-top')
   const message = el('div', 'lc-message')
@@ -78,7 +77,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
       p.catalog === data.catalog.digest && p.revision === data.revision && sameSite(p.site, site) &&
       sameQuery(p.query, data.query) && !!p.entry && p.entry === data.result.entry && p.files.includes(p.entry) &&
       p.result.firstRound === data.result.firstRound && p.result.complete === data.result.complete &&
-      JSON.stringify(p.development) === JSON.stringify(view.assessment.development) &&
+      JSON.stringify(p.development) === JSON.stringify(view.development) && !!p.sourceOnly === !view.development.length &&
       JSON.stringify(p.files) === JSON.stringify(data.result.files.filter(file => file.purpose === 'fetch').map(file => file.file))
   }
 
@@ -88,7 +87,7 @@ export function mountLocator(target: HTMLElement, handle: CaseHandle, view: Revi
       ? state.firstRound ? '首轮已确认 · 依赖待核实' : state.complete ? '清单已确认' : '已确认部分文件 · 待补'
       : !state.entry ? '待定位' : state.firstRound ? data.query.directory?'首轮清单待确认':'仅入口 · 依赖待核实' : state.complete ? '待确认清单' : '范围待核实'
     const tag = el('span', 'lc-state', text)
-    top.replaceChildren(el('strong', '', '源码定位'), tag)
+    top.replaceChildren(el('strong', '', '取码清单'), tag)
     if (active) {
       const toggle = button(editor.hidden ? '查看清单' : '收起清单', () => {
         editor.hidden = !editor.hidden

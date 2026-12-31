@@ -43,6 +43,7 @@ export function createImporter(home: string, engine: ReturnType<typeof createEng
     const items = frozen.map(f => f.item);
     const sources = items.map((item, i) => ({
       path: path.join(folder, slot(i)), role: 'source', filename: path.posix.basename(item.file),
+      ...(item.working ? { remote_utf8: true } : {}),
       // A class whose declaration failed validation gets a safe placeholder
       // for read-only planning only. No blocked plan may reach engine.apply.
       destination: item.target ?? 'backend/' + path.posix.basename(item.file),
@@ -58,19 +59,20 @@ export function createImporter(home: string, engine: ReturnType<typeof createEng
         plan.work_package?.enabled !== false || plan.items.length !== items.length) throw changed();
     const labels: Record<string, string> = { 'utf-8': 'UTF-8', 'utf-8-sig': 'UTF-8 BOM', gb18030: 'GB18030' };
     for (const [i, item] of items.entries()) {
-      const p = plan.items[i], source = sources[i];
+      const p = plan.items[i], source = sources[i], work = item.working ?? item;
       if (p.index !== i || p.source_path !== source.path || p.role !== 'source' ||
-          p.size !== item.bytes || p.original_sha256 !== item.sha256 || p.imported_sha256 !== item.sha256 ||
+          p.size !== work.bytes || p.original_sha256 !== item.sha256 || p.imported_sha256 !== work.sha256 ||
+          (item.working && (p.encoding !== 'utf-8' || p.bom !== false)) ||
           p.destination !== source.destination || p.target_path !== path.join(plan.root, source.destination)) throw changed();
       const encoding = labels[p.encoding ?? ''];
       if (!encoding || item.state === 'unknown') {
         Object.assign(item, { state: 'unknown', encoding: '未知', issue: '编码无法确认，仅可只读核对原件。' });
         continue;
       }
-      item.encoding = encoding;
+      if (!item.working) item.encoding = encoding;
       if (blocked(item)) continue;
       if (p.status === 'ready' && p.target_sha256 === null) continue;
-      if (p.status === 'same' && p.target_sha256 === item.sha256) item.state = 'identical';
+      if (p.status === 'same' && p.target_sha256 === work.sha256) item.state = 'identical';
       else {
         item.state = 'conflict';
         item.issue = p.status === 'exists' ? '目标已存在且内容不同，保留原有文件。' : '多个来源指向同一目标或路径无效。';
@@ -163,8 +165,10 @@ export function createImporter(home: string, engine: ReturnType<typeof createEng
         if (item.state !== 'ready') continue;
         const from = target(root, item), to = undoPath(reverting, i);
         if (await inspect(to, true)) throw changed();
-        const current = await required(from, item.bytes);
-        if (current.sha256 !== item.sha256 || current.stamp !== state.proof!.stamps[i]) throw changed();
+        const upgrade = state.utf8Upgrade?.[i];
+        const work = upgrade ?? item.working ?? item;
+        const current = await required(from, work.bytes);
+        if (current.sha256 !== work.sha256 || current.stamp !== (upgrade?.stamp ?? state.proof!.stamps[i])) throw changed();
         await rename(from, to);
       }
       return await evidence(reverting);

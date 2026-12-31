@@ -106,10 +106,13 @@ function vocabulary(term:string){
   }
   return map
 }
-function scanTerms(encoded:string,query:Map<number,string>){
+function scanTerms(encoded:string,query:Map<number,string>,suffixes?:Uint8Array){
   const b=Buffer.from(encoded,'base64'), hits:Seen[]=[]
   if(b.length<4||(b.length-4)%RECORD!==0)return {size:0,hits}
   for(let at=4;at<b.length;at+=RECORD){
+    // Most postings miss. Skip the 48-bit read and Map lookup only when the
+    // final two bytes cannot match. A suffix hit still needs the full key.
+    if(suffixes&&!suffixes[(b[at+4]<<8)|b[at+5]])continue
     const term=b.readUIntBE(at,6)
     if(query.has(term))hits.push({term,count:b.readUInt16BE(at+6),line:b.readUInt16BE(at+8)})
   }
@@ -129,15 +132,19 @@ function strongest(terms:{token:string;points:number;line:number}[]){
 // BM25 is evaluated by type so a short page and a large class do not
 // suppress one another. The UI only receives words already in the query.
 export function contentHits(repo:Entry[],term:string){
-  const query=vocabulary(term), out=new Map<string,TextHit>()
+  const out=new Map<string,TextHit>()
+  if(!repo.length)return out
+  const query=vocabulary(term)
   if(!query.size)return out
+  const suffixes=new Uint8Array(65536)
+  for(const id of query.keys())suffixes[id&0xffff]=1
   for(const ext of ['.csp','.js','.cls']){
     const hitsByDoc=new Map<Entry,{size:number;hits:Seen[]}>()
     const df=new Map<number,number>()
     let n=0,length=0
     for(const row of repo){
       if(!row.signals?.terms||!row.file.toLowerCase().endsWith(ext)||row.state!=='ready')continue
-      const d=scanTerms(row.signals.terms,query)
+      const d=scanTerms(row.signals.terms,query,suffixes)
       n++;length+=d.size
       if(!d.hits.length)continue
       hitsByDoc.set(row,d)

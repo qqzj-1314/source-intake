@@ -42,9 +42,17 @@
 .inbox .pr-nav .ib-input { flex: 0 1 90px; min-width: 80px; min-height: 27px; padding: 3px 6px; }
 .inbox .pr-attention { margin-block: 7px; border-left: 2px solid var(--risk); padding-left: 8px; }
 .inbox .pr-alerts:not(:empty), .inbox .pr-message { margin-bottom: 6px; }
-.inbox .pr-entry { display: block; color: var(--ink); overflow-wrap: anywhere; margin-block: 6px; }
-.inbox .pr .pr-issues > summary { color: var(--risk); }
-.inbox .pr .pr-issues { border: 0; padding-top: 0; margin-block: 6px; }
+.inbox .pr-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; }
+.inbox .pr-summary dt { color: var(--hint); }
+.inbox .pr-summary dd { margin: 0; overflow-wrap: anywhere; }
+.inbox .pr .pr-tools { margin: 5px 0 0; padding: 0; border: 0; }
+.inbox .pr .pr-tools > summary { width: fit-content; font-size: 12px; }
+.inbox .pr-batches { container-type: inline-size; }
+@container (min-width: 380px) {
+  .inbox .pr-batch:has(> .pr-summary:first-child) { position: relative; }
+  .inbox .pr-summary:first-child dd:first-of-type { padding-right: 7em; }
+  .inbox .pr-summary:first-child ~ .pr-tools > summary { position: absolute; right: 0; top: 10px; }
+}
 .inbox .pr-batch { border-top: 1px solid var(--border); margin-block: 8px; padding-top: 10px; }
 .inbox .pr-batch > .ib-line:first-child { justify-content: space-between; margin-bottom: 5px; }
 .inbox .pr-batch .pr-actions { margin-block: 8px; }
@@ -58,3 +66,18 @@
 .inbox .ib-body:has(:not([hidden]) > .pr-local .pr-main:not(:disabled)) .pr-remote .pr-main:hover {
   background: var(--hover); color: var(--ink);
 }
+
+.inbox .pr-paste, .inbox .pr-pull { padding: 12px 14px; background: var(--light); border: 1px solid var(--border); border-radius: 8px; margin: 6px 0 12px; }
+.inbox .pr-pull .ib-line { align-items: flex-end; }
+.inbox .pr-pull .ib-line > .ib-field { flex: 1 1 200px; min-width: 0; }
+.inbox .pr-pull .ib-line > :is(.link,.ib-checkbox) { margin-bottom: 9px; min-height: 31px; }
+.inbox .pr-pull select { min-width: 0; text-overflow: ellipsis; }
+.inbox .pr-pull-paths { max-height: 136px; overflow-y: auto; margin-block: 5px 10px; }
+.inbox .pr-pull-paths code { display: block; font: 12px/1.65 var(--mono); overflow-wrap: anywhere; }
+.inbox .pr-pull .pr-actions { align-items: center; justify-content: space-between; }
+.inbox .pr-pull > .secondary { display: flex; margin: 9px 0 0 auto; }
+.inbox .pr-paste .ib-line > select { flex: 1 1 170px; min-width: 0; text-overflow: ellipsis; }
+.inbox .pr-paste .ib-line > button { flex: none; }
+.inbox .pr-paste textarea.ib-input { font: 12px/1.55 var(--mono); min-height: 130px; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+.inbox .pr-paste .ib-line > .ib-hint:last-child { flex: 1 1 150px; }
+.inbox .pr-top .pr-paste-toggle { margin-left: 0; }

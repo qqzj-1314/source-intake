@@ -1,0 +1,73 @@
+/* The grid scrolls inside the editor. Keep the filename and column headers in view. */
+.sm .dx-head { gap: 7px; }
+.sm .dx-head h1 { margin-right: 0; }
+.sm .dx-head .ib-hint { margin-right: auto; max-width: 32%; }
+.sm .dx-head button:disabled, .sm-pager button:disabled { cursor: not-allowed; }
+.sm-tools, .sm-pager, .sm-confirm:not(:empty), .sm-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.sm-tools { margin: 16px var(--gutter) 0; }
+.sm-tools .dx-query { flex: 1; min-width: min(240px,100%); }
+.inbox .sm select { width: auto; max-width: min(200px,100%); font-size: 13px; min-height: 36px; }
+.sm-note, .sm-message:not(:empty) { color: var(--hint); margin: 10px var(--gutter); font-size: 12px; }
+.sm-message:not(:empty) { margin-top: 0; color: var(--positive); overflow-wrap: anywhere; font-size: 13px; }
+.sm-message.sm-error:not(:empty), .sm-confirm:not(:empty) { color: var(--risk); }
+.sm-confirm:not(:empty) { background: var(--light); padding: 8px var(--gutter); }
+.sm-scroll { flex: 1; min-height: 140px; overflow: auto; border-block: 1px solid var(--border);
+  scroll-padding: 46px 0 12px 239px; }
+.sm-scroll table { width: 100%; border-spacing: 0; text-align: left; font-size: 13px; }
+.sm-scroll th, .sm-scroll td { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  padding: 9px 12px; overflow-wrap: anywhere; }
+.sm-scroll th { position: sticky; top: 0; z-index: 2; background: var(--light); font-weight: 600;
+  white-space: nowrap; color: var(--hint); }
+.sm-scroll .sm-blue, .sm-blue { color: var(--brand); }
+.sm-data { table-layout: fixed; }
+.sm-data th { width: 175px; }
+.sm-data th.sm-file { width: 228px; z-index: 3; }
+.sm-data th.sm-caption, .sm-data th.sm-title, .sm-data th.sm-tags, .sm-data th.sm-id { width: 216px; }
+.sm-data th.sm-terms, .sm-data th.sm-variants, .sm-data th.sm-description, .sm-data th.sm-path,
+.sm-data th.sm-hash { width: 270px; }
+.sm-data th.sm-type, .sm-data th.sm-references, .sm-data th.sm-state { width: 105px; }
+.sm-data td { padding: 3px; }
+.sm-data .sm-file { position: sticky; left: 0; z-index: 1; background: var(--light); padding: 8px 12px; }
+.sm-data td.sm-file { background: var(--paper); box-shadow: 2px 0 3px #00000007; }
+.sm-data .sm-file code { font-size: 12px; font-weight: 600; }
+.sm-actions { margin-top: 3px; gap: 4px; }
+.sm-actions button { min-height: 20px; padding: 0 4px; font-size: 12px; }
+.sm-data .sm-read { padding-inline: 10px; font-size: 12px; color: var(--hint); }
+.sm-data .sm-id, .sm-data .sm-hash, .sm-data .sm-path { font-family: var(--mono); }
+.sm-data thead th { font-family: inherit; }
+.sm-data tbody tr:is(:hover,:focus-within) td { background: var(--light); }
+.sm-data .sm-dirty td.sm-file { box-shadow: inset 3px 0 var(--brand); }
+.sm-data tbody tr td.sm-changed { background: var(--highlight); }
+.sm-data :is(input,textarea) {
+  width: 100%; min-width: 0; display: block; border: 1px solid transparent; border-radius: 5px;
+  padding: 6px 7px; color: inherit; font: inherit; background: transparent; height: 48px;
+}
+.inbox .sm-data textarea { min-height: 48px; line-height: 17px; resize: vertical; }
+.sm-data :is(input,textarea):hover { background: var(--paper); border-color: var(--border); }
+.sm-data :is(input,textarea):focus { outline: 1px solid var(--brand); outline-offset: 0; background: var(--paper); }
+.inbox .sm-data textarea:focus { min-height: 90px; }
+.sm-structure { min-width: 650px; }
+.sm-structure td:not(:last-child) { white-space: nowrap; }
+.sm-structure tr:hover td { background: var(--light); }
+.sm-pager { padding: 10px var(--gutter); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sm-pager strong { margin-right: auto; }
+.sm-empty { color: var(--hint); text-align: center; padding: 34px var(--gutter); }
+@media (max-width: 690px) {
+  .sm .dx-head .ib-hint { display: none; }
+  .sm .dx-head h1 { margin-right: auto; }
+  .sm-tools { margin-top: 8px; gap: 4px; }
+  .sm-tools .dx-query { flex-basis: 100%; }
+  .inbox .sm select { min-width: 0; max-width: 32%; padding-inline: 4px; }
+  .sm-data th.sm-file { width: 156px; }
+  .sm-scroll { scroll-padding-left: 160px; }
+  .sm-pager { gap: 4px; }
+  .sm-pager button { padding-inline: 6px; }
+}
+@media (max-width: 440px) {
+  .sm-data .sm-file { left: auto; }
+  .sm-scroll { scroll-padding-left: 0; }
+  .sm .dx-head button { padding-inline: 6px; }
+  .sm .dx-head svg { display: none; }
+}

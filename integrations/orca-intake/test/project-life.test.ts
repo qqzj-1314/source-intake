@@ -81,7 +81,7 @@ test('删除整份本地项目后待处理仍保留原文、附件和历史，�
   assert.equal(after.version,1)
   assert.notEqual(after.archiveId,before.archiveId)
   assert.equal(after.root,before.root)
-  assert.deepEqual(await readdir(after.root),['需求说明.md'])
+  assert.deepEqual((await readdir(after.root)).sort(),['requirements','需求说明.md','附件','补充说明.md'].sort())
   assert.equal((await f.call('recent')).rows.length,1)
   assert.equal((await f.call('recent',{pending:true})).rows.length,0)
   const {archive}=await f.session.state(f.epoch)
