@@ -62,10 +62,20 @@ function dpapi(key, bytes, decrypt = false) {
   const system = process.env.SystemRoot || 'C:\\Windows'
   if (!windows || !/^[a-z]:[\\/]/i.test(system)) throw secretError()
   const program = path.join(system,'System32','WindowsPowerShell','v1.0','powershell.exe')
+  // A service or CI runner may have no interactive desktop. Preserve the
+  // Windows profile and temp paths needed by .NET, never the BOS environment.
+  const env = {
+    SystemRoot:system, WINDIR:system, Path:path.join(system,'System32'),
+    PSModulePath:path.join(path.dirname(program),'Modules'),
+  }
+  for (const name of ['TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData','ProgramFiles','SystemDrive']) {
+    if (process.env[name]) env[name]=process.env[name]
+  }
   const script = [
     "$ErrorActionPreference='Stop'",
-    'Add-Type -AssemblyName System.Security',
-    '$stream = New-Object System.IO.MemoryStream',
+    // Load Windows PowerShell's framework assembly without module discovery.
+    "[void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')",
+    '$stream = [IO.MemoryStream]::new()',
     '[Console]::OpenStandardInput().CopyTo($stream)',
     '$inputBytes = $stream.ToArray()',
     '$result = [System.Security.Cryptography.ProtectedData]::'+(decrypt?'Unprotect':'Protect')+
@@ -76,7 +86,7 @@ function dpapi(key, bytes, decrypt = false) {
   return new Promise((resolve,reject) => {
     const child = execFile(program,['-NoLogo','-NoProfile','-NonInteractive','-Command',script],{
       windowsHide:true, timeout:15000, maxBuffer:512*1024, encoding:'buffer',
-      cwd:path.dirname(program), env:{SystemRoot:system, WINDIR:system},
+      cwd:path.dirname(program), env,
     }, (error,output) => {
       if (error || !output.length) reject(secretError())
       else resolve(output)
